@@ -98,7 +98,7 @@ export function EditorPage() {
           </button>
         </div>
         <div className="w-px h-5 bg-slate-200 mx-1" />
-        <ExportMenu getSvg={() => canvasSvg} filename={diagram?.name ?? 'diagram'} />
+        <ExportMenu getSvg={() => canvasSvg} filename={diagram?.name ?? 'diagram'} diagramId={id} />
         <button className="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1.5">
           <Play className="w-4 h-4" /> Present
         </button>

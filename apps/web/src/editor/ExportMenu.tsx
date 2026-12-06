@@ -1,21 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FileImage, FileText, Image } from 'lucide-react';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
+import * as api from '../api/client';
 
 interface ExportMenuProps {
   /** Getter so the live canvas SVG is read at click time, not render time. */
   getSvg: () => SVGSVGElement | null;
   filename: string;
+  /** When set, export goes through the server endpoint (PRD §8) instead of the
+   *  client-side renderer. The client-side path remains the fallback for
+   *  diagrams that are not in the API (e.g. the demo route). */
+  diagramId?: string;
 }
 
 /**
  * Export dropdown for the editor top bar (PRD FR-08: SVG, PNG 1x/2x/3x, PDF).
- * Client-side export of the current canvas geometry; the server-side export
- * endpoint (PRD §8) will supersede this in Phase 2.
+ * Prefers the server export endpoint (deterministic renderer, works for every
+ * format); falls back to the client-side canvas export when the diagram has no
+ * API row, so the demo route still exports something.
  */
-export function ExportMenu({ getSvg, filename }: ExportMenuProps) {
+export function ExportMenu({ getSvg, filename, diagramId }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,26 +42,40 @@ export function ExportMenu({ getSvg, filename }: ExportMenuProps) {
   }, [open]);
 
   const run = async (label: string, fn: () => Promise<void> | void) => {
-    const svg = getSvg();
-    if (!svg) return;
     setBusy(label);
+    setError(null);
     setOpen(false);
     try {
       await fn();
     } catch (err) {
-      console.error('Export failed:', err);
-      window.alert(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
   };
 
+  /** Server export when a diagram id is known; client-side canvas export
+   *  otherwise (demo route has no API row). */
+  const exportVia = async (
+    format: 'svg' | 'png' | 'pdf',
+    scale: 1 | 2 | 3,
+    clientFn: () => void,
+  ): Promise<void> => {
+    if (!diagramId) {
+      const svg = getSvg();
+      if (!svg) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+      clientFn();
+      return;
+    }
+    await api.downloadExport(diagramId, { format, scale });
+  };
+
   const items: { label: string; icon: typeof FileImage; action: () => void | Promise<void> }[] = [
-    { label: 'SVG (vector)', icon: FileText, action: () => exportSvg(getSvg()!, filename) },
-    { label: 'PNG · 1x', icon: Image, action: () => exportPng(getSvg()!, filename, 1) },
-    { label: 'PNG · 2x', icon: Image, action: () => exportPng(getSvg()!, filename, 2) },
-    { label: 'PNG · 3x', icon: Image, action: () => exportPng(getSvg()!, filename, 3) },
-    { label: 'PDF (print)', icon: FileText, action: () => exportPdf(getSvg()!, filename) },
+    { label: 'SVG (vector)', icon: FileText, action: () => exportVia('svg', 1, () => exportSvg(getSvg()!, filename)) },
+    { label: 'PNG · 1x', icon: Image, action: () => exportVia('png', 1, () => exportPng(getSvg()!, filename, 1)) },
+    { label: 'PNG · 2x', icon: Image, action: () => exportVia('png', 2, () => exportPng(getSvg()!, filename, 2)) },
+    { label: 'PNG · 3x', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
+    { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 2, () => exportPdf(getSvg()!, filename)) },
   ];
 
   return (
@@ -83,6 +104,11 @@ export function ExportMenu({ getSvg, filename }: ExportMenuProps) {
               {item.label}
             </button>
           ))}
+        </div>
+      )}
+      {error && (
+        <div className="absolute right-0 top-full mt-1 w-64 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2 z-50">
+          Export failed: {error}
         </div>
       )}
     </div>

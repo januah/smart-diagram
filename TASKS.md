@@ -9,13 +9,12 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **`/api/v1` prefix wiring** — routers own their full paths under both prefixes (`apps/api/src/paths.ts`); top-level `/models` + `/settings` added; non-ASCII export filenames fixed
 - [x] **Seed data** — `packages/shared/src/seed-data.ts` single source of truth; `npm run seed` / `seed:reset`
 - [x] **StoreContext wired to the live API**: fetches projects/diagrams/models on mount, exposes create/delete mutations, surfaces load errors; fixtures remain only as offline fallback. Dashboard "New project"/"New diagram" create real rows; Generate starts a real job + streams SSE stages; Settings "Save settings"/"Test" PATCH the live API; status dots reflect real Ollama reachability.
+- [x] **ExportMenu wired to the server export endpoint**: SVG/PNG(1x/2x/3x)/PDF go through POST /api/v1/diagrams/:id/export with scale honored; client-side canvas export remains only as a fallback for the demo route. Errors render inline instead of window.alert.
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
-- [ ] ELK canvas export wiring (React Flow canvas export) — depends on #1 design
 - [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
-- [ ] ExportMenu still client-side only (silent no-op in ELK canvas mode) — switch to the server export endpoint now that /api/v1 works
 - [ ] DiagramCanvas is read-only (nodesDraggable/elementsSelectable false); FR-04 pan/zoom/undo unfinished
 - [ ] JsonSourcePane renders a static SAMPLE string, not the live document (FR-07)
 - [ ] Editor breadcrumb hardcodes "Payment Platform"; InspectorPanel hardcodes warnings/assumptions
@@ -32,7 +31,8 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.
+- ~~StoreContext renders from fakeData rather than the live API~~ — RESOLVED 2026-12-06 (commit e69aa83).
 - Server `diagrams.ts` validation error code is "validation" while generation.test.ts expects "validation_failed" for the generation route — two different routes, two codes; consider unifying later.
 - SQLite mentioned in PRD §5.1 but implementation uses PostgreSQL (db/config.ts) — pre-existing divergence, not this batch.
 - ELK browser worker bundle is 1.47 MB unbundled in the web build; consider minifying or splitting.
-- The web UI still renders from `fakeData` via StoreContext rather than fetching the live API; wiring StoreContext to the client is the natural next step.
+- Client-side `exportDiagram.ts` `buildPdf` writes `/Width 0 /Height 0` in the image XObject header; server-side `exports/pdf.ts` gets this right. Only affects the demo-route fallback path.

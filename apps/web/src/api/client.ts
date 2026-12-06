@@ -115,12 +115,15 @@ export interface RestoreRequest {
   baseRevisionId?: string;
 }
 
-/** POST /diagrams/:id/export body (PRD §8: revision, format, theme, bounds). */
+/** POST /diagrams/:id/export body (PRD §8: revision, format, theme, bounds,
+ *  scale for raster formats). */
 export interface ExportRequest {
   revisionId?: string;
   format: 'svg' | 'png' | 'pdf' | 'json';
   theme?: string;
   bounds?: { x?: number; y?: number; width?: number; height?: number };
+  /** PNG raster scale; the server accepts 1, 2 or 3 (defaults to 2). */
+  scale?: 1 | 2 | 3;
 }
 
 /** JSON export response (format: 'json'). */
@@ -404,9 +407,8 @@ export async function exportDiagramJson(
   return (await res.json()) as ExportJsonResponse;
 }
 
-/** Triggers a browser download of a binary export (svg/png/pdf).
- *  Deprecated in favor of exportDiagram() (PRD §8 POST endpoint); kept only as
- *  an opt-in helper for formats the server serves as attachments. */
+/** Triggers a browser download of a binary export (svg/png/pdf) served by the
+ *  server endpoint (PRD §8 POST /diagrams/:id/export). */
 export async function downloadExport(
   diagramId: string,
   body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' },
