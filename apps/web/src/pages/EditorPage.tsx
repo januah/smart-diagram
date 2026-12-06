@@ -23,7 +23,7 @@ import type { DiagramDocument } from '@smart-diagram/shared';
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument, updateDocument } = useStore();
+  const { getDiagram, getDocument, updateDocument, refresh } = useStore();
   const diagram = getDiagram(id ?? '');
   const diagramDocument = getDocument(id ?? '') ?? null;
   const layout = useElkLayout(diagramDocument);
@@ -226,7 +226,12 @@ export function EditorPage() {
               <span className="text-amber-600">— no layout result (check console)</span>
             )}
           </div>
-          <JsonSourcePane />
+          <JsonSourcePane
+            document={diagramDocument}
+            diagramId={diagram?.id}
+            baseRevisionId={diagram?.latestRevisionId}
+            onSaved={() => void refresh()}
+          />
         </main>
 
         <button

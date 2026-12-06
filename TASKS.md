@@ -12,13 +12,13 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **ExportMenu wired to the server export endpoint**: SVG/PNG(1x/2x/3x)/PDF go through POST /api/v1/diagrams/:id/export with scale honored; client-side canvas export remains only as a fallback for the demo route. Errors render inline instead of window.alert.
 - [x] **Canvas interaction (FR-04 partial)**: nodes are now selectable and draggable; dragging persists the position as a layout pin (document.layout.pins) via store.updateDocument → POST /revisions, and pins survive re-layout through a post-layout override in useElkLayout. Toolbar zoom/fit now drive React Flow's real viewport instead of a CSS font-size. Selection state is tracked in the canvas; the inspector still renders fixtures.
 - [x] **InspectorPanel wired to the live selection**: label/subtitle edits and group re-parenting write through to the document (new revision per edit); warnings/assumptions come from the live document; the Layers tab renders the real group hierarchy; empty state prompts the user to select a node. Verified end-to-end against the API (rename + pin persisted).
+- [x] **JsonSourcePane is now live (FR-07)**: editable textarea bound to the canonical document, debounced AJV validation (same schema as the server via new shared `validateDiagramDocument`), "Save JSON" commits a revision with optimistic concurrency (409 handled with a clear message), Diagnostics tab shows real schema errors + model warnings, Revisions tab lists actual revision history. No more dangerouslySetInnerHTML or SAMPLE string. Verified end-to-end (201/409/400 paths).
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
 - [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
 - [ ] Undo/redo history for canvas edits (FR-04) — pins persist but there is no undo stack yet
-- [ ] JsonSourcePane renders a static SAMPLE string, not the live document (FR-07)
 - [ ] Editor breadcrumb hardcodes "Payment Platform"
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] jobs.ts Maps are never pruned — unbounded memory in a long-running API
