@@ -12,25 +12,33 @@
  * Job state lives in ../ollama/jobs.ts (NOT stubs.ts).
  */
 
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type RequestHandler } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import { validateDocument } from "../validation.js";
 import { cancelJob, enqueueJob, getJob, onJobEvent } from "../ollama/jobs.js";
 import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 export const generationRouter = Router();
 
 /**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so full paths are required. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  generationRouter[method](`${API_PREFIX}${suffix}`, handler);
+  generationRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
+
+/**
  * Mount-agnostic path normalization: this router serves BOTH the PRD shapes
- * (`:id/generate|refine|apply`, `jobs/:id*`) and legacy `/jobs*` paths,
- * regardless of the prefix server.ts mounts it at. When mounted at
- * `/api/generation`, a request to `/api/generation/jobs/:id` is normalized to
- * the `jobs/:id` pattern inside the router.
+ * (`:id/generate|refine|apply`, `jobs/:id*`) and legacy `/jobs*` paths.
+ * Routes now carry full paths (see paths.ts), so this only strips a residual
+ * `/api/jobs` shape left by older callers.
  */
 generationRouter.use((req: Request, _res: Response, next) => {
-  if (req.url.startsWith("/jobs")) {
-    // Already the canonical shape inside the router.
-  } else if (req.url.startsWith("/api/jobs")) {
+  if (req.url.startsWith("/api/jobs")) {
     req.url = req.url.replace(/^\/api\/jobs/, "/jobs");
   }
   next();
@@ -233,15 +241,15 @@ function handleCancel(req: Request, res: Response): void {
   res.status(204).end();
 }
 
-// --- PRD shapes (mounted under /api/diagrams by server.ts) -------------------
-generationRouter.post("/:id/generate", handleGenerate);
-generationRouter.post("/:id/refine", handleRefine);
-generationRouter.post("/:id/apply", (req, res, next) => {
+// --- PRD shapes (full paths; see paths.ts) ---------------------------------
+both("post", "/diagrams/:id/generate", handleGenerate);
+both("post", "/diagrams/:id/refine", handleRefine);
+both("post", "/diagrams/:id/apply", (req, res, next) => {
   handleApply(req, res).catch(next);
 });
-generationRouter.get("/jobs/:id", handleGetJob);
-generationRouter.get("/jobs/:id/events", handleJobEvents);
-generationRouter.post("/jobs/:id/cancel", handleCancel);
+both("get", "/jobs/:id", handleGetJob);
+both("get", "/jobs/:id/events", handleJobEvents);
+both("post", "/jobs/:id/cancel", handleCancel);
 
 // --- Legacy aliases ---------------------------------------------------------
 // Old /api/generation/* paths kept as trivial aliases (mounted by server.ts if

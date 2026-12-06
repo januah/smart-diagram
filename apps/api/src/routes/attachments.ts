@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import {
   UnsupportedFileError,
   UploadTooLargeError,
@@ -10,6 +10,7 @@ import {
 import * as store from "../storage/attachmentsStore.js";
 import { attachmentRefsRepo, getPool } from "../db/index.js";
 import { readMultipart } from "./multipart.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 /**
  * Attachment routes (PRD §8): POST /projects/:id/attachments (multipart
@@ -24,7 +25,17 @@ export const attachmentsRouter = Router();
 
 const PROJECT_BATCH_LIMIT_MB = 50; // PRD §9 default per-project attachment batch
 
-attachmentsRouter.post("/api/projects/:id/attachments", async (req, res, next) => {
+/**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so full paths are required. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  attachmentsRouter[method](`${API_PREFIX}${suffix}`, handler);
+  attachmentsRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
+
+both("post", "/projects/:id/attachments", async (req, res, next) => {
   try {
     const projectId = req.params.id!;
     if (!(await projectExists(projectId))) {
@@ -84,7 +95,7 @@ attachmentsRouter.post("/api/projects/:id/attachments", async (req, res, next) =
   }
 });
 
-attachmentsRouter.get("/api/projects/:id/attachments", async (req, res, next) => {
+both("get", "/projects/:id/attachments", async (req, res, next) => {
   try {
     const projectId = req.params.id!;
     if (!(await projectExists(projectId))) {
@@ -104,7 +115,7 @@ attachmentsRouter.get("/api/projects/:id/attachments", async (req, res, next) =>
  * references the attachment, DELETE returns 409 with the referencing diagram
  * ids so the client can decide (e.g. delete the diagram first).
  */
-attachmentsRouter.delete("/api/attachments/:id", async (req, res, next) => {
+both("delete", "/attachments/:id", async (req, res, next) => {
   try {
     const id = req.params.id!;
     const referencing = await attachmentRefsRepo.countReferences(id);

@@ -12,14 +12,25 @@
  * subsequent requests.
  */
 
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type RequestHandler } from "express";
 import { listModels } from "../ollama/client.js";
 import { getCachedProbe, probeModel } from "../ollama/probe.js";
 import { getSettings, patchSettings } from "../ollama/settings-store.js";
 import { env } from "../env.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 import type { OllamaModelDetail } from "@smart-diagram/shared";
 
 export const ollamaRouter = Router();
+
+/**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so full paths are required. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  ollamaRouter[method](`${API_PREFIX}${suffix}`, handler);
+  ollamaRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
 
 // In-flight background probes, keyed by model name (dedup).
 const probing = new Map<string, Promise<void>>();
@@ -33,7 +44,7 @@ function backgroundProbe(model: string): void {
   probing.set(model, p);
 }
 
-ollamaRouter.get("/models", async (_req: Request, res: Response) => {
+const handleModels = async (_req: Request, res: Response): Promise<void> => {
   try {
     const { models } = await listModels(undefined, 5_000);
     const settings = getSettings();
@@ -64,9 +75,11 @@ ollamaRouter.get("/models", async (_req: Request, res: Response) => {
       error: { code: "ollama_unavailable", message: `Cannot reach Ollama at ${env.ollamaUrl}` },
     });
   }
-});
+};
 
-ollamaRouter.get("/capabilities", async (_req: Request, res: Response) => {
+both("get", "/ollama/models", handleModels);
+
+both("get", "/ollama/capabilities", async (_req: Request, res: Response) => {
   const settings = getSettings();
   const model = settings.activeModel;
   if (!model) {
@@ -75,7 +88,7 @@ ollamaRouter.get("/capabilities", async (_req: Request, res: Response) => {
       url: settings.ollamaUrl,
       activeModel: null,
       probed: false,
-      message: "No active model configured; set activeModel via PATCH /api/ollama/settings",
+      message: "No active model configured; set activeModel via PATCH /api/v1/ollama/settings",
     });
     return;
   }
@@ -100,11 +113,11 @@ ollamaRouter.get("/capabilities", async (_req: Request, res: Response) => {
   }
 });
 
-ollamaRouter.get("/settings", (_req: Request, res: Response) => {
+const handleGetSettings = (_req: Request, res: Response): void => {
   res.json(getSettings());
-});
+};
 
-ollamaRouter.patch("/settings", (req: Request, res: Response) => {
+const handlePatchSettings = (req: Request, res: Response): void => {
   const body = req.body;
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     res.status(400).json({ error: { code: "invalid_request", message: "settings patch must be a JSON object" } });
@@ -116,4 +129,17 @@ ollamaRouter.patch("/settings", (req: Request, res: Response) => {
     return;
   }
   res.json(result.settings);
-});
+};
+
+both("get", "/ollama/settings", handleGetSettings);
+both("patch", "/ollama/settings", handlePatchSettings);
+
+// PRD §8 lists GET /models and GET/PATCH /settings as top-level paths, and the
+// web client (apps/web/src/api/client.ts) calls exactly those. Alias them onto
+// the same handlers so both shapes resolve.
+ollamaRouter.get(`${API_PREFIX}/models`, handleModels);
+ollamaRouter.get(`${LEGACY_PREFIX}/models`, handleModels);
+ollamaRouter.get(`${API_PREFIX}/settings`, handleGetSettings);
+ollamaRouter.get(`${LEGACY_PREFIX}/settings`, handleGetSettings);
+ollamaRouter.patch(`${API_PREFIX}/settings`, handlePatchSettings);
+ollamaRouter.patch(`${LEGACY_PREFIX}/settings`, handlePatchSettings);

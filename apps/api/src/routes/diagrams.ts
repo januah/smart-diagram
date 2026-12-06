@@ -1,42 +1,56 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import { diagramsRepo, revisionsRepo } from "../db/index.js";
 import { validateDocument } from "../validation.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 export const diagramsRouter = Router();
 
-// GET/POST /api/diagrams?projectId=... — list (optionally filtered) / create.
-diagramsRouter.get("/", async (req, res) => {
+/**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so full paths are required. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  diagramsRouter[method](`${API_PREFIX}${suffix}`, handler);
+  diagramsRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
+
+// GET/POST /api/v1/diagrams?projectId=... — list (optionally filtered) / create.
+both("get", "/diagrams", async (req, res) => {
   const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
   const diagrams = await diagramsRepo.listDiagrams(projectId);
   res.json({ diagrams });
 });
 
-diagramsRouter.post("/", async (req, res) => {
+both("post", "/diagrams", async (req, res) => {
   const diagram = await diagramsRepo.createDiagram(req.body ?? {});
   res.status(201).json(diagram);
 });
 
 // PRD §8: GET/POST /projects/:id/diagrams — the canonical nested form.
-// Mounted additionally under /api/projects/:id/diagrams by server.ts.
-// Express types do not see :id (added by the mount path), so read it explicitly.
 export const projectDiagramsRouter = Router({ mergeParams: true });
 
 function projectIdParam(req: { params: Record<string, string | undefined> }): string | undefined {
   return req.params.id;
 }
 
-projectDiagramsRouter.get("/", async (req, res) => {
+function bothNested(method: "get" | "post", suffix: string, handler: RequestHandler): void {
+  projectDiagramsRouter[method](`${API_PREFIX}${suffix}`, handler);
+  projectDiagramsRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
+
+bothNested("get", "/projects/:id/diagrams", async (req, res) => {
   const diagrams = await diagramsRepo.listDiagrams(projectIdParam(req));
   res.json({ diagrams });
 });
 
-projectDiagramsRouter.post("/", async (req, res) => {
+bothNested("post", "/projects/:id/diagrams", async (req, res) => {
   const diagram = await diagramsRepo.createDiagram({ ...(req.body ?? {}), projectId: projectIdParam(req) });
   res.status(201).json(diagram);
 });
 
-diagramsRouter.get("/:id", async (req, res) => {
+both("get", "/diagrams/:id", async (req, res) => {
   const diagram = await diagramsRepo.getDiagram(req.params.id!);
   if (!diagram) {
     res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
@@ -45,7 +59,7 @@ diagramsRouter.get("/:id", async (req, res) => {
   res.json(diagram);
 });
 
-diagramsRouter.patch("/:id", async (req, res) => {
+both("patch", "/diagrams/:id", async (req, res) => {
   const diagram = await diagramsRepo.updateDiagram(req.params.id!, req.body ?? {});
   if (!diagram) {
     res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
@@ -54,7 +68,7 @@ diagramsRouter.patch("/:id", async (req, res) => {
   res.json(diagram);
 });
 
-diagramsRouter.delete("/:id", async (req, res) => {
+both("delete", "/diagrams/:id", async (req, res) => {
   const ok = await diagramsRepo.deleteDiagram(req.params.id!);
   if (!ok) {
     res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
@@ -63,8 +77,8 @@ diagramsRouter.delete("/:id", async (req, res) => {
   res.status(204).end();
 });
 
-// GET /api/diagrams/:id/revisions — revision history (newest first).
-diagramsRouter.get("/:id/revisions", async (req, res) => {
+// GET /api/v1/diagrams/:id/revisions — revision history (newest first).
+both("get", "/diagrams/:id/revisions", async (req, res) => {
   const diagram = await diagramsRepo.getDiagram(req.params.id!);
   if (!diagram) {
     res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
@@ -74,8 +88,8 @@ diagramsRouter.get("/:id/revisions", async (req, res) => {
   res.json({ revisions });
 });
 
-// GET /api/diagrams/:id/revisions/:rev — exact revision (by number or UUID id).
-diagramsRouter.get("/:id/revisions/:rev", async (req, res) => {
+// GET /api/v1/diagrams/:id/revisions/:rev — exact revision (by number or UUID id).
+both("get", "/diagrams/:id/revisions/:rev", async (req, res) => {
   const { id, rev } = req.params;
   const revNo = revisionsRepo.parseRevisionNo(rev!);
   const revision =
@@ -88,12 +102,12 @@ diagramsRouter.get("/:id/revisions/:rev", async (req, res) => {
 });
 
 /**
- * POST /api/diagrams/:id/revisions — save a validated canonical document.
+ * POST /api/v1/diagrams/:id/revisions — save a validated canonical document.
  * Body: { document?, baseRevisionId?, changeSummary?, source? }.
  * 400 when the document fails AJV validation; 409 when baseRevisionId does not
  * match the diagram's current revision (StaleRevisionError).
  */
-diagramsRouter.post("/:id/revisions", async (req, res) => {
+both("post", "/diagrams/:id/revisions", async (req, res) => {
   const body = (req.body ?? {}) as { document?: unknown; baseRevisionId?: unknown; changeSummary?: unknown; source?: unknown };
   const document = (body.document ?? req.body ?? {}) as Record<string, unknown>;
   const result = validateDocument(document);
@@ -111,9 +125,9 @@ diagramsRouter.post("/:id/revisions", async (req, res) => {
   res.status(201).json({ revision, diagram });
 });
 
-// POST /api/diagrams/:id/restore — restore a historical revision as a new
+// POST /api/v1/diagrams/:id/restore — restore a historical revision as a new
 // revision (append-only; history is never rewritten).
-diagramsRouter.post("/:id/restore", async (req, res) => {
+both("post", "/diagrams/:id/restore", async (req, res) => {
   const { id } = req.params;
   const body = (req.body ?? {}) as { revision?: unknown; revisionId?: unknown; baseRevisionId?: unknown };
   const raw =
@@ -161,8 +175,8 @@ diagramsRouter.post("/:id/restore", async (req, res) => {
   res.status(201).json({ revision, diagram: updated });
 });
 
-// POST /api/diagrams/:id/validate — AJV validation of a candidate document.
-diagramsRouter.post("/:id/validate", (req, res) => {
+// POST /api/v1/diagrams/:id/validate — AJV validation of a candidate document.
+both("post", "/diagrams/:id/validate", (req, res) => {
   const result = validateDocument(req.body);
   res.json(result);
 });

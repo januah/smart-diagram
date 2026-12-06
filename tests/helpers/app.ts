@@ -11,6 +11,9 @@ import { diagramsRouter, projectDiagramsRouter } from "../../apps/api/src/routes
 import { revisionsRouter } from "../../apps/api/src/routes/revisions.js";
 import { attachmentsRouter } from "../../apps/api/src/routes/attachments.js";
 import { exportRouter } from "../../apps/api/src/routes/export.js";
+import { generationRouter } from "../../apps/api/src/routes/generation.js";
+import { ollamaRouter } from "../../apps/api/src/routes/ollama.js";
+import { API_PREFIX } from "../../apps/api/src/paths.js";
 import { DiagramNotFoundError } from "../../apps/api/src/db/index.js";
 
 type AnyHandler = (req: Request, res: Response, next: NextFunction) => unknown;
@@ -52,12 +55,19 @@ export function createTestApp(): express.Express {
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+  app.get(`${API_PREFIX}/health`, (_req, res) => {
+    res.json({ status: "ok" });
+  });
 
-  app.use("/api/projects", asyncRouter(projectsRouter));
-  app.use("/api/diagrams", asyncRouter(diagramsRouter));
-  app.use("/api/projects/:id/diagrams", asyncRouter(projectDiagramsRouter));
-  app.use("/api/revisions", asyncRouter(revisionsRouter));
-  app.use(asyncRouter(attachmentsRouter)); // routes carry full /api/... paths
+  // Routers register their own full paths (both /api/v1/... and the legacy
+  // /api/... form), so they are mounted at the app root — mirroring server.ts.
+  app.use(asyncRouter(projectsRouter));
+  app.use(asyncRouter(diagramsRouter));
+  app.use(asyncRouter(projectDiagramsRouter));
+  app.use(asyncRouter(revisionsRouter));
+  app.use(asyncRouter(generationRouter));
+  app.use(asyncRouter(ollamaRouter));
+  app.use(asyncRouter(attachmentsRouter));
   app.use(asyncRouter(exportRouter));
 
   // Same domain-error mapping as server.ts.

@@ -15,6 +15,7 @@ import { generationRouter } from "./routes/generation.js";
 import { attachmentsRouter } from "./routes/attachments.js";
 import { exportRouter } from "./routes/export.js";
 import { DiagramNotFoundError, runMigrations } from "./db/index.js";
+import { API_PREFIX } from "./paths.js";
 
 /**
  * Express 4 does not forward rejected promises from async handlers to the error
@@ -37,6 +38,8 @@ function wrapHandler(handler: AnyHandler): RequestHandler {
 }
 
 function asyncRouter(router: Router): Router {
+  const wrapped = wrapRouterOnce.get(router);
+  if (wrapped) return wrapped;
   for (const layer of router.stack) {
     const route = (layer as { route?: { stack: { handle: unknown }[] } }).route;
     if (!route) continue;
@@ -46,27 +49,43 @@ function asyncRouter(router: Router): Router {
       }
     }
   }
+  wrapRouterOnce.set(router, router);
   return router;
 }
+
+/** Each router is wrapped once; mounting the same instance under several prefixes
+ *  must not re-wrap its handlers. */
+const wrapRouterOnce = new WeakMap<Router, Router>();
 
 const app = express();
 
 app.use(cors({ origin: env.corsOrigin }));
 app.use(express.json({ limit: `${env.maxUploadMb * 1024 * 1024}` }));
 
-app.get("/api/health", (_req, res) => {
+/**
+ * PRD §8: "All endpoints prefixed /api/v1". Each router registers its own full
+ * paths under both API_PREFIX and the legacy /api path (see paths.ts), so every
+ * router is mounted at the app root here.
+ */
+const healthHandler: RequestHandler = (_req, res) => {
   res.json({ status: "ok", version: "0.1.0" });
-});
+};
+app.get(`${API_PREFIX}/health`, healthHandler);
+app.get("/api/health", healthHandler);
 
-app.use("/api/projects", asyncRouter(projectsRouter));
-app.use("/api/diagrams", asyncRouter(diagramsRouter));
-// PRD §8: GET/POST /projects/:id/diagrams (canonical nested form).
-app.use("/api/projects/:id/diagrams", asyncRouter(projectDiagramsRouter));
-app.use("/api/revisions", asyncRouter(revisionsRouter));
-app.use("/api/ollama", asyncRouter(ollamaRouter));
-app.use("/api/generation", asyncRouter(generationRouter));
-app.use(asyncRouter(attachmentsRouter));
-app.use(asyncRouter(exportRouter));
+for (const router of [
+  projectsRouter,
+  diagramsRouter,
+  // PRD §8: GET/POST /projects/:id/diagrams (canonical nested form).
+  projectDiagramsRouter,
+  revisionsRouter,
+  ollamaRouter,
+  generationRouter,
+  attachmentsRouter,
+  exportRouter,
+]) {
+  app.use(asyncRouter(router));
+}
 
 // Global error handler (PRD §8): map domain errors to their contract statuses.
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

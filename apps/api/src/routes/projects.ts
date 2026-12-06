@@ -1,19 +1,31 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { diagramsRepo, projectsRepo } from "../db/index.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 export const projectsRouter = Router();
 
-projectsRouter.get("/", async (_req, res) => {
+/**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so a router mounted at `/api/projects` could not also
+ * serve `/api/v1/projects`; spelling out full paths avoids that. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  projectsRouter[method](`${API_PREFIX}${suffix}`, handler);
+  projectsRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
+
+both("get", "/projects", async (_req, res) => {
   const projects = await projectsRepo.listProjects();
   res.json({ projects });
 });
 
-projectsRouter.post("/", async (req, res) => {
+both("post", "/projects", async (req, res) => {
   const project = await projectsRepo.createProject(req.body ?? {});
   res.status(201).json(project);
 });
 
-projectsRouter.get("/:id", async (req, res) => {
+both("get", "/projects/:id", async (req, res) => {
   const project = await projectsRepo.getProject(req.params.id!);
   if (!project) {
     res.status(404).json({ error: { code: "not_found", message: `project ${req.params.id} not found` } });
@@ -23,7 +35,7 @@ projectsRouter.get("/:id", async (req, res) => {
   res.json({ ...project, diagrams });
 });
 
-projectsRouter.patch("/:id", async (req, res) => {
+both("patch", "/projects/:id", async (req, res) => {
   const project = await projectsRepo.updateProject(req.params.id!, req.body ?? {});
   if (!project) {
     res.status(404).json({ error: { code: "not_found", message: `project ${req.params.id} not found` } });
@@ -32,7 +44,7 @@ projectsRouter.patch("/:id", async (req, res) => {
   res.json(project);
 });
 
-projectsRouter.delete("/:id", async (req, res) => {
+both("delete", "/projects/:id", async (req, res) => {
   const ok = await projectsRepo.deleteProject(req.params.id!);
   if (!ok) {
     res.status(404).json({ error: { code: "not_found", message: `project ${req.params.id} not found` } });

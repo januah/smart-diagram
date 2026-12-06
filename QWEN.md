@@ -44,14 +44,44 @@ TASKS.md              # single active progress checklist (to be created)
 |---|---|
 | `PRD.md` | The authoritative product requirements document. Defines vision, scope/priority table (P0–P3), functional requirements FR-01…FR-18, UX/visual design tokens, technical architecture, Ollama integration, canonical JSON data model, API contract, security rules, acceptance tests AC-01…AC-13, and the 7-phase implementation plan. |
 | `QWEN.md` | This file — session context. Keep it updated as the project scaffolds out. |
-| `TASKS.md` | (To be created) The single active progress checklist per PRD §11. Create it before starting implementation work and update checkpoints after each major step. |
+| `TASKS.md` | The single active progress checklist per PRD §11. |
+| `apps/api/src/paths.ts` | `API_PREFIX` (`/api/v1`) and `LEGACY_PREFIX` (`/api`). Routers register full paths under both. |
+| `apps/api/scripts/seed.ts` | Seeds demo fixtures into Postgres (idempotent, `--reset` clears). |
+| `packages/shared/src/seed-data.ts` | Single source of truth for the demo fixtures, read by both the web UI and the seed script. |
 
 ## Building and Running
 
-No build tooling exists yet. When the project is scaffolded, document real commands here. Until then:
+Commands below are verified against the current tree (2026-12-06):
 
-- **TODO:** Initialize the monorepo (apps/web, apps/api, packages/shared) per PRD §5.2.
-- **TODO:** Document dev commands (`npm run dev` frontend 5173 / backend 3001), typecheck, lint, unit/integration/e2e tests, and SQLite migration commands — infer them from the actual `package.json` scripts once they exist; never assume.
+| Command | Purpose |
+|---|---|
+| `npm run dev` | api (3001) + web (5173) concurrently |
+| `npm run dev -w apps/api` | API only — `tsx watch src/server.ts` |
+| `npm run dev -w apps/web` | web only — Vite on 5173, proxies `/api` → 3001 |
+| `npm run typecheck` | shared build + api + web `tsc --noEmit` |
+| `npm run lint` | eslint (flat config) |
+| `npm test` | vitest — 7 files, 56 tests; integration suites need Postgres |
+| `npm run build` | shared + api |
+| `npm run build -w apps/web` | Vite production build |
+| `npm run seed -w apps/api` | insert demo fixtures (idempotent) |
+| `npm run seed:reset -w apps/api` | truncate then seed |
+
+PostgreSQL is required for the integration suites and the seed script
+(`DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`, defaults localhost:2345/postgres).
+Tests use a separate database (`DB_TEST_NAME`, default `smart_diagram_test`)
+created from `template1`; they fail loudly rather than skipping when it is down.
+
+### API paths
+PRD §8 mandates the `/api/v1` prefix and the web client uses it. Routers in
+`apps/api/src/routes/*.ts` register their own **full** paths under both
+`/api/v1/...` and the legacy `/api/...` form (see `apps/api/src/paths.ts`) —
+do not mount a router at a prefix and use relative routes, because Express
+strips the mount path and the prefixed form would 404.
+
+### Seed data
+`packages/shared/src/seed-data.ts` is the single source of truth. Both
+`apps/web/src/store/fakeData.ts` (UI fixtures) and `apps/api/scripts/seed.ts`
+(Postgres) read it, so the browser and the database cannot drift.
 
 ## Development Conventions (from PRD)
 

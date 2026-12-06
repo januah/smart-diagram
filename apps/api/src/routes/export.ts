@@ -1,9 +1,10 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import * as diagramsRepo from "../db/diagramsRepo.js";
 import { RenderError, renderDocumentToSvg } from "../exports/renderSvg.js";
 import { svgToPng } from "../exports/rasterize.js";
 import { buildImagePdf } from "../exports/pdf.js";
+import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 /**
  * Export route (PRD §8: POST /diagrams/:id/export — "Export specified
@@ -20,6 +21,16 @@ import { buildImagePdf } from "../exports/pdf.js";
  */
 
 export const exportRouter = Router();
+
+/**
+ * Routers here register each handler under both the PRD prefix (/api/v1) and
+ * the legacy unprefixed path (/api). Express strips the mount prefix before a
+ * router sees the URL, so full paths are required. See paths.ts.
+ */
+function both(method: "get" | "post" | "patch" | "delete", suffix: string, handler: RequestHandler): void {
+  exportRouter[method](`${API_PREFIX}${suffix}`, handler);
+  exportRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
+}
 
 const FORMATS = new Set(["svg", "png", "pdf", "json"]);
 const SCALES = new Set([1, 2, 3]);
@@ -55,7 +66,7 @@ function validateBounds(bounds: unknown): { valid: boolean; message?: string } {
   return { valid: true };
 }
 
-exportRouter.post("/api/diagrams/:id/export", async (req, res, next) => {
+both("post", "/diagrams/:id/export", async (req, res, next) => {
   try {
     const body = (req.body ?? {}) as ExportRequest;
     const format = typeof body.format === "string" ? body.format.toLowerCase() : undefined;
@@ -152,8 +163,19 @@ exportRouter.post("/api/diagrams/:id/export", async (req, res, next) => {
   }
 });
 
+/**
+ * Build a Content-Disposition filename from an untrusted diagram name.
+ *
+ * Node rejects non-ASCII characters in header values, so anything outside
+ * printable ASCII is replaced; the remainder is bounded and cannot be empty.
+ */
 function sanitizeFilename(name: string): string {
-  return name.replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "diagram";
+  const ascii = name.replace(/[^\x20-\x7E]/g, "-");
+  return ascii
+    .replace(/[\\/:*?"<>|\s]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/g, "") || "diagram";
 }
 
 /** revisionsRepo.listRevisions summaries drop document_json; fetch it directly. */

@@ -247,6 +247,21 @@ describe("diagrams + revisions + export API (PRD §8)", () => {
       expect(res.body.error.code).toBe("render_failed");
     });
 
+    it("exports a diagram whose name has non-ASCII characters", async () => {
+      // Node rejects non-ASCII in header values; the filename must be sanitized
+      // rather than throwing (regression: em dash in the seeded diagram name).
+      const fresh = await request(app)
+        .post("/api/diagrams")
+        .send({ projectId, name: "Payments VPC — us-east-1 · 日本語", type: "architecture" })
+        .expect(201);
+      await request(app)
+        .post(`/api/diagrams/${fresh.body.id}/revisions`)
+        .send({ document: renderableDocument(projectId, fresh.body.id) })
+        .expect(201);
+      const res = await postBuffer(app, `/api/diagrams/${fresh.body.id}/export`, { format: "svg" });
+      expect(res.buffer.toString("utf8")).toContain("<svg");
+    });
+
     it("json export returns the stored canonical document", async () => {
       await request(app)
         .post(`/api/diagrams/${diagramId}/revisions`)

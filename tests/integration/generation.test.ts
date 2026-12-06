@@ -6,7 +6,7 @@ import { bootstrapTestDb, cleanDatabase, teardownTestDb, type TestDb } from "../
 import { generationRouter } from "../../apps/api/src/routes/generation.js";
 
 /**
- * POST /api/generation/:id/apply maps domain errors from the revisions repo to
+ * POST /api/v1/diagrams/:id/apply maps domain errors from the revisions repo to
  * contract statuses (404 unknown diagram, 409 stale baseRevisionId). The route
  * identifies those errors with `instanceof`, so this suite fails if that
  * mapping ever regresses to a string-name comparison.
@@ -19,8 +19,9 @@ describe("generation apply route error mapping (PRD §8)", () => {
     db = await bootstrapTestDb();
     await cleanDatabase(db.pool);
     app = createTestApp();
-    // server.ts mounts generationRouter at /api/generation; mirror that here.
-    app.use("/api/generation", generationRouter);
+    // Routers register their own full paths (see apps/api/src/paths.ts), so
+    // generationRouter is mounted at the app root here, as in server.ts.
+    app.use(generationRouter);
   });
 
   afterAll(async () => {
@@ -41,7 +42,7 @@ describe("generation apply route error mapping (PRD §8)", () => {
 
   it("returns 404 when the diagram does not exist", async () => {
     const res = await request(app)
-      .post("/api/generation/00000000-0000-0000-0000-000000000000/apply")
+      .post("/api/v1/diagrams/00000000-0000-0000-0000-000000000000/apply")
       .send({ document: validDocument("p1", "d1") })
       .expect(404);
     expect(res.body.error.code).toBe("not_found");
@@ -50,7 +51,7 @@ describe("generation apply route error mapping (PRD §8)", () => {
   it("returns 400 when the proposed document fails validation", async () => {
     const project = await request(app).post("/api/projects").send({ name: "Apply project" }).expect(201);
     const res = await request(app)
-      .post(`/api/generation/${project.body.id}/apply`)
+      .post(`/api/v1/diagrams/${project.body.id}/apply`)
       .send({ document: { schemaVersion: 1, nodes: "not-an-array" } })
       .expect(400);
     expect(res.body.error.code).toBe("validation_failed");
@@ -80,7 +81,7 @@ describe("generation apply route error mapping (PRD §8)", () => {
     // Writing again against the now-superseded rev 1 must be rejected, never
     // silently overwrite the newer revision.
     const res = await request(app)
-      .post(`/api/generation/${diagramId}/apply`)
+      .post(`/api/v1/diagrams/${diagramId}/apply`)
       .send({ document: validDocument(project.body.id, diagramId), baseRevisionId: firstRevisionId })
       .expect(409);
     expect(res.body.error.code).toBe("stale_revision");
