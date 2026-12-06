@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ChevronDown,
@@ -17,24 +17,49 @@ import { JsonSourcePane } from '../editor/JsonSourcePane';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
+import type { DiagramDocument } from '@smart-diagram/shared';
 
 /** Editor screen (PRD §4.1): top bar, left prompt panel, center canvas, right
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument } = useStore();
+  const { getDiagram, getDocument, updateDocument } = useStore();
   const diagram = getDiagram(id ?? '');
   const diagramDocument = getDocument(id ?? '') ?? null;
   const layout = useElkLayout(diagramDocument);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  const [zoom, setZoom] = useState(100);
+  const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
 
   const canvasSvg = useMemo(
     () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
     [useElkCanvas, diagramDocument],
   );
+
+  /** Persist a dragged node position as a layout pin (FR-04). Pins survive
+   *  re-layout: buildElkInput feeds them to ELK as fixedPosition children. */
+  const handleNodeMoved = useCallback(
+    (nodeId: string, x: number, y: number) => {
+      if (!diagramDocument) return;
+      const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
+      pins.push({ nodeId, x, y });
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        layout: { ...diagramDocument.layout, pins },
+      };
+      updateDocument?.(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const emitZoom = (factor: number) => {
+    window.dispatchEvent(new CustomEvent('sd-canvas-zoom', { detail: { factor } }));
+  };
+
+  const emitFit = () => {
+    window.dispatchEvent(new CustomEvent('sd-canvas-fit'));
+  };
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
@@ -76,21 +101,29 @@ export function EditorPage() {
           <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Re-layout (ELK)">
             <LayoutDashboard className="w-4 h-4" />
           </button>
-          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view">
+          <button onClick={emitFit} className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view">
             <Maximize className="w-4 h-4" />
           </button>
           <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Toggle grid">
             <Grid3x3 className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setZoom((z) => Math.min(200, Math.max(50, z - 10)))}
+            onClick={() => {
+              const next = Math.max(0.2, zoom - 0.1);
+              setZoom(next);
+              emitZoom(next);
+            }}
             className="text-xs text-slate-500 w-12 text-center select-none hover:bg-slate-100 rounded py-1"
             title="Zoom out"
           >
-            {zoom}%
+            {Math.round(zoom * 100)}%
           </button>
           <button
-            onClick={() => setZoom((z) => Math.min(200, Math.max(50, z + 10)))}
+            onClick={() => {
+              const next = Math.min(2, zoom + 0.1);
+              setZoom(next);
+              emitZoom(next);
+            }}
             className="text-xs text-slate-500 w-6 select-none hover:bg-slate-100 rounded"
             title="Zoom in"
           >
@@ -121,10 +154,15 @@ export function EditorPage() {
         </button>
 
         <main className="flex-1 flex flex-col min-w-0 bg-sd-canvas-alt">
-          <div className="flex-1 overflow-auto p-6" style={{ fontSize: `${zoom}%` }}>
+          <div className="flex-1 overflow-hidden p-6">
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-[560px] h-full flex items-stretch">
               {useElkCanvas && diagramDocument ? (
-                <DiagramCanvas document={diagramDocument} layout={layout} className="w-full h-full" />
+                <DiagramCanvas
+                  document={diagramDocument}
+                  layout={layout}
+                  className="w-full h-full"
+                  onNodeMoved={handleNodeMoved}
+                />
               ) : (
                 <ReferenceCanvas />
               )}

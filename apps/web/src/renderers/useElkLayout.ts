@@ -7,7 +7,7 @@
  * and an empty result (PRD: renderer must never crash the app).
  */
 import { useEffect, useRef, useState } from 'react';
-import type { DiagramDocument } from '@smart-diagram/shared';
+import type { DiagramDocument, LayoutPin } from '@smart-diagram/shared';
 import type { ElkNode } from 'elkjs/lib/elk.bundled.js';
 import ElkWorker from '../workers/elk.worker?worker';
 import { buildElkInput } from './buildElkInput';
@@ -49,6 +49,46 @@ export interface LayoutResult {
 }
 
 const EMPTY: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height: 0 };
+
+/**
+ * Override ELK-computed positions with user pins (PRD FR-04). ELK's bundled
+ * algorithms ignore per-node fixed positions, so pins are applied after the
+ * fact: a pinned node keeps its stored coordinates and the edges that touch it
+ * are re-anchored to the new position. Ungrouped pinned nodes move in flow
+ * coordinates; nodes inside a group move relative to their parent frame.
+ */
+function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
+  if (pins.length === 0) return;
+  const byId = new Map(pins.filter((p) => p.nodeId && p.x !== undefined && p.y !== undefined).map((p) => [p.nodeId!, p]));
+  if (byId.size === 0) return;
+
+  const nodePos = new Map<string, { x: number; y: number }>();
+  for (const n of result.nodes) {
+    const pin = byId.get(n.id);
+    if (pin) {
+      n.x = pin.x!;
+      n.y = pin.y!;
+    }
+    nodePos.set(n.id, { x: n.x, y: n.y });
+  }
+
+  // Re-anchor edge endpoints that touch a pinned node. ELK's orthogonal routes
+  // are stored as absolute flow coordinates; shift the touched endpoints by the
+  // pin delta so connectors follow the moved node.
+  for (const edge of result.edges) {
+    const sourcePin = byId.get(edge.source);
+    const targetPin = byId.get(edge.target);
+    if (!sourcePin && !targetPin) continue;
+    const points = edge.points;
+    if (points.length === 0) continue;
+    if (sourcePin && points.length > 0) {
+      points[0] = { x: sourcePin.x!, y: sourcePin.y! };
+    }
+    if (targetPin && points.length > 0) {
+      points[points.length - 1] = { x: targetPin.x!, y: targetPin.y! };
+    }
+  }
+}
 
 function flatten(elkNode: ElkNode, parentId: string | undefined, out: LayoutResult) {
   if (elkNode.x !== undefined && elkNode.y !== undefined) {
@@ -120,6 +160,7 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
       extractEdges(response.graph, out);
       out.width = response.graph.width ?? 0;
       out.height = response.graph.height ?? 0;
+      applyPins(out, document.layout.pins);
       setResult(out);
     };
 

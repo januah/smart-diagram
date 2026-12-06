@@ -10,19 +10,22 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **Seed data** — `packages/shared/src/seed-data.ts` single source of truth; `npm run seed` / `seed:reset`
 - [x] **StoreContext wired to the live API**: fetches projects/diagrams/models on mount, exposes create/delete mutations, surfaces load errors; fixtures remain only as offline fallback. Dashboard "New project"/"New diagram" create real rows; Generate starts a real job + streams SSE stages; Settings "Save settings"/"Test" PATCH the live API; status dots reflect real Ollama reachability.
 - [x] **ExportMenu wired to the server export endpoint**: SVG/PNG(1x/2x/3x)/PDF go through POST /api/v1/diagrams/:id/export with scale honored; client-side canvas export remains only as a fallback for the demo route. Errors render inline instead of window.alert.
+- [x] **Canvas interaction (FR-04 partial)**: nodes are now selectable and draggable; dragging persists the position as a layout pin (document.layout.pins) via store.updateDocument → POST /revisions, and pins survive re-layout through a post-layout override in useElkLayout. Toolbar zoom/fit now drive React Flow's real viewport instead of a CSS font-size. Selection state is tracked in the canvas; the inspector still renders fixtures.
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
 - [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
-- [ ] DiagramCanvas is read-only (nodesDraggable/elementsSelectable false); FR-04 pan/zoom/undo unfinished
+- [ ] Undo/redo history for canvas edits (FR-04) — pins persist but there is no undo stack yet
+- [ ] InspectorPanel still renders fixture warnings/assumptions and hardcoded label/subtitle; wire it to the selected node from the canvas
 - [ ] JsonSourcePane renders a static SAMPLE string, not the live document (FR-07)
-- [ ] Editor breadcrumb hardcodes "Payment Platform"; InspectorPanel hardcodes warnings/assumptions
+- [ ] Editor breadcrumb hardcodes "Payment Platform"
 - [ ] jobs.ts Maps are never pruned — unbounded memory in a long-running API
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [ ] Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently — consider `strictPort` or documenting it
 
 ## Decisions log
+- 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.
 - 2026-12-06 — API prefixes: routers register their own full paths under both `API_PREFIX` (`/api/v1`) and `LEGACY_PREFIX` (`/api`) via a local `both()` helper. Do NOT mount a router at a prefix and use relative routes — Express strips the mount path, so `/api/v1/projects` would 404.
 - 2026-12-06 — seed fixtures live in `packages/shared`, not `apps/web`, because the API must not import from the web package.
 - 2026-12-06 — elkjs import: `import type { ElkNode } from "elkjs"` resolves under NodeNext, but the *default* export does not (elkjs ships no `exports` map and no `esModuleInterop`), so `new Elk()` still needs `createRequire`. Keep the local `ElkConstructor` interface.

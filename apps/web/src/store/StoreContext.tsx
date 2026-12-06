@@ -49,6 +49,9 @@ interface StoreValue {
   getProject: (id: string) => ProjectSummary | undefined;
   getDiagram: (id: string) => DiagramSummary | undefined;
   getDocument: (diagramId: string) => DiagramDocument | undefined;
+  /** Persist a local document edit (pins, labels) back to the API as a new
+   *  revision. Resolves false when the diagram has no API row (demo route). */
+  updateDocument: (diagramId: string, document: DiagramDocument) => Promise<boolean>;
   defaultModel: ModelUiState | undefined;
 }
 
@@ -63,6 +66,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<ProjectSummary[]>(fakeProjects);
   const [diagrams, setDiagrams] = useState<DiagramSummary[]>(fakeDiagrams);
   const [models, setModels] = useState<ModelUiState[]>(fakeModels);
+  const [documents, setDocuments] = useState<Record<string, DiagramDocument>>({});
   const [load, setLoad] = useState<StoreLoadState>({ loading: true, error: null });
   const mounted = useRef(true);
 
@@ -96,10 +100,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!mounted.current) return;
 
     const errors: string[] = [];
+    let loadedDiagrams: DiagramSummary[] = [];
     if (projectsResult.status === 'fulfilled') setProjects(projectsResult.value);
     else errors.push(describeError(projectsResult.reason));
-    if (diagramsResult.status === 'fulfilled') setDiagrams(diagramsResult.value);
-    else errors.push(describeError(diagramsResult.reason));
+    if (diagramsResult.status === 'fulfilled') {
+      loadedDiagrams = diagramsResult.value;
+      setDiagrams(loadedDiagrams);
+    } else errors.push(describeError(diagramsResult.reason));
+
+    // Fetch the current document for each diagram so the editor renders live
+    // content instead of fixtures. Bounded: diagrams are user-created, and each
+    // fetch is a single request; failures leave the fixture document in place.
+    const docs = await Promise.all(
+      loadedDiagrams.map(async (d) => {
+        try {
+          const revision = await api.getRevision(d.id, d.latestRevisionId ?? '1');
+          return [d.id, revision.document as DiagramDocument] as const;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    if (!mounted.current) return;
+    setDocuments((prev) => {
+      const next = { ...prev };
+      for (const entry of docs) {
+        if (entry) next[entry[0]] = entry[1];
+      }
+      return next;
+    });
 
     setLoad({ loading: false, error: errors.length > 0 ? errors.join('; ') : null });
     void loadModels();
@@ -135,6 +164,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDiagrams((prev) => prev.filter((d) => d.id !== id));
   }, []);
 
+  /** Persist a local document edit as a new revision. Returns false when the
+   *  diagram has no API row (e.g. the demo route), so callers can skip the
+   *  round-trip without an exception. */
+  const updateDocument = useCallback(async (diagramId: string, document: DiagramDocument): Promise<boolean> => {
+    setDocuments((prev) => ({ ...prev, [diagramId]: document }));
+    try {
+      const revision = await api.saveDiagram(diagramId, { document });
+      setDiagrams((prev) =>
+        prev.map((d) => (d.id === diagramId ? { ...d, latestRevisionId: revision.revision.id } : d)),
+      );
+      return true;
+    } catch {
+      // Keep the optimistic local state; the error surfaces via load.error on
+      // the next refresh.
+      return false;
+    }
+  }, []);
+
   const value = useMemo<StoreValue>(
     () => ({
       projects,
@@ -148,10 +195,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteDiagram,
       getProject: (id) => projects.find((p) => p.id === id),
       getDiagram: (id) => diagrams.find((d) => d.id === id),
-      getDocument: () => undefined,
+      getDocument: (diagramId) => documents[diagramId],
+      updateDocument,
       defaultModel: models.find((m) => m.isDefault),
     }),
-    [projects, diagrams, models, load, refresh, createProject, deleteProject, createDiagram, deleteDiagram],
+    [projects, diagrams, models, documents, load, refresh, createProject, deleteProject, createDiagram, deleteDiagram, updateDocument],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

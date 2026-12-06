@@ -279,11 +279,17 @@ export const deleteDiagram = (diagramId: string): Promise<void> =>
 
 /** POST /diagrams/:id/revisions — save validated document with baseRevisionId.
  *  409 (ApiError.isStale / code 'stale_revision') when the base revision is
- *  out of date; never replace a saved diagram with invalid output (400). */
+ *  out of date; never replace a saved diagram with invalid output (400).
+ *  The route responds { revision, diagram }. */
+export interface SaveRevisionResponse {
+  revision: RevisionSummary & { document?: unknown };
+  diagram: DiagramSummary;
+}
+
 export const saveDiagram = (
   diagramId: string,
   body: SaveRevisionRequest,
-): Promise<RevisionSummary> =>
+): Promise<SaveRevisionResponse> =>
   request(`/diagrams/${encodeURIComponent(diagramId)}/revisions`, {
     method: 'POST',
     body: JSON.stringify(body),

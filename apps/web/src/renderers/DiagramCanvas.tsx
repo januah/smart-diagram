@@ -8,13 +8,20 @@
  * treatments per token. Edges are custom orthogonal polylines built from the
  * ELK-routed points.
  *
+ * Interaction (PRD FR-04): nodes are selectable and draggable; dragging a node
+ * reports the new position through onNodeMoved so the caller can persist it as
+ * a layout pin (document.layout.pins) — pins survive re-layout. Pan/zoom is
+ * React Flow's built-in viewport behavior.
+ *
  * Self-contained: only depends on @xyflow/react, React and the shared types.
  */
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import {
   ReactFlow,
+  ReactFlowProvider,
   Background,
+  useReactFlow,
   type EdgeProps,
   type EdgeTypes,
   type Node,
@@ -52,6 +59,8 @@ export interface DiagramCanvasProps {
   layout: LayoutResult;
   /** Called with the clicked leaf-node id (null when clicking empty canvas). */
   onSelectNode?: (nodeId: string | null) => void;
+  /** Called when a leaf node is dragged to a new position (flow coords). */
+  onNodeMoved?: (nodeId: string, x: number, y: number) => void;
   className?: string;
 }
 
@@ -193,8 +202,12 @@ function OrthogonalEdge(props: EdgeProps) {
 /* Canvas component                                                      */
 /* ------------------------------------------------------------------ */
 
-export function DiagramCanvas({ document, layout, onSelectNode, className }: DiagramCanvasProps) {
+/** Inner component so it can sit inside <ReactFlowProvider> and use the hook. */
+function CanvasInner({ document, layout, onSelectNode, onNodeMoved, className }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
+  const { fitView, zoomTo } = useReactFlow();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const lastMove = useRef<{ id: string; x: number; y: number } | null>(null);
 
   const nodeTypes = useMemo<NodeTypes>(
     () => ({ serviceCard: ServiceCardNode, groupFrame: GroupFrameNode }),
@@ -228,7 +241,7 @@ export function DiagramCanvas({ document, layout, onSelectNode, className }: Dia
 
     const leafNodes: Node[] = nodes.map((n: PositionedNode) => {
       const docNode = document?.nodes.find((nd) => nd.id === n.id);
-      const isSelected = false;
+      const isSelected = selectedId === n.id;
       return {
         id: n.id,
         type: 'serviceCard',
@@ -237,15 +250,15 @@ export function DiagramCanvas({ document, layout, onSelectNode, className }: Dia
         height: n.height,
         parentId: n.parentId,
         expandParent: false,
-        draggable: false,
-        data: { label: docNode?.label ?? n.id, subtitle: docNode?.subtitle },
+        draggable: true,
+        data: { label: docNode?.label ?? n.id, subtitle: docNode?.subtitle, selected: isSelected },
         style: { width: n.width, height: n.height },
         selected: isSelected,
       };
     });
 
     return [...groupNodes, ...leafNodes];
-  }, [document, groups, nodes]);
+  }, [document, groups, nodes, selectedId]);
 
   const rfEdges = useMemo(() => {
     return edges.map((e) => ({
@@ -256,6 +269,59 @@ export function DiagramCanvas({ document, layout, onSelectNode, className }: Dia
       data: { points: e.points },
     }));
   }, [edges]);
+
+  const handleNodeClick = useCallback(
+    (_: unknown, node: Node) => {
+      setSelectedId(node.id);
+      onSelectNode?.(node.id);
+    },
+    [onSelectNode],
+  );
+
+  const handlePaneClick = useCallback(() => {
+    setSelectedId(null);
+    onSelectNode?.(null);
+  }, [onSelectNode]);
+
+  // React Flow fires onNodesChange with position deltas during drag; track the
+  // latest position so drag-stop can report it for pinning.
+  const handleNodesChange = useCallback(
+    (changes: unknown) => {
+      const list = changes as { id: string; type: string; position?: { x: number; y: number } }[];
+      for (const change of list) {
+        if (change.type === 'position' && change.position) {
+          lastMove.current = { id: change.id, x: change.position.x, y: change.position.y };
+        }
+      }
+    },
+    [],
+  );
+
+  const handleNodeDragStop = useCallback(
+    (_: unknown, node: Node) => {
+      onNodeMoved?.(node.id, node.position.x, node.position.y);
+    },
+    [onNodeMoved],
+  );
+
+  // Expose viewport controls to the toolbar via a custom event (the toolbar in
+  // EditorPage listens for it). Keeps React Flow's real viewport zoom in sync
+  // with the +/- buttons instead of a CSS font-size trick. zoomIn/zoomOut take
+  // no factor argument in this version; use the zoom level directly.
+  useEffect(() => {
+    const onZoom = (event: Event) => {
+      const detail = (event as CustomEvent<{ factor: number }>).detail;
+      if (!detail?.factor) return;
+      void zoomTo(Math.min(2, Math.max(0.2, detail.factor)));
+    };
+    const onFit = () => void fitView({ padding: 0.15 });
+    window.addEventListener('sd-canvas-zoom', onZoom);
+    window.addEventListener('sd-canvas-fit', onFit);
+    return () => {
+      window.removeEventListener('sd-canvas-zoom', onZoom);
+      window.removeEventListener('sd-canvas-fit', onFit);
+    };
+  }, [fitView, zoomTo]);
 
   if (!document || nodes.length === 0) {
     return (
@@ -283,11 +349,12 @@ export function DiagramCanvas({ document, layout, onSelectNode, className }: Dia
         edges={rfEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodeClick={(_, node) => onSelectNode?.(node.id)}
-        onPaneClick={() => onSelectNode?.(null)}
-        nodesDraggable={false}
+        onNodeClick={handleNodeClick}
+        onNodeDragStop={handleNodeDragStop}
+        onNodesChange={handleNodesChange}
+        onPaneClick={handlePaneClick}
         nodesConnectable={false}
-        elementsSelectable={false}
+        elementsSelectable
         fitView
         fitViewOptions={{ padding: 0.15 }}
         proOptions={{ hideAttribution: true }}
@@ -296,5 +363,13 @@ export function DiagramCanvas({ document, layout, onSelectNode, className }: Dia
         <Background color={TOKEN.canvasGrid} gap={24} size={1} />
       </ReactFlow>
     </div>
+  );
+}
+
+export function DiagramCanvas(props: DiagramCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <CanvasInner {...props} />
+    </ReactFlowProvider>
   );
 }

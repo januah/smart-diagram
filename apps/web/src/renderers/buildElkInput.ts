@@ -51,6 +51,9 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
   );
 
   // Nodes keyed by their owning group; ungrouped nodes go to root.
+  // Note: ELK's bundled algorithms do not honor per-node fixed positions
+  // (verified: `elk.fixedPosition` and node x/y are ignored by `layered`),
+  // so user pins are applied as a post-layout override in useElkLayout.
   const nodesByGroup = new Map<string, ElkNode[]>();
   const rootNodes: ElkNode[] = [];
   for (const node of document.nodes) {
