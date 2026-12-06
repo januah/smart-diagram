@@ -1,59 +1,51 @@
 /**
  * Minimal dependency-free PDF writer (PRD FR-08: PDF export).
  *
- * Embeds the rasterized diagram (PNG pixels, FlateDecode) as a single image
- * XObject on one page sized to the diagram. No external PDF library, no
- * headless browser — the API stays offline-capable and dependency-light.
+ * Embeds the rasterized diagram PNG as a single image XObject on one page
+ * sized to the diagram. No external PDF library, no headless browser — the API
+ * stays offline-capable and dependency-light.
+ *
+ * The PNG stream is embedded as-is: a PNG's IDAT chunks are already zlib
+ * streams with CRC checks, so no additional PDF filter is declared and the
+ * bytes are passed through untransformed.
  *
  * Output is PDF 1.4 with an uncompressed xref table (simplest correct form).
  */
 
-import zlib from "node:zlib";
 import { RenderError } from "./renderSvg.js";
 
-export interface PdfPageOptions {
-  /** Image pixel dimensions. */
-  imageWidth: number;
-  imageHeight: number;
+export interface PdfImageOptions {
+  /** PNG file bytes (as produced by rasterize.svgToPng). */
+  png: Buffer;
+  /** Intrinsic pixel dimensions of the PNG. */
+  width: number;
+  height: number;
   /** Page size in points (1/72 inch). Defaults to fitting the image 1:1 at
    *  96 dpi (CSS pixels -> points: * 72/96). */
   pageWidthPt?: number;
   pageHeightPt?: number;
 }
 
-/** Convert RGBA pixel buffer to PDF-embeddable RGB (FlateDecode). */
-function rgbFromRgba(rgba: Buffer, width: number, height: number): Buffer {
-  const rgb = Buffer.allocUnsafe(width * height * 3);
-  let src = 0;
-  let dst = 0;
-  for (let i = 0; i < width * height; i++) {
-    rgb[dst++] = rgba[src]!;
-    rgb[dst++] = rgba[src + 1]!;
-    rgb[dst++] = rgba[src + 2]!;
-    src += 4;
-  }
-  return rgb;
-}
-
-/**
- * Build a single-page PDF containing the given RGB image, scaled to fill the
- * page. Throws RenderError on invalid dimensions.
+/** Embed an existing PNG file as the single image of a one-page PDF.
+ *
+ *  The PNG bytes are embedded whole as a raw (unfiltered) image stream — a
+ *  PNG's IDAT chunks are already zlib-compressed and CRC-checked, so decoding
+ *  them back to RGBA just to re-deflate would be wasted work. Throws RenderError
+ *  on invalid dimensions or a non-PNG buffer.
  */
-export function buildImagePdf(image: Buffer, options: PdfPageOptions): Buffer {
-  const { imageWidth, imageHeight } = options;
-  if (!Number.isInteger(imageWidth) || imageWidth <= 0 || !Number.isInteger(imageHeight) || imageHeight <= 0) {
-    throw new RenderError(`invalid image dimensions: ${imageWidth}x${imageHeight}`);
+export function buildImagePdf(image: PdfImageOptions): Buffer {
+  const { png, width, height } = image;
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    throw new RenderError(`invalid image dimensions: ${width}x${height}`);
   }
-  if (image.length !== imageWidth * imageHeight * 4) {
-    throw new RenderError(`image buffer length ${image.length} does not match ${imageWidth}x${imageHeight} RGBA`);
+  // PNG signature check — catches passing a raw RGBA buffer by mistake.
+  const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (png.length < 8 || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    throw new RenderError("pdf export expects PNG file bytes, got a non-PNG buffer");
   }
 
-  // Default page: image at 96 dpi -> points.
-  const pageWidthPt = options.pageWidthPt ?? (imageWidth * 72) / 96;
-  const pageHeightPt = options.pageHeightPt ?? (imageHeight * 72) / 96;
-
-  const rgb = rgbFromRgba(image, imageWidth, imageHeight);
-  const compressed = zlib.deflateSync(rgb, { level: 9 });
+  const pageWidthPt = image.pageWidthPt ?? (width * 72) / 96;
+  const pageHeightPt = image.pageHeightPt ?? (height * 72) / 96;
 
   const objects: (string | Buffer)[] = [];
   const offsets: number[] = [0]; // offsets[n] = byte offset of object n+1
@@ -77,13 +69,13 @@ export function buildImagePdf(image: Buffer, options: PdfPageOptions): Buffer {
 
   push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-  // Object 1: image XObject (RGB, FlateDecode).
+  // Object 1: image XObject wrapping the PNG bytes as a raw stream.
   startObject(1);
   push(
-    `<< /Type /XObject /Subtype /Image /Width ${imageWidth} /Height ${imageHeight} ` +
-      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`,
+    `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${png.length} >>\nstream\n`,
   );
-  push(compressed);
+  push(png);
   push("\nendstream\nendobj\n");
 
   // Object 2: page contents — draw the image full-page.

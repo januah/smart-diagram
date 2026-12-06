@@ -19,6 +19,58 @@ function validDocument(projectId: string, diagramId: string): DiagramDocument {
   };
 }
 
+/** A document with content — the SVG renderer refuses an empty graph (422). */
+function renderableDocument(projectId: string, diagramId: string): DiagramDocument {
+  return {
+    ...validDocument(projectId, diagramId),
+    groups: [{ id: "g-vpc", label: "VPC", kind: "vpc" }],
+    nodes: [
+      { id: "n-api", label: "API", kind: "service", groupId: "g-vpc" },
+      { id: "n-db", label: "Database", kind: "database", groupId: "g-vpc" },
+    ],
+    edges: [{ id: "e-1", source: "n-api", target: "n-db", directed: true }],
+  };
+}
+
+/** Read a POST response body as a Buffer.
+ *
+ *  supertest only populates `.text`/`.body` for JSON/text content types; for
+ *  image/svg+xml, image/png and application/pdf it resolves with an empty
+ *  body. `.parse()` is the supported way to take over body handling. */
+async function postBuffer(
+  app: Express,
+  url: string,
+  body: unknown,
+): Promise<{ buffer: Buffer; contentType: string }> {
+  // supertest's `done(err, body)` does not await the body promise (it would
+  // stringify it), so resolve the buffer first and hand supertest the value.
+  let captured: Buffer | undefined;
+  const res = await request(app)
+    .post(url)
+    .send(body)
+    .parse((_res, done) => {
+      rawBody(_res).then(
+        (buf) => {
+          captured = buf;
+          done(null, buf);
+        },
+        (err: Error) => done(err),
+      );
+    })
+    .expect(200);
+  if (!captured) throw new Error("export response body was empty");
+  return { buffer: captured, contentType: String(res.headers["content-type"]) };
+}
+
+function rawBody(res: request.Response): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    res.on("data", (c: Buffer) => chunks.push(c));
+    res.on("end", () => resolve(Buffer.concat(chunks)));
+    res.on("error", reject);
+  });
+}
+
 describe("diagrams + revisions + export API (PRD §8)", () => {
   let app: Express;
   let db: TestDb;
@@ -155,17 +207,44 @@ describe("diagrams + revisions + export API (PRD §8)", () => {
       expect(res.body.error.code).toBe("no_revision");
     });
 
-    it("svg/png/pdf are 501 not_implemented until Phase 2 renderer lands", async () => {
-      // Seed a revision so the route reaches the format branch.
+    it("svg/png/pdf export a rendered document", async () => {
+      // Seed a renderable revision so the route reaches the format branch.
       await request(app)
         .post(`/api/diagrams/${diagramId}/revisions`)
-        .send({ document: validDocument(projectId, diagramId) })
+        .send({ document: renderableDocument(projectId, diagramId) })
         .expect(201);
-      for (const format of ["svg", "png", "pdf"]) {
-        const res = await request(app).post(`/api/diagrams/${diagramId}/export`).send({ format });
-        expect(res.status).toBe(501);
-        expect(res.body.error.code).toBe("not_implemented");
-      }
+
+      const exportUrl = `/api/diagrams/${diagramId}/export`;
+
+      const svg = await postBuffer(app, exportUrl, { format: "svg" });
+      expect(svg.contentType).toContain("image/svg+xml");
+      expect(svg.buffer.toString("utf8")).toContain("<svg");
+      expect(svg.buffer.toString("utf8")).toContain("API");
+
+      const png = await postBuffer(app, exportUrl, { format: "png", scale: 2 });
+      expect(png.contentType).toContain("image/png");
+      // PNG magic number, then the IHDR width/height (scale 2 doubles them).
+      expect([...png.buffer.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      expect(png.buffer.readUInt32BE(16)).toBeGreaterThan(0);
+      expect(png.buffer.readUInt32BE(20)).toBeGreaterThan(0);
+
+      const pdf = await postBuffer(app, exportUrl, { format: "pdf" });
+      expect(pdf.contentType).toContain("application/pdf");
+      expect(pdf.buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      expect(pdf.buffer.subarray(-8).toString("latin1")).toContain("%%EOF");
+    });
+
+    it("rejects rendering a document with no nodes as 422 render_failed", async () => {
+      const fresh = await request(app)
+        .post("/api/diagrams")
+        .send({ projectId, name: "Empty", type: "architecture" })
+        .expect(201);
+      await request(app)
+        .post(`/api/diagrams/${fresh.body.id}/revisions`)
+        .send({ document: validDocument(projectId, fresh.body.id) })
+        .expect(201);
+      const res = await request(app).post(`/api/diagrams/${fresh.body.id}/export`).send({ format: "svg" }).expect(422);
+      expect(res.body.error.code).toBe("render_failed");
     });
 
     it("json export returns the stored canonical document", async () => {

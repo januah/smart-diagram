@@ -1,7 +1,6 @@
 import { Router } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import * as diagramsRepo from "../db/diagramsRepo.js";
-import * as revisionsRepo from "../db/revisionsRepo.js";
 import { RenderError, renderDocumentToSvg } from "../exports/renderSvg.js";
 import { svgToPng } from "../exports/rasterize.js";
 import { buildImagePdf } from "../exports/pdf.js";
@@ -136,7 +135,11 @@ exportRouter.post("/api/diagrams/:id/export", async (req, res, next) => {
     }
 
     // format === "pdf": embed the rasterized image on one page.
-    const pdf = buildImagePdf(png, { imageWidth: pngWidth(svg, scale), imageHeight: pngHeight(svg, scale) });
+    const pdf = buildImagePdf({
+      png,
+      width: pngWidth(svg, scale),
+      height: pngHeight(svg, scale),
+    });
     res.setHeader("content-type", "application/pdf");
     res.setHeader("content-disposition", `attachment; filename="${sanitizeFilename(summary.name)}.pdf"`);
     res.send(pdf);
@@ -171,5 +174,5 @@ function pngWidth(svg: string, scale: number): number {
 
 function pngHeight(svg: string, scale: number): number {
   const m = /<svg[^>]*\bheight="([\d.]+)"/.exec(svg);
-  return Math.max(1, Math.round((m ? Number.parseFloat(m[2]!) : 560) * scale));
+  return Math.max(1, Math.round((m ? Number.parseFloat(m[1]!) : 560) * scale));
 }

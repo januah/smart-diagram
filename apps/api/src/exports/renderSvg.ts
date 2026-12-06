@@ -11,20 +11,22 @@
  */
 
 import { createRequire } from "node:module";
+import type { ElkNode } from "elkjs";
 import type { DiagramDocument, DiagramType } from "@smart-diagram/shared";
-import type { ElkNode } from "elkjs/lib/elk-api";
 
-/** elkjs 0.12 typings export the constructor as a default *interface*, not a
- *  constructable class, which NodeNext rejects. The runtime module is a plain
- *  CJS bundle whose default export IS the constructor, so require it directly
- *  and type it locally. */
+/** elkjs's default export is the constructable ELK class, but its typings ship
+ *  the constructor as a module default under NodeNext without esModuleInterop,
+ *  which rejects `new (import "elkjs")`. Require the CJS bundle directly and
+ *  type it locally; the ElkNode *type* comes from the package root (which does
+ *  resolve under NodeNext). */
+interface ElkInstance {
+  layout<T>(graph: T, args?: { layoutOptions?: Record<string, string> }): Promise<T>;
+}
 interface ElkConstructor {
-  new (): {
-    layout<T>(graph: T, args?: { layoutOptions?: Record<string, string> }): Promise<T>;
-  };
+  new (): ElkInstance;
 }
 const require = createRequire(import.meta.url);
-const Elk = require("elkjs/lib/elk-api") as unknown as ElkConstructor;
+const Elk = require("elkjs") as unknown as ElkConstructor;
 
 /** PRD §4.2 mandatory architecture preset. */
 export const TOKENS = {
@@ -282,8 +284,6 @@ export async function renderDocumentToSvg(document: DiagramDocument): Promise<st
   const offsetY = GROUP_PADDING - (laidOut.y ?? 0);
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
-  const docNodeById = new Map(document.nodes.map((n) => [n.id, n]));
-  const docGroupById = new Map(document.groups.map((g) => [g.id, g]));
 
   const parts: string[] = [];
   parts.push(
