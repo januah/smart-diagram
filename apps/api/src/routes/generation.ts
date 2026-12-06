@@ -1,0 +1,269 @@
+/**
+ * Generation routes (PRD §8).
+ *
+ * PRD path shapes:
+ *   POST /api/diagrams/:id/generate   -> 202 + job
+ *   POST /api/diagrams/:id/refine     -> 202 + job (baseRevisionId + selection)
+ *   POST /api/diagrams/:id/apply      -> validate proposal, apply atomically
+ *   GET  /api/jobs/:id                -> authoritative status/result/diagnostics
+ *   GET  /api/jobs/:id/events         -> SSE stage updates
+ *   POST /api/jobs/:id/cancel         -> cancel (aborts in-flight Ollama request)
+ *
+ * Job state lives in ../ollama/jobs.ts (NOT stubs.ts).
+ */
+
+import { Router, type Request, type Response } from "express";
+import type { DiagramDocument } from "@smart-diagram/shared";
+import { validateDocument } from "../validation.js";
+import { cancelJob, enqueueJob, getJob, onJobEvent } from "../ollama/jobs.js";
+import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
+
+export const generationRouter = Router();
+
+/**
+ * Mount-agnostic path normalization: this router serves BOTH the PRD shapes
+ * (`:id/generate|refine|apply`, `jobs/:id*`) and legacy `/jobs*` paths,
+ * regardless of the prefix server.ts mounts it at. When mounted at
+ * `/api/generation`, a request to `/api/generation/jobs/:id` is normalized to
+ * the `jobs/:id` pattern inside the router.
+ */
+generationRouter.use((req: Request, _res: Response, next) => {
+  if (req.url.startsWith("/jobs")) {
+    // Already the canonical shape inside the router.
+  } else if (req.url.startsWith("/api/jobs")) {
+    req.url = req.url.replace(/^\/api\/jobs/, "/jobs");
+  }
+  next();
+});
+
+function err(res: Response, status: number, code: string, message: string, details?: unknown): void {
+  res.status(status).json({ error: { code, message, details } });
+}
+
+function isDiagramType(v: unknown): v is DiagramDocument["diagram"]["type"] {
+  return typeof v === "string" && ["architecture", "flowchart", "erd", "sequence", "bpmn", "custom"].includes(v);
+}
+
+/** Normalize a request's attachmentIds field to a bounded list of unique ids.
+ *  Untrusted input: non-string entries are dropped, duplicates collapsed. */
+function normalizeAttachmentIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const id = entry.trim();
+    if (id !== "" && !ids.includes(id)) ids.push(id);
+    if (ids.length >= 64) break; // bound untrusted input
+  }
+  return ids;
+}
+
+// --- POST /api/diagrams/:id/generate -------------------------------------
+// Mounted at /api/diagrams by server.ts, but also reachable via the legacy
+// /api/generation/* alias (see aliasRouter below).
+function handleGenerate(req: Request, res: Response): void {
+  const diagramId = req.params.id!;
+  const body = (req.body ?? {}) as { prompt?: unknown; diagramType?: unknown; model?: unknown; attachmentIds?: unknown };
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  if (prompt === "") {
+    err(res, 400, "invalid_request", "prompt is required");
+    return;
+  }
+  const diagramType = isDiagramType(body.diagramType) ? body.diagramType : "architecture";
+  const model = typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : undefined;
+  const attachmentIds = normalizeAttachmentIds(body.attachmentIds);
+
+  const job = enqueueJob({
+    diagramId,
+    kind: "generate",
+    prompt,
+    diagramType,
+    model,
+    ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+  });
+  res.status(202).json(job);
+}
+
+// --- POST /api/diagrams/:id/refine ---------------------------------------
+function handleRefine(req: Request, res: Response): void {
+  const diagramId = req.params.id!;
+  const body = (req.body ?? {}) as {
+    instruction?: unknown;
+    baseRevisionId?: unknown;
+    selectedIds?: unknown;
+    model?: unknown;
+    prompt?: unknown;
+    attachmentIds?: unknown;
+  };
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  if (instruction === "") {
+    err(res, 400, "invalid_request", "instruction is required");
+    return;
+  }
+  const baseRevisionId =
+    typeof body.baseRevisionId === "string" && body.baseRevisionId.trim() !== "" ? body.baseRevisionId.trim() : undefined;
+  const selectedIds = Array.isArray(body.selectedIds)
+    ? body.selectedIds.filter((x): x is string => typeof x === "string")
+    : undefined;
+  const model = typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : undefined;
+  const attachmentIds = normalizeAttachmentIds(body.attachmentIds);
+
+  const job = enqueueJob({
+    diagramId,
+    kind: "refine",
+    prompt: instruction,
+    instruction,
+    baseRevisionId,
+    selectedIds,
+    model,
+    ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+  });
+  res.status(202).json(job);
+}
+
+// --- POST /api/diagrams/:id/apply -----------------------------------------
+// Validate a proposed document and apply it atomically as a new revision via
+// the existing revisions repo (optimistic baseRevisionId check -> 409 stale).
+async function handleApply(req: Request, res: Response): Promise<void> {
+  const diagramId = req.params.id!;
+  const body = (req.body ?? {}) as { document?: unknown; baseRevisionId?: unknown };
+  const document = body.document;
+  if (document === undefined || document === null || typeof document !== "object") {
+    err(res, 400, "invalid_request", "document is required");
+    return;
+  }
+
+  const validation = validateDocument(document);
+  if (!validation.valid) {
+    err(res, 400, "validation_failed", "proposed document failed validation", validation.errors);
+    return;
+  }
+
+  const baseRevisionId =
+    typeof body.baseRevisionId === "string" && body.baseRevisionId.trim() !== "" ? body.baseRevisionId.trim() : undefined;
+
+  try {
+    const { createRevision } = await import("../db/revisionsRepo.js");
+    const revision = await createRevision(diagramId, document as DiagramDocument, {
+      baseRevisionId,
+      changeSummary: "applied AI proposal",
+      source: "ai_proposal",
+    });
+    res.status(201).json({ revisionId: revision.id, diagramId, status: "applied" });
+  } catch (e) {
+    if (e instanceof StaleRevisionError) {
+      err(res, 409, "stale_revision", "baseRevisionId does not match the current revision");
+      return;
+    }
+    if (e instanceof DiagramNotFoundError) {
+      err(res, 404, "not_found", `diagram ${diagramId} not found`);
+      return;
+    }
+    throw e;
+  }
+}
+
+// --- GET /api/jobs/:id ----------------------------------------------------
+function handleGetJob(req: Request, res: Response): void {
+  const job = getJob(req.params.id!);
+  if (!job) {
+    err(res, 404, "not_found", `job ${req.params.id} not found`);
+    return;
+  }
+  res.json(job);
+}
+
+// --- GET /api/jobs/:id/events (SSE) ----------------------------------------
+function handleJobEvents(req: Request, res: Response): void {
+  const jobId = req.params.id!;
+  if (!getJob(jobId)) {
+    err(res, 404, "not_found", `job ${jobId} not found`);
+    return;
+  }
+
+  res.writeHead(200, {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  res.flushHeaders?.();
+
+  const send = (event: string, data: unknown): void => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  // Initial snapshot so reconnecting clients can reconcile via polling too.
+  send("job", getJob(jobId));
+
+  const unsubscribe = onJobEvent(jobId, (job) => {
+    send("job", job);
+    const terminal = job.status === "completed" || job.status === "failed" || job.status === "cancelled";
+    if (terminal) {
+      send("end", { jobId, status: job.status });
+      cleanup();
+      res.end();
+    }
+  });
+
+  // Heartbeat keeps proxies/browsers from dropping idle streams.
+  const heartbeat = setInterval(() => {
+    res.write(": heartbeat\n\n");
+  }, 15_000);
+
+  let cleaned = false;
+  function cleanup(): void {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    unsubscribe();
+  }
+
+  req.on("close", cleanup);
+}
+
+// --- POST /api/jobs/:id/cancel --------------------------------------------
+function handleCancel(req: Request, res: Response): void {
+  const result = cancelJob(req.params.id!);
+  if (result === "not_found") {
+    err(res, 404, "not_found", `job ${req.params.id} not found`);
+    return;
+  }
+  // already_terminal: idempotent 204 (job finished before cancel arrived).
+  res.status(204).end();
+}
+
+// --- PRD shapes (mounted under /api/diagrams by server.ts) -------------------
+generationRouter.post("/:id/generate", handleGenerate);
+generationRouter.post("/:id/refine", handleRefine);
+generationRouter.post("/:id/apply", (req, res, next) => {
+  handleApply(req, res).catch(next);
+});
+generationRouter.get("/jobs/:id", handleGetJob);
+generationRouter.get("/jobs/:id/events", handleJobEvents);
+generationRouter.post("/jobs/:id/cancel", handleCancel);
+
+// --- Legacy aliases ---------------------------------------------------------
+// Old /api/generation/* paths kept as trivial aliases (mounted by server.ts if
+// present; harmless no-ops otherwise).
+export const generationAliasRouter = Router();
+generationAliasRouter.post("/jobs", (req, res) => {
+  const body = (req.body ?? {}) as { diagramId?: unknown };
+  const diagramId = typeof body.diagramId === "string" ? body.diagramId : "unknown";
+  const prompt = typeof (body as { prompt?: unknown }).prompt === "string" ? (body as { prompt: string }).prompt : "";
+  if (prompt.trim() === "") {
+    err(res, 400, "invalid_request", "prompt is required");
+    return;
+  }
+  const job = enqueueJob({
+    diagramId,
+    kind: "generate",
+    prompt,
+    diagramType: isDiagramType((body as { diagramType?: unknown }).diagramType)
+      ? ((body as { diagramType: string }).diagramType as DiagramDocument["diagram"]["type"])
+      : "architecture",
+  });
+  res.status(202).json(job);
+});
+generationAliasRouter.get("/jobs/:id", handleGetJob);
+generationAliasRouter.post("/jobs/:id/cancel", handleCancel);

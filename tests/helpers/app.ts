@@ -1,0 +1,77 @@
+import express, {
+  type Request,
+  type Response,
+  type NextFunction,
+  type RequestHandler,
+  type Router,
+} from "express";
+import cors from "cors";
+import { projectsRouter } from "../../apps/api/src/routes/projects.js";
+import { diagramsRouter, projectDiagramsRouter } from "../../apps/api/src/routes/diagrams.js";
+import { revisionsRouter } from "../../apps/api/src/routes/revisions.js";
+import { attachmentsRouter } from "../../apps/api/src/routes/attachments.js";
+import { exportRouter } from "../../apps/api/src/routes/export.js";
+import { DiagramNotFoundError } from "../../apps/api/src/db/index.js";
+
+type AnyHandler = (req: Request, res: Response, next: NextFunction) => unknown;
+
+/** Same async-handler wrapping as apps/api/src/server.ts (Express 4 does not
+ *  forward rejected promises from async handlers to the error middleware). */
+function asyncRouter(router: Router): Router {
+  for (const layer of router.stack) {
+    const route = (layer as { route?: { stack: { handle: unknown }[] } }).route;
+    if (!route) continue;
+    for (const fn of route.stack) {
+      if (typeof fn.handle === "function") {
+        const original = fn.handle as AnyHandler;
+        fn.handle = ((req: Request, res: Response, next: NextFunction) => {
+          try {
+            const result = original(req, res, next);
+            if (result instanceof Promise) result.catch(next);
+          } catch (err) {
+            next(err);
+          }
+        }) as RequestHandler;
+      }
+    }
+  }
+  return router;
+}
+
+/**
+ * Mirrors the router wiring of apps/api/src/server.ts WITHOUT importing it:
+ * server.ts calls app.listen()/bootstrap() at import time, which is fine for
+ * the dev server but unsuitable for supertest. Keep this in sync when server.ts
+ * gains routers.
+ */
+export function createTestApp(): express.Express {
+  const app = express();
+  app.use(cors());
+  app.use(express.json({ limit: "10mb" }));
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
+  app.use("/api/projects", asyncRouter(projectsRouter));
+  app.use("/api/diagrams", asyncRouter(diagramsRouter));
+  app.use("/api/projects/:id/diagrams", asyncRouter(projectDiagramsRouter));
+  app.use("/api/revisions", asyncRouter(revisionsRouter));
+  app.use(asyncRouter(attachmentsRouter)); // routes carry full /api/... paths
+  app.use(asyncRouter(exportRouter));
+
+  // Same domain-error mapping as server.ts.
+  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err instanceof DiagramNotFoundError) {
+      res.status(404).json({ error: { code: "not_found", message: err.message } });
+      return;
+    }
+    if (err.name === "StaleRevisionError") {
+      res.status(409).json({ error: { code: "stale_revision", message: err.message } });
+      return;
+    }
+    res.status(500).json({ error: { code: "internal_error", message: err.message } });
+  });
+
+  return app;
+}

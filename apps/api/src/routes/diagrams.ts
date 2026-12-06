@@ -1,0 +1,168 @@
+import { Router } from "express";
+import type { DiagramDocument } from "@smart-diagram/shared";
+import { diagramsRepo, revisionsRepo } from "../db/index.js";
+import { validateDocument } from "../validation.js";
+
+export const diagramsRouter = Router();
+
+// GET/POST /api/diagrams?projectId=... — list (optionally filtered) / create.
+diagramsRouter.get("/", async (req, res) => {
+  const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
+  const diagrams = await diagramsRepo.listDiagrams(projectId);
+  res.json({ diagrams });
+});
+
+diagramsRouter.post("/", async (req, res) => {
+  const diagram = await diagramsRepo.createDiagram(req.body ?? {});
+  res.status(201).json(diagram);
+});
+
+// PRD §8: GET/POST /projects/:id/diagrams — the canonical nested form.
+// Mounted additionally under /api/projects/:id/diagrams by server.ts.
+// Express types do not see :id (added by the mount path), so read it explicitly.
+export const projectDiagramsRouter = Router({ mergeParams: true });
+
+function projectIdParam(req: { params: Record<string, string | undefined> }): string | undefined {
+  return req.params.id;
+}
+
+projectDiagramsRouter.get("/", async (req, res) => {
+  const diagrams = await diagramsRepo.listDiagrams(projectIdParam(req));
+  res.json({ diagrams });
+});
+
+projectDiagramsRouter.post("/", async (req, res) => {
+  const diagram = await diagramsRepo.createDiagram({ ...(req.body ?? {}), projectId: projectIdParam(req) });
+  res.status(201).json(diagram);
+});
+
+diagramsRouter.get("/:id", async (req, res) => {
+  const diagram = await diagramsRepo.getDiagram(req.params.id!);
+  if (!diagram) {
+    res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
+    return;
+  }
+  res.json(diagram);
+});
+
+diagramsRouter.patch("/:id", async (req, res) => {
+  const diagram = await diagramsRepo.updateDiagram(req.params.id!, req.body ?? {});
+  if (!diagram) {
+    res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
+    return;
+  }
+  res.json(diagram);
+});
+
+diagramsRouter.delete("/:id", async (req, res) => {
+  const ok = await diagramsRepo.deleteDiagram(req.params.id!);
+  if (!ok) {
+    res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
+    return;
+  }
+  res.status(204).end();
+});
+
+// GET /api/diagrams/:id/revisions — revision history (newest first).
+diagramsRouter.get("/:id/revisions", async (req, res) => {
+  const diagram = await diagramsRepo.getDiagram(req.params.id!);
+  if (!diagram) {
+    res.status(404).json({ error: { code: "not_found", message: `diagram ${req.params.id} not found` } });
+    return;
+  }
+  const revisions = await revisionsRepo.listRevisions(diagram.id);
+  res.json({ revisions });
+});
+
+// GET /api/diagrams/:id/revisions/:rev — exact revision (by number or UUID id).
+diagramsRouter.get("/:id/revisions/:rev", async (req, res) => {
+  const { id, rev } = req.params;
+  const revNo = revisionsRepo.parseRevisionNo(rev!);
+  const revision =
+    revNo !== undefined ? await revisionsRepo.getRevision(id!, revNo) : await revisionsRepo.getRevisionById(rev!);
+  if (!revision) {
+    res.status(404).json({ error: { code: "not_found", message: `revision ${rev} not found` } });
+    return;
+  }
+  res.json(revision);
+});
+
+/**
+ * POST /api/diagrams/:id/revisions — save a validated canonical document.
+ * Body: { document?, baseRevisionId?, changeSummary?, source? }.
+ * 400 when the document fails AJV validation; 409 when baseRevisionId does not
+ * match the diagram's current revision (StaleRevisionError).
+ */
+diagramsRouter.post("/:id/revisions", async (req, res) => {
+  const body = (req.body ?? {}) as { document?: unknown; baseRevisionId?: unknown; changeSummary?: unknown; source?: unknown };
+  const document = (body.document ?? req.body ?? {}) as Record<string, unknown>;
+  const result = validateDocument(document);
+  if (!result.valid) {
+    res.status(400).json({ error: { code: "validation", message: "document failed schema validation", details: result.errors } });
+    return;
+  }
+  const baseRevisionId = typeof body.baseRevisionId === "string" ? body.baseRevisionId : undefined;
+  const revision = await revisionsRepo.createRevision(req.params.id!, document as unknown as DiagramDocument, {
+    baseRevisionId,
+    changeSummary: typeof body.changeSummary === "string" ? body.changeSummary : undefined,
+    source: typeof body.source === "string" ? body.source : undefined,
+  });
+  const diagram = await diagramsRepo.getDiagram(req.params.id!);
+  res.status(201).json({ revision, diagram });
+});
+
+// POST /api/diagrams/:id/restore — restore a historical revision as a new
+// revision (append-only; history is never rewritten).
+diagramsRouter.post("/:id/restore", async (req, res) => {
+  const { id } = req.params;
+  const body = (req.body ?? {}) as { revision?: unknown; revisionId?: unknown; baseRevisionId?: unknown };
+  const raw =
+    typeof body.revision === "string"
+      ? body.revision
+      : typeof body.revision === "number"
+        ? String(body.revision)
+        : typeof body.revisionId === "string"
+          ? body.revisionId
+          : undefined;
+  if (!raw) {
+    res.status(400).json({ error: { code: "invalid_request", message: "body must include revision (number) or revisionId (uuid)" } });
+    return;
+  }
+
+  const revNo = revisionsRepo.parseRevisionNo(raw);
+  const source =
+    revNo !== undefined ? await revisionsRepo.getRevision(id!, revNo) : await revisionsRepo.getRevisionById(raw);
+  if (!source) {
+    res.status(404).json({ error: { code: "not_found", message: `revision ${raw} not found` } });
+    return;
+  }
+  if (source.diagramId !== id) {
+    res.status(404).json({ error: { code: "not_found", message: `revision ${raw} does not belong to diagram ${id}` } });
+    return;
+  }
+
+  // Optional optimistic concurrency: only restore when the diagram is still at
+  // the revision the client believes is current.
+  const diagram = await diagramsRepo.getDiagram(id!);
+  if (!diagram) {
+    res.status(404).json({ error: { code: "not_found", message: `diagram ${id} not found` } });
+    return;
+  }
+  if (typeof body.baseRevisionId === "string" && body.baseRevisionId !== diagram.latestRevisionId) {
+    res.status(409).json({ error: { code: "stale_revision", message: "diagram has a newer revision; reload before restoring" } });
+    return;
+  }
+
+  const revision = await revisionsRepo.createRevision(id!, source.document as DiagramDocument, {
+    changeSummary: `restore of revision ${source.id}`,
+    source: "restore",
+  });
+  const updated = await diagramsRepo.getDiagram(id!);
+  res.status(201).json({ revision, diagram: updated });
+});
+
+// POST /api/diagrams/:id/validate — AJV validation of a candidate document.
+diagramsRouter.post("/:id/validate", (req, res) => {
+  const result = validateDocument(req.body);
+  res.json(result);
+});

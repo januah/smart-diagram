@@ -1,0 +1,24 @@
+import "dotenv/config";
+
+function intFromEnv(key: string, fallback: number): number {
+  const raw = process.env[key];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export const env = {
+  port: intFromEnv("PORT", 3001),
+  ollamaUrl: process.env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434",
+  maxUploadMb: intFromEnv("MAX_UPLOAD_MB", 10),
+  corsOrigin: process.env.CORS_ORIGIN?.trim() || "http://localhost:5173",
+  // --- local AI layer (PRD §6.1 tunables; append-only) ---
+  /** Active generation model; overridden at runtime by PATCH /api/settings (data/settings.json). */
+  activeModel: process.env.OLLAMA_MODEL?.trim() || "",
+  /** Concurrent inference jobs (PRD default: 1). */
+  generationConcurrency: intFromEnv("GENERATION_CONCURRENCY", 1),
+  /** Max wait for an Ollama HTTP response, ms (PRD job deadline initial 300 s). */
+  ollamaTimeoutMs: intFromEnv("OLLAMA_TIMEOUT_MS", 300_000),
+  /** Max wait for capability probe requests, ms. */
+  probeTimeoutMs: intFromEnv("OLLAMA_PROBE_TIMEOUT_MS", 20_000),
+};

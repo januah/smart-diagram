@@ -1,0 +1,58 @@
+/* smart-diagram mockup — design tokens from PRD §4.2 */
+:root {
+  --sd-canvas: #ffffff;
+  --sd-canvas-alt: #f8fafc;
+  --sd-text: #243247;
+  --sd-text-2: #64748b;
+  --sd-border: #d8dee8;
+  --sd-region: #f3fbfa;      --sd-region-border: #54b8ad;
+  --sd-vpc: #f4f0ff;         --sd-vpc-border: #9476df;
+  --sd-subnet-pub: #f4f7e5;  --sd-subnet-pub-border: #a0ad52;
+  --sd-subnet-priv: #e9f7f7; --sd-subnet-priv-border: #48a7a9;
+  --sd-sg-border: #d77a9d;
+  --sd-connector: #82909c;
+  --sd-selected: #2563eb;
+}
+
+body {
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--sd-text);
+  background: var(--sd-canvas-alt);
+}
+
+/* App shell nav */
+.sd-nav a.active {
+  color: var(--sd-selected);
+  border-bottom: 2px solid var(--sd-selected);
+}
+
+/* Diagram element treatments (editor canvas) */
+.sd-region      { fill: var(--sd-region); stroke: var(--sd-region-border); stroke-dasharray: 6 4; }
+.sd-vpc         { fill: var(--sd-vpc); stroke: var(--sd-vpc-border); }
+.sd-subnet-pub  { fill: var(--sd-subnet-pub); stroke: var(--sd-subnet-pub-border); }
+.sd-subnet-priv { fill: var(--sd-subnet-priv); stroke: var(--sd-subnet-priv-border); }
+.sd-sg          { fill: transparent; stroke: var(--sd-sg-border); stroke-dasharray: 4 3; }
+.sd-node-card    { fill: #ffffff; stroke: var(--sd-border); }
+.sd-node-selected { stroke: var(--sd-selected); stroke-width: 2; }
+.sd-edge         { stroke: var(--sd-connector); stroke-width: 1.5; fill: none; }
+.sd-group-label  { font-size: 12px; font-weight: 600; fill: var(--sd-text); }
+.sd-node-label   { font-size: 13px; fill: var(--sd-text); }
+.sd-node-sub     { font-size: 11px; fill: var(--sd-text-2); }
+.sd-edge-label   { font-size: 10px; fill: var(--sd-text-2); }
+
+/* JSON source pane */
+.sd-json {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+.sd-json .k { color: #7c3aed; }
+.sd-json .s { color: #15803d; }
+.sd-json .n { color: #b45309; }
+
+/* Scrollbars (subtle, light) */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 5px; }
+::-webkit-scrollbar-track { background: transparent; }

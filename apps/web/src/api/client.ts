@@ -1,0 +1,440 @@
+/**
+ * Typed API client mirroring PRD §8 (Local API contract).
+ *
+ * Contract rules (PRD §8):
+ *   - All endpoints are prefixed `/api/v1`; JSON request/response except file
+ *     uploads and exports.
+ *   - Standard errors: `{ error: { code, message, details } }`; 400 invalid
+ *     input, 404 missing, 409 stale revision, 413 too large, 429 queue full,
+ *     503 Ollama unavailable.
+ *   - Request payloads: generate `{prompt, diagramType, model, attachmentIds,
+ *     options}`; refine `{instruction, baseRevisionId, selectedIds, model}`.
+ *   - Job states: queued, running, validating, ready, failed, cancelling,
+ *     cancelled (PRD §8 prose). The shared GenerationJob type types the status
+ *     as the base set; the client accepts both without coercion.
+ *
+ * NOTE: apps/api currently mounts routes under `/api/...` (no `/v1` segment).
+ * Vite dev proxies `/api` -> http://localhost:3001, so this client works in
+ * dev as-is; when the backend adopts the PRD `/api/v1` prefix the paths below
+ * are already contract-correct.
+ *
+ * Base path: API_BASE (default '/api/v1'); overridable for tests/proxies.
+ */
+
+import type {
+  AppSettings,
+  AttachmentSummary,
+  DiagramDocument,
+  DiagramSummary,
+  GenerationJob,
+  GenerationJobDetail,
+  OllamaModelDetail,
+  ProjectDetail,
+  ProjectSummary,
+  RevisionSummary,
+} from '@smart-diagram/shared';
+
+export type {
+  ProjectSummary as Project,
+  DiagramSummary,
+  RevisionSummary,
+  GenerationJob,
+  GenerationJobDetail,
+  AttachmentSummary,
+  OllamaModelDetail,
+  OllamaStatus,
+  AppSettings,
+} from '@smart-diagram/shared';
+
+export const API_BASE = '/api/v1';
+
+// --- Request payload shapes (PRD §8) ---
+
+/** POST /projects body. */
+export interface CreateProjectRequest {
+  name: string;
+  description?: string;
+}
+
+/** PATCH /projects/:id body (PRD §7.1 projects table fields). */
+export interface UpdateProjectRequest {
+  name?: string;
+  description?: string;
+  archived?: boolean;
+}
+
+/** POST /projects/:id/diagrams body (PRD §8). */
+export interface CreateDiagramRequest {
+  name?: string;
+  type?: string;
+}
+
+/** PATCH /diagrams/:id body (metadata only — documents save via revisions). */
+export interface UpdateDiagramRequest {
+  name?: string;
+  type?: string;
+  status?: string;
+}
+
+/** POST /diagrams/:id/revisions body (PRD §8: save with baseRevisionId). */
+export interface SaveRevisionRequest {
+  document?: DiagramDocument;
+  /** Optimistic concurrency: the revision the client loaded. 409 when stale. */
+  baseRevisionId?: string;
+  changeSummary?: string;
+  source?: string;
+}
+
+/** POST /diagrams/:id/generate body (PRD §8). */
+export interface GenerateRequest {
+  prompt: string;
+  diagramType?: string;
+  model?: string;
+  attachmentIds?: string[];
+  options?: Record<string, unknown>;
+}
+
+/** POST /diagrams/:id/refine body (PRD §8). */
+export interface RefineRequest {
+  instruction: string;
+  baseRevisionId?: string;
+  selectedIds?: string[];
+  model?: string;
+}
+
+/** POST /diagrams/:id/apply body (PRD §8: apply validated proposal atomically). */
+export interface ApplyRequest {
+  document?: DiagramDocument;
+  baseRevisionId?: string;
+}
+
+/** POST /diagrams/:id/restore body (restore a historical revision). */
+export interface RestoreRequest {
+  revisionId?: string;
+  revision?: number;
+  baseRevisionId?: string;
+}
+
+/** POST /diagrams/:id/export body (PRD §8: revision, format, theme, bounds). */
+export interface ExportRequest {
+  revisionId?: string;
+  format: 'svg' | 'png' | 'pdf' | 'json';
+  theme?: string;
+  bounds?: { x?: number; y?: number; width?: number; height?: number };
+}
+
+/** JSON export response (format: 'json'). */
+export interface ExportJsonResponse {
+  diagramId: string;
+  revisionId: string | null;
+  format: 'json';
+  document: DiagramDocument;
+}
+
+// --- Errors ---
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public body?: unknown,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+
+  /** True for 409 responses — stale revision / optimistic-concurrency conflict. */
+  get isStale(): boolean {
+    return this.status === 409;
+  }
+
+  /** True for 404 responses — missing resource. */
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+
+  /** True for 429 responses — generation queue full. */
+  get isQueueFull(): boolean {
+    return this.status === 429;
+  }
+
+  /** True for 503 responses — Ollama unavailable. */
+  get isServiceUnavailable(): boolean {
+    return this.status === 503;
+  }
+
+  /** Structured error body per PRD §8: `{ error: { code, message, details } }`. */
+  get errorBody():
+    | { code: string; message: string; details?: unknown }
+    | undefined {
+    const body = this.body as { error?: { code?: string; message?: string; details?: unknown } } | undefined;
+    if (!body?.error || typeof body.error.code !== 'string') return undefined;
+    return body.error as { code: string; message: string; details?: unknown };
+  }
+}
+
+// --- Transport ---
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, init);
+  } catch (err) {
+    // Network failure (backend down, offline). Not an ApiError — caller decides.
+    throw err;
+  }
+  if (!res.ok) {
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, `${init?.method ?? 'GET'} ${path} failed: ${res.status}`, body);
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+// --- Health ---
+
+/** GET /health — app, storage and Ollama connectivity status (PRD §8). */
+export const getHealth = (): Promise<unknown> => request('/health');
+
+// --- Projects (PRD §8) ---
+
+/** GET /projects — list projects. */
+export const listProjects = (): Promise<ProjectSummary[]> => request('/projects');
+
+/** POST /projects — create project. */
+export const createProject = (body: CreateProjectRequest): Promise<ProjectSummary> =>
+  request('/projects', { method: 'POST', body: JSON.stringify(body) });
+
+/** GET /projects/:id — read project (detail shape carries diagrams). */
+export const getProject = (id: string): Promise<ProjectDetail> => request(`/projects/${id}`);
+
+/** PATCH /projects/:id — update project. */
+export const updateProject = (id: string, body: UpdateProjectRequest): Promise<ProjectSummary> =>
+  request(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+
+/** DELETE /projects/:id — delete project. */
+export const deleteProject = (id: string): Promise<void> =>
+  request(`/projects/${id}`, { method: 'DELETE' });
+
+/** POST /projects/:id/attachments — multipart upload + extraction (PRD §8).
+ *  FormData sets its own Content-Type with boundary; never send a JSON header. */
+export const uploadAttachment = (projectId: string, file: File): Promise<AttachmentSummary> => {
+  const form = new FormData();
+  form.append('file', file);
+  return fetch(`${API_BASE}/projects/${encodeURIComponent(projectId)}/attachments`, {
+    method: 'POST',
+    body: form,
+  }).then(async (res) => {
+    if (!res.ok) {
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        /* non-JSON error body */
+      }
+      throw new ApiError(res.status, `POST /projects/${projectId}/attachments failed: ${res.status}`, body);
+    }
+    return (await res.json()) as AttachmentSummary;
+  });
+};
+
+// --- Diagrams (PRD §8) ---
+
+/** GET /projects/:id/diagrams — list diagrams in a project. */
+export const listDiagrams = (projectId: string): Promise<DiagramSummary[]> =>
+  request(`/projects/${encodeURIComponent(projectId)}/diagrams`);
+
+/** POST /projects/:id/diagrams — create diagram. */
+export const createDiagram = (projectId: string, body: CreateDiagramRequest = {}): Promise<DiagramSummary> =>
+  request(`/projects/${encodeURIComponent(projectId)}/diagrams`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+/** GET /diagrams/:id — read diagram metadata. */
+export const getDiagram = (diagramId: string): Promise<DiagramSummary> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}`);
+
+/** PATCH /diagrams/:id — update diagram metadata (not documents). */
+export const updateDiagram = (diagramId: string, body: UpdateDiagramRequest): Promise<DiagramSummary> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+
+/** DELETE /diagrams/:id — delete diagram. */
+export const deleteDiagram = (diagramId: string): Promise<void> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}`, { method: 'DELETE' });
+
+/** POST /diagrams/:id/revisions — save validated document with baseRevisionId.
+ *  409 (ApiError.isStale / code 'stale_revision') when the base revision is
+ *  out of date; never replace a saved diagram with invalid output (400). */
+export const saveDiagram = (
+  diagramId: string,
+  body: SaveRevisionRequest,
+): Promise<RevisionSummary> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/revisions`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+/** GET /diagrams/:id/revisions — list revision history. */
+export const listRevisions = (diagramId: string): Promise<RevisionSummary[]> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/revisions`);
+
+/** GET /diagrams/:id/revisions/:rev — retrieve exact revision (document included). */
+export const getRevision = (diagramId: string, rev: string): Promise<RevisionSummary> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/revisions/${encodeURIComponent(rev)}`);
+
+/** POST /diagrams/:id/restore — restore a historical revision as a new revision. */
+export const restoreRevision = (diagramId: string, body: RestoreRequest): Promise<RevisionSummary> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/restore`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+// --- Generation jobs (PRD §8) ---
+
+/** POST /diagrams/:id/generate — start generation; 202 + jobId. */
+export const startGeneration = (diagramId: string, body: GenerateRequest): Promise<GenerationJob> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/generate`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+/** POST /diagrams/:id/refine — start proposed AI edit with baseRevisionId + selection. */
+export const startRefine = (diagramId: string, body: RefineRequest): Promise<GenerationJob> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/refine`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+/** POST /diagrams/:id/apply — apply validated proposal atomically (409 stale). */
+export const applyProposal = (diagramId: string, body: ApplyRequest): Promise<{ revisionId?: string }> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/apply`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+/** GET /jobs/:id — job status, result or diagnostics. */
+export const getJob = (jobId: string): Promise<GenerationJobDetail> =>
+  request(`/jobs/${encodeURIComponent(jobId)}`);
+
+/** POST /jobs/:id/cancel — request cancellation (idempotent 204). */
+export const cancelJob = (jobId: string): Promise<void> =>
+  request(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' });
+
+/** SSE stage updates for GET /jobs/:id/events (PRD §8).
+ *  Returns a close() handle; the EventSource reconnects on transient drops.
+ *  `onJob` receives each parsed `job` event payload (GenerationJobDetail). */
+export function streamJobEvents(
+  jobId: string,
+  handlers: { onJob?: (job: GenerationJobDetail) => void; onError?: (err: Event) => void },
+): () => void {
+  const es = new EventSource(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/events`);
+  es.addEventListener('job', (e: MessageEvent<string>) => {
+    try {
+      handlers.onJob?.(JSON.parse(e.data) as GenerationJobDetail);
+    } catch {
+      /* ignore malformed frame */
+    }
+  });
+  es.onerror = (err) => handlers.onError?.(err);
+  return () => es.close();
+}
+
+// --- Attachments (PRD §8) ---
+
+/** DELETE /attachments/:id — remove attachment subject to reference policy. */
+export const deleteAttachment = (attachmentId: string): Promise<void> =>
+  request(`/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' });
+
+// --- Ollama & settings (PRD §8) ---
+
+/** GET /models — installed model list with capability/probe status. */
+export const getModels = (): Promise<OllamaModelDetail[]> => request('/models');
+
+/** GET /settings — read allowed settings. */
+export const getSettings = (): Promise<AppSettings> => request('/settings');
+
+/** PATCH /settings — update allowed settings. */
+export const patchSettings = (body: Partial<AppSettings>): Promise<AppSettings> =>
+  request('/settings', { method: 'PATCH', body: JSON.stringify(body) });
+
+// --- Export (PRD §8) ---
+
+/** POST /diagrams/:id/export — export specified revision, format, theme, bounds.
+ *  JSON format returns the canonical document; SVG/PNG/PDF are served by the
+ *  deterministic renderer (Phase 2) and return binary bodies. */
+export async function exportDiagram(
+  diagramId: string,
+  body: ExportRequest,
+): Promise<Response> {
+  const res = await fetch(`${API_BASE}/diagrams/${encodeURIComponent(diagramId)}/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let payload: unknown;
+    try {
+      payload = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, `POST /diagrams/${diagramId}/export failed: ${res.status}`, payload);
+  }
+  return res;
+}
+
+/** Convenience: JSON export parsed into the canonical document. */
+export async function exportDiagramJson(
+  diagramId: string,
+  body: Omit<ExportRequest, 'format'> & { format?: 'json' },
+): Promise<ExportJsonResponse> {
+  const res = await exportDiagram(diagramId, { ...body, format: 'json' });
+  return (await res.json()) as ExportJsonResponse;
+}
+
+/** Triggers a browser download of a binary export (svg/png/pdf).
+ *  Deprecated in favor of exportDiagram() (PRD §8 POST endpoint); kept only as
+ *  an opt-in helper for formats the server serves as attachments. */
+export async function downloadExport(
+  diagramId: string,
+  body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' },
+  filename?: string,
+): Promise<void> {
+  const res = await exportDiagram(diagramId, body);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename ?? `diagram-${diagramId}.${body.format}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// --- DEPRECATED / removed paths (no longer in PRD §8) ---
+//
+// The following old client paths have no PRD §8 counterpart and were removed:
+//   - PUT  /projects/:id/diagrams/:id          -> POST /diagrams/:id/revisions (saveDiagram)
+//   - GET  /projects/:id/diagrams/:id          -> GET  /diagrams/:id          (getDiagram)
+//   - DELETE /projects/:id/diagrams/:id        -> DELETE /diagrams/:id        (deleteDiagram)
+//   - GET  /projects/:id/diagrams/:id/revisions -> GET /diagrams/:id/revisions (listRevisions)
+//   - POST /projects/:id/diagrams/:id/revisions/:rev/restore -> POST /diagrams/:id/restore (restoreRevision)
+//   - POST /api/generate /api/generate/:id     -> POST /diagrams/:id/generate, GET /jobs/:id
+//   - DELETE /api/generate/:id                  -> POST /jobs/:id/cancel
+//   - GET  /api/ollama/models                   -> GET  /models
+//   - POST /api/import                          -> POST /projects/:id/attachments (uploadAttachment)
+//   - GET  /api/projects/:id/diagrams/:id/export.svg -> POST /diagrams/:id/export (exportDiagram)
+//   - POST /api/validate                        -> validation is enforced at the save boundary
+//     (POST /diagrams/:id/revisions rejects invalid documents with 400).
+
+// Re-export shared validation types for consumers that need them.
+export type { ValidationResult } from '@smart-diagram/shared';

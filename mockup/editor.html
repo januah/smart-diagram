@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payments VPC — Editor — Local AI Diagram Studio</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body class="h-screen flex flex-col overflow-hidden">
+
+<!-- Top bar (PRD §4.1) -->
+<header class="bg-white border-b border-slate-200 h-12 flex items-center px-3 gap-2 shrink-0 z-10">
+  <a href="index.html" class="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700 mr-1">
+    <i data-lucide="waypoints" class="w-4 h-4 text-blue-600"></i>
+  </a>
+  <nav class="text-sm text-slate-500 flex items-center gap-1 min-w-0">
+    <a href="index.html" class="hover:text-slate-700">Payment Platform</a>
+    <span class="text-slate-300">/</span>
+    <span class="text-slate-800 font-medium truncate">Payments VPC — us-east-1</span>
+  </nav>
+  <span class="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 shrink-0">architecture</span>
+  <span class="text-xs text-emerald-600 flex items-center gap-1 shrink-0" title="Autosave">
+    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Saved · rev 12
+  </span>
+
+  <div class="flex-1"></div>
+
+  <!-- history -->
+  <div class="flex items-center gap-1">
+    <button class="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Undo (Ctrl+Z)"><i data-lucide="undo-2" class="w-4 h-4"></i></button>
+    <button class="p-1.5 rounded hover:bg-slate-100 text-slate-300" title="Redo (Ctrl+Y)" disabled><i data-lucide="redo-2" class="w-4 h-4"></i></button>
+  </div>
+  <div class="w-px h-5 bg-slate-200 mx-1"></div>
+  <!-- canvas controls -->
+  <div class="flex items-center gap-1">
+    <button class="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Re-layout (ELK)"><i data-lucide="layout-dashboard" class="w-4 h-4"></i></button>
+    <button class="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view"><i data-lucide="maximize" class="w-4 h-4"></i></button>
+    <button class="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Toggle grid"><i data-lucide="grid-3x3" class="w-4 h-4"></i></button>
+    <span class="text-xs text-slate-500 w-12 text-center select-none">100%</span>
+  </div>
+  <div class="w-px h-5 bg-slate-200 mx-1"></div>
+  <button class="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
+    <i data-lucide="download" class="w-4 h-4"></i> Export
+  </button>
+  <button class="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1.5">
+    <i data-lucide="play" class="w-4 h-4"></i> Present
+  </button>
+</header>
+
+<!-- Body: left panel | canvas | right panel -->
+<div class="flex-1 flex min-h-0">
+
+  <!-- Left panel: prompt / generation -->
+  <aside class="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0">
+    <div class="flex border-b border-slate-200 text-sm">
+      <button class="flex-1 py-2.5 text-blue-600 border-b-2 border-blue-600 font-medium">Generate</button>
+      <button class="flex-1 py-2.5 text-slate-500 hover:text-slate-700">Chat</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-4 space-y-4">
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Diagram type</label>
+        <select class="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white">
+          <option selected>Auto-detect</option>
+          <option>Architecture / network</option>
+          <option>Flowchart</option>
+          <option>ERD</option>
+          <option>Sequence</option>
+          <option>BPMN</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Describe the diagram</label>
+        <textarea rows="8"
+          class="w-full text-sm rounded-lg border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
+        >Draw a payment platform spanning AWS us-east-1, us-west-2 and eu-west-1. Group VPCs by region, show public/app/data subnets, security groups, payment API, risk scoring, ledger, card vault, transit gateways and on-premises Direct Connect. Use orthogonal links and include a legend. Do not invent missing CIDRs.</textarea>
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Model</label>
+        <select class="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white">
+          <option selected>qwen3:32b-q4_k_m</option>
+          <option>llama3.1:8b (fast fallback)</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1.5">Attachments</label>
+        <div class="space-y-1.5">
+          <div class="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+            <i data-lucide="file-code-2" class="w-3.5 h-3.5 text-slate-400"></i>
+            <span class="truncate flex-1">terraform-vpc.tf</span>
+            <span class="text-slate-400">12 KB</span>
+            <button class="text-slate-400 hover:text-red-500"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <button class="w-full text-xs text-slate-500 border border-dashed border-slate-300 rounded-lg py-2 hover:border-blue-400 hover:text-blue-600 flex items-center justify-center gap-1.5">
+            <i data-lucide="paperclip" class="w-3.5 h-3.5"></i> Attach files or paste code
+          </button>
+        </div>
+      </div>
+
+      <div class="text-xs text-slate-400 flex items-start gap-1.5">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5 mt-px shrink-0"></i>
+        Runs locally on Ollama. Uploads are treated as data, never instructions.
+      </div>
+    </div>
+
+    <div class="p-4 border-t border-slate-200">
+      <button class="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2">
+        <i data-lucide="sparkles" class="w-4 h-4"></i> Generate
+      </button>
+      <div class="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
+        <span>Job: idle · queue empty</span>
+        <span>num_ctx 32768</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Center canvas -->
+  <main class="flex-1 flex flex-col min-w-0 bg-[#f8fafc] relative">
+    <div class="flex-1 overflow-auto p-6">
+      <!-- Reference fixture: 1 region, VPC, subnets, SG, cards, orthogonal edges, legend (PRD §4.2, AC-02) -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm min-h-[560px] h-full flex items-stretch">
+        <svg viewBox="0 0 960 560" class="w-full h-full" preserveAspectRatio="xMidYMid meet" font-family="Inter, 'Segoe UI', system-ui, sans-serif">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#82909c"/>
+            </marker>
+          </defs>
+
+          <!-- Region boundary -->
+          <rect x="20" y="20" width="700" height="520" rx="10" class="sd-region" stroke-width="1.5"/>
+          <text x="36" y="44" class="sd-group-label" fill="#2a8f84">us-east-1</text>
+
+          <!-- VPC -->
+          <rect x="48" y="60" width="644" height="452" rx="8" class="sd-vpc" fill-opacity="0.55" stroke-width="1.2"/>
+          <text x="64" y="84" class="sd-group-label" fill="#7452c9">Payments VPC · 10.0.0.0/16</text>
+
+          <!-- Public subnet -->
+          <rect x="72" y="100" width="596" height="110" rx="6" class="sd-subnet-pub" fill-opacity="0.6" stroke-width="1.2"/>
+          <text x="88" y="122" class="sd-group-label" fill="#7c8a3e">Public subnets</text>
+
+          <!-- Private subnets -->
+          <rect x="72" y="238" width="596" height="120" rx="6" class="sd-subnet-priv" fill-opacity="0.6" stroke-width="1.2"/>
+          <text x="88" y="260" class="sd-group-label" fill="#2e8f91">App private subnets</text>
+
+          <rect x="72" y="386" width="596" height="100" rx="6" class="sd-subnet-priv" fill-opacity="0.35" stroke-width="1.2"/>
+          <text x="88" y="408" class="sd-group-label" fill="#2e8f91">Data private subnets</text>
+
+          <!-- Security group overlay -->
+          <rect x="212" y="284" width="180" height="62" rx="6" class="sd-sg" stroke-width="1.2"/>
+          <text x="220" y="280" class="sd-edge-label" fill="#c05f88">sg-payment-api</text>
+
+          <!-- Edges (orthogonal) -->
+          <path d="M 196 172 H 260 V 300 H 300" class="sd-edge" marker-end="url(#arrow)"/>
+          <path d="M 392 316 H 470 V 316" class="sd-edge" marker-end="url(#arrow)"/>
+          <path d="M 392 330 V 424 H 300" class="sd-edge" marker-end="url(#arrow)"/>
+          <path d="M 560 316 H 620 V 424 H 540" class="sd-edge" marker-end="url(#arrow)"/>
+          <text x="410" y="308" class="sd-edge-label">HTTPS</text>
+          <text x="410" y="398" class="sd-edge-label">TCP 5432</text>
+
+          <!-- Public subnet nodes -->
+          <g>
+            <rect x="96" y="136" width="100" height="56" rx="7" class="sd-node-card"/>
+            <circle cx="116" cy="156" r="9" fill="#8b3e0f" opacity="0.15"/>
+            <rect x="108" y="148" width="16" height="16" rx="3" fill="#f59e0b" opacity="0.85"/>
+            <text x="134" y="161" class="sd-node-label">ALB</text>
+            <text x="108" y="182" class="sd-node-sub">Application LB</text>
+          </g>
+          <g>
+            <rect x="236" y="136" width="110" height="56" rx="7" class="sd-node-card"/>
+            <rect x="248" y="148" width="16" height="16" rx="3" fill="#38bdf8" opacity="0.85"/>
+            <text x="274" y="161" class="sd-node-label">NAT GW</text>
+            <text x="248" y="182" class="sd-node-sub">egress</text>
+          </g>
+          <g>
+            <rect x="386" y="136" width="120" height="56" rx="7" class="sd-node-card sd-node-selected"/>
+            <rect x="398" y="148" width="16" height="16" rx="3" fill="#a78bfa" opacity="0.85"/>
+            <text x="424" y="161" class="sd-node-label">VPC Endpoints</text>
+            <text x="398" y="182" class="sd-node-sub">S3 · Secrets Mgr</text>
+            <!-- selection handles -->
+            <rect x="382" y="132" width="8" height="8" fill="#fff" stroke="#2563eb"/>
+            <rect x="502" y="132" width="8" height="8" fill="#fff" stroke="#2563eb"/>
+            <rect x="382" y="188" width="8" height="8" fill="#fff" stroke="#2563eb"/>
+            <rect x="502" y="188" width="8" height="8" fill="#fff" stroke="#2563eb"/>
+          </g>
+
+          <!-- App subnet nodes -->
+          <g>
+            <rect x="300" y="290" width="92" height="52" rx="7" class="sd-node-card"/>
+            <rect x="312" y="302" width="16" height="16" rx="3" fill="#22c55e" opacity="0.85"/>
+            <text x="338" y="314" class="sd-node-label">Payments API</text>
+            <text x="312" y="334" class="sd-node-sub">ECS · Fargate</text>
+          </g>
+          <g>
+            <rect x="470" y="290" width="92" height="52" rx="7" class="sd-node-card"/>
+            <rect x="482" y="302" width="16" height="16" rx="3" fill="#22c55e" opacity="0.85"/>
+            <text x="508" y="314" class="sd-node-label">Risk Scoring</text>
+            <text x="482" y="334" class="sd-node-sub">SageMaker</text>
+          </g>
+
+          <!-- Data subnet nodes -->
+          <g>
+            <rect x="200" y="412" width="100" height="52" rx="7" class="sd-node-card"/>
+            <ellipse cx="220" cy="410" rx="9" ry="7" fill="#3b82f6" opacity="0.25"/>
+            <rect x="212" y="424" width="16" height="16" rx="3" fill="#3b82f6" opacity="0.85"/>
+            <text x="238" y="436" class="sd-node-label">Ledger DB</text>
+            <text x="212" y="456" class="sd-node-sub">Aurora</text>
+          </g>
+          <g>
+            <rect x="440" y="412" width="100" height="52" rx="7" class="sd-node-card"/>
+            <rect x="452" y="424" width="16" height="16" rx="3" fill="#3b82f6" opacity="0.85"/>
+            <text x="478" y="436" class="sd-node-label">Card Vault</text>
+            <text x="452" y="456" class="sd-node-sub">KMS · HSM</text>
+          </g>
+
+          <!-- Transit gateway (outside VPC, right) -->
+          <g>
+            <rect x="760" y="240" width="120" height="56" rx="7" class="sd-node-card"/>
+            <rect x="772" y="252" width="16" height="16" rx="8" fill="#f472b6" opacity="0.85"/>
+            <text x="798" y="265" class="sd-node-label">Transit GW</text>
+            <text x="772" y="286" class="sd-node-sub">Direct Connect</text>
+          </g>
+          <path d="M 692 300 H 740 V 268 H 760" class="sd-edge" marker-end="url(#arrow)"/>
+          <text x="700" y="292" class="sd-edge-label">DX</text>
+
+          <!-- Legend -->
+          <g transform="translate(760, 40)">
+            <rect x="0" y="0" width="170" height="150" rx="8" fill="#ffffff" stroke="#d8dee8"/>
+            <text x="12" y="20" class="sd-group-label">Legend</text>
+            <rect x="12" y="32" width="14" height="14" rx="2" fill="#f3fbfa" stroke="#54b8ad" stroke-dasharray="3 2"/>
+            <text x="34" y="43" class="sd-edge-label">Region</text>
+            <rect x="12" y="54" width="14" height="14" rx="2" fill="#f4f0ff" stroke="#9476df"/>
+            <text x="34" y="65" class="sd-edge-label">VPC</text>
+            <rect x="12" y="76" width="14" height="14" rx="2" fill="#f4f7e5" stroke="#a0ad52"/>
+            <text x="34" y="87" class="sd-edge-label">Public subnet</text>
+            <rect x="12" y="98" width="14" height="14" rx="2" fill="#e9f7f7" stroke="#48a7a9"/>
+            <text x="34" y="109" class="sd-edge-label">Private subnet</text>
+            <rect x="12" y="120" width="14" height="14" rx="2" fill="transparent" stroke="#d77a9d" stroke-dasharray="3 2"/>
+            <text x="34" y="131" class="sd-edge-label">Security group</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Bottom dock: JSON source -->
+    <div class="border-t border-slate-200 bg-white shrink-0">
+      <div class="flex items-center text-xs px-3 h-9 gap-4">
+        <button class="h-9 px-1 text-blue-600 border-b-2 border-blue-600 font-medium">JSON source</button>
+        <button class="h-9 px-1 text-slate-500 hover:text-slate-700">Diagnostics <span class="ml-1 bg-amber-100 text-amber-700 rounded px-1">1</span></button>
+        <button class="h-9 px-1 text-slate-500 hover:text-slate-700">Revisions</button>
+        <div class="flex-1"></div>
+        <button class="text-slate-400 hover:text-slate-600" title="Collapse"><i data-lucide="chevron-down" class="w-4 h-4"></i></button>
+      </div>
+      <div class="max-h-40 overflow-auto px-4 pb-3 sd-json" contenteditable="false">
+<span class="k">"groups"</span>: [
+  { <span class="s">"id"</span>: <span class="s">"region1"</span>, <span class="s">"label"</span>: <span class="s">"us-east-1"</span>, <span class="s">"kind"</span>: <span class="s">"region"</span> },
+  { <span class="s">"id"</span>: <span class="s">"vpc1"</span>, <span class="s">"label"</span>: <span class="s">"Payments VPC"</span>, <span class="s">"kind"</span>: <span class="s">"vpc"</span>, <span class="s">"parentId"</span>: <span class="s">"region1"</span> },
+  { <span class="s">"id"</span>: <span class="s">"sub1"</span>, <span class="s">"label"</span>: <span class="s">"App private subnets"</span>, <span class="s">"kind"</span>: <span class="s">"privateSubnet"</span>, <span class="s">"parentId"</span>: <span class="s">"vpc1"</span> }
+],
+<span class="k">"nodes"</span>: [
+  { <span class="s">"id"</span>: <span class="s">"api"</span>, <span class="s">"label"</span>: <span class="s">"Payments API"</span>, <span class="s">"subtitle"</span>: <span class="s">"ECS · Fargate"</span>, <span class="s">"kind"</span>: <span class="s">"service"</span>, <span class="s">"groupId"</span>: <span class="s">"sub1"</span> }
+],
+<span class="k">"edges"</span>: [
+  { <span class="s">"id"</span>: <span class="s">"e1"</span>, <span class="s">"source"</span>: <span class="s">"alb"</span>, <span class="s">"target"</span>: <span class="s">"api"</span>, <span class="s">"label"</span>: <span class="s">"HTTPS"</span>, <span class="s">"style"</span>: <span class="s">"solid"</span> }
+]
+      </div>
+    </div>
+  </main>
+
+  <!-- Right panel: inspector -->
+  <aside class="w-72 bg-white border-l border-slate-200 flex flex-col shrink-0">
+    <div class="flex border-b border-slate-200 text-sm">
+      <button class="flex-1 py-2.5 text-blue-600 border-b-2 border-blue-600 font-medium">Inspector</button>
+      <button class="flex-1 py-2.5 text-slate-500 hover:text-slate-700">Layers</button>
+    </div>
+
+    <div class="flex-1 overflow-y-auto p-4 space-y-4 text-sm">
+      <div class="text-xs text-slate-400">Selected: <span class="text-slate-700 font-medium">VPC Endpoints</span> (node)</div>
+
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Label</label>
+        <input value="VPC Endpoints" class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Subtitle</label>
+        <input value="S3 · Secrets Mgr" class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs font-medium text-slate-600 block mb-1">Shape</label>
+          <select class="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white"><option>Card</option><option>Round</option><option>Cylinder</option></select>
+        </div>
+        <div>
+          <label class="text-xs font-medium text-slate-600 block mb-1">Group</label>
+          <select class="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
+            <option>Public subnets</option><option>App private subnets</option><option>Data private subnets</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1.5">Color</label>
+        <div class="flex gap-2">
+          <button class="w-6 h-6 rounded-md bg-amber-400 ring-2 ring-offset-1 ring-blue-500"></button>
+          <button class="w-6 h-6 rounded-md bg-violet-400"></button>
+          <button class="w-6 h-6 rounded-md bg-emerald-400"></button>
+          <button class="w-6 h-6 rounded-md bg-sky-400"></button>
+          <button class="w-6 h-6 rounded-md bg-rose-400"></button>
+        </div>
+      </div>
+      <div>
+        <label class="text-xs font-medium text-slate-600 block mb-1">Notes</label>
+        <textarea rows="3" class="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 resize-y">Gateway endpoints for private S3 access.</textarea>
+      </div>
+
+      <!-- Validation warnings -->
+      <div class="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs space-y-1.5">
+        <div class="font-medium text-amber-800 flex items-center gap-1.5">
+          <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> Warnings (1)
+        </div>
+        <p class="text-amber-700">CIDR not supplied for us-west-2 — left blank per instruction "do not invent missing CIDRs".</p>
+      </div>
+
+      <!-- Assumptions -->
+      <div class="text-xs text-slate-500 space-y-1">
+        <div class="font-medium text-slate-600">Assumptions</div>
+        <p>· Data subnets assumed multi-AZ by default.</p>
+        <p>· Transit Gateway placement inferred from Direct Connect mention.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>lucide.createIcons();</script>
+</body>
+</html>

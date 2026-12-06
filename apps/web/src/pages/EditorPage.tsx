@@ -1,0 +1,164 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ChevronDown,
+  Grid3x3,
+  LayoutDashboard,
+  Maximize,
+  Play,
+  Redo2,
+  Undo2,
+  Waypoints,
+} from 'lucide-react';
+import { ExportMenu } from '../editor/ExportMenu';
+import { GeneratePanel } from '../editor/GeneratePanel';
+import { InspectorPanel } from '../editor/InspectorPanel';
+import { JsonSourcePane } from '../editor/JsonSourcePane';
+import { ReferenceCanvas } from '../editor/ReferenceCanvas';
+import { DiagramCanvas, useElkLayout } from '../renderers';
+import { useStore } from '../store/StoreContext';
+
+/** Editor screen (PRD §4.1): top bar, left prompt panel, center canvas, right
+ *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
+export function EditorPage() {
+  const { id } = useParams<{ id: string }>();
+  const { getDiagram, getDocument } = useStore();
+  const diagram = getDiagram(id ?? '');
+  const diagramDocument = getDocument(id ?? '') ?? null;
+  const layout = useElkLayout(diagramDocument);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [zoom, setZoom] = useState(100);
+  const [useElkCanvas, setUseElkCanvas] = useState(true);
+
+  const canvasSvg = useMemo(
+    () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
+    [useElkCanvas, diagramDocument],
+  );
+
+  return (
+    <div className="h-screen flex flex-col overflow-hidden">
+      {/* Top bar */}
+      <header className="bg-white border-b border-slate-200 h-12 flex items-center px-3 gap-2 shrink-0 z-10">
+        <Link to="/" className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700 mr-1" title="Dashboard">
+          <Waypoints className="w-4 h-4 text-blue-600" />
+        </Link>
+        <nav className="text-sm text-slate-500 flex items-center gap-1 min-w-0">
+          <Link to="/" className="hover:text-slate-700">
+            Payment Platform
+          </Link>
+          <span className="text-slate-300">/</span>
+          <span className="text-slate-800 font-medium truncate">{diagram?.name ?? 'Untitled diagram'}</span>
+        </nav>
+        <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 shrink-0">
+          {diagram?.type ?? 'architecture'}
+        </span>
+        <span
+          className="text-xs text-emerald-600 flex items-center gap-1 shrink-0"
+          title="Autosave (debounced revision commits, PRD FR-09)"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          {diagram?.latestRevisionId ? `Saved · ${diagram.latestRevisionId}` : 'Unsaved'}
+        </span>
+
+        <div className="flex-1" />
+
+        <div className="flex items-center gap-1">
+          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Undo (Ctrl+Z)">
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button className="p-1.5 rounded text-slate-300" title="Redo (Ctrl+Y)" disabled>
+            <Redo2 className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="w-px h-5 bg-slate-200 mx-1" />
+        <div className="flex items-center gap-1">
+          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Re-layout (ELK)">
+            <LayoutDashboard className="w-4 h-4" />
+          </button>
+          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view">
+            <Maximize className="w-4 h-4" />
+          </button>
+          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Toggle grid">
+            <Grid3x3 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setZoom((z) => Math.min(200, Math.max(50, z - 10)))}
+            className="text-xs text-slate-500 w-12 text-center select-none hover:bg-slate-100 rounded py-1"
+            title="Zoom out"
+          >
+            {zoom}%
+          </button>
+          <button
+            onClick={() => setZoom((z) => Math.min(200, Math.max(50, z + 10)))}
+            className="text-xs text-slate-500 w-6 select-none hover:bg-slate-100 rounded"
+            title="Zoom in"
+          >
+            +
+          </button>
+        </div>
+        <div className="w-px h-5 bg-slate-200 mx-1" />
+        <ExportMenu getSvg={() => canvasSvg} filename={diagram?.name ?? 'diagram'} />
+        <button className="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1.5">
+          <Play className="w-4 h-4" /> Present
+        </button>
+      </header>
+
+      {/* Body */}
+      <div className="flex-1 flex min-h-0">
+        {leftOpen && (
+          <div className="w-80 shrink-0 hidden md:flex">
+            <GeneratePanel />
+          </div>
+        )}
+        <button
+          onClick={() => setLeftOpen((o) => !o)}
+          className="hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400"
+          title={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
+          aria-label={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
+        >
+          <ChevronDown className={`w-4 h-4 transition-transform ${leftOpen ? 'rotate-90' : '-rotate-90'}`} />
+        </button>
+
+        <main className="flex-1 flex flex-col min-w-0 bg-sd-canvas-alt">
+          <div className="flex-1 overflow-auto p-6" style={{ fontSize: `${zoom}%` }}>
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-[560px] h-full flex items-stretch">
+              {useElkCanvas && diagramDocument ? (
+                <DiagramCanvas document={diagramDocument} layout={layout} className="w-full h-full" />
+              ) : (
+                <ReferenceCanvas />
+              )}
+            </div>
+          </div>
+          <div className="px-3 pb-1 text-[11px] text-slate-400 flex items-center gap-2">
+            <button
+              onClick={() => setUseElkCanvas((v) => !v)}
+              className="hover:text-slate-600 underline decoration-dotted"
+              title="Toggle between the ELK/React Flow rendered canvas and the hand-built reference fixture"
+            >
+              {useElkCanvas ? 'Showing: ELK-rendered canvas' : 'Showing: reference fixture'}
+            </button>
+            {useElkCanvas && layout.nodes.length === 0 && (
+              <span className="text-amber-600">— no layout result (check console)</span>
+            )}
+          </div>
+          <JsonSourcePane />
+        </main>
+
+        <button
+          onClick={() => setRightOpen((o) => !o)}
+          className="hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400"
+          title={rightOpen ? 'Hide inspector' : 'Show inspector'}
+          aria-label={rightOpen ? 'Hide inspector' : 'Show inspector'}
+        >
+          <ChevronDown className={`w-4 h-4 transition-transform ${rightOpen ? '-rotate-90' : 'rotate-90'}`} />
+        </button>
+        {rightOpen && (
+          <div className="w-72 shrink-0 hidden md:flex">
+            <InspectorPanel />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

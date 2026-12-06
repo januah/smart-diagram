@@ -1,0 +1,43 @@
+import { ReactNode } from 'react';
+import { NavLink } from 'react-router-dom';
+import { Waypoints } from 'lucide-react';
+
+export type NavKey = 'dashboard' | 'editor' | 'settings';
+
+/** Shared app-shell top bar for chrome pages (dashboard, settings). */
+export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
+  const link = (key: NavKey, to: string, label: string) => (
+    <NavLink
+      to={to}
+      className={`pb-0.5 h-14 flex items-center ${active === key ? 'active text-sd-selected' : ''}`}
+    >
+      {label}
+    </NavLink>
+  );
+
+  return (
+    <>
+    <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
+      <div className="max-w-6xl mx-auto px-6 h-14 flex items-center gap-6">
+        <NavLink to="/" className="flex items-center gap-2 font-semibold">
+          <Waypoints className="w-5 h-5 text-blue-600" />
+          <span>Diagram Studio</span>
+          <span className="text-xs font-normal text-slate-500 border border-slate-200 rounded px-1.5 py-0.5">
+            local
+          </span>
+        </NavLink>
+        <nav className="sd-nav flex items-center gap-5 text-sm text-slate-600 flex-1 ml-4">
+          {link('dashboard', '/', 'Dashboard')}
+          {link('editor', '/diagrams/demo', 'Editor')}
+          {link('settings', '/settings', 'Settings')}
+        </nav>
+        <div className="flex items-center gap-2 text-xs text-slate-500" title="Ollama status">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+          Ollama connected
+        </div>
+      </div>
+    </header>
+      {children}
+    </>
+  );
+}

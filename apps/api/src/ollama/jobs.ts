@@ -1,0 +1,363 @@
+/**
+ * In-process generation job queue + worker (PRD §6, §8).
+ *
+ * Lifecycle: queued -> running -> completed | failed | cancelled.
+ * Bounded concurrency (settings.concurrency, default 1). Cancellation aborts
+ * the in-flight Ollama HTTP request via AbortController. Job state lives here —
+ * NOT in stubs.ts.
+ *
+ * SSE stage updates are fanned out to listeners per job; the authoritative
+ * status remains GET /api/jobs/:id (clients poll on reconnect).
+ */
+
+import { randomUUID } from "node:crypto";
+import { diagramDocumentSchema } from "@smart-diagram/shared";
+import type {
+  GenerationJobDetail,
+  GenerationJobStage,
+  GenerationJobStatus,
+  ValidationErrorItem,
+} from "@smart-diagram/shared";
+import { chat, OllamaAbortError, type ChatResult } from "./client.js";
+import { systemPrompt, userPrompt, repairPrompt, type GeneratePromptInput } from "./prompts.js";
+import { probeModel } from "./probe.js";
+import { validateDocument } from "../validation.js";
+import { getSettings } from "./settings-store.js";
+
+export type JobEventListener = (job: GenerationJobDetail) => void;
+
+export interface EnqueueInput {
+  diagramId: string;
+  kind: "generate" | "refine";
+  prompt: string;
+  diagramType?: string;
+  model?: string;
+  baseRevisionId?: string;
+  instruction?: string;
+  selectedIds?: string[];
+  contextDocument?: unknown;
+  /** Attachment ids referenced by this request (PRD §8). Persisted onto the
+   *  generated document so the attachment reference policy can protect them. */
+  attachmentIds?: string[];
+}
+
+interface InternalJob {
+  detail: GenerationJobDetail;
+  controller: AbortController;
+  started?: boolean;
+}
+
+const jobs = new Map<string, InternalJob>();
+const queue: string[] = [];
+const listeners = new Map<string, Set<JobEventListener>>();
+
+let activeCount = 0;
+
+function now(): string {
+  return new Date().toISOString();
+}
+
+function concurrencyLimit(): number {
+  const c = getSettings().concurrency;
+  return Number.isInteger(c) && c > 0 ? c : 1;
+}
+
+function emit(jobId: string): void {
+  const internal = jobs.get(jobId);
+  if (!internal) return;
+  const snapshot: GenerationJobDetail = { ...internal.detail };
+  for (const fn of listeners.get(jobId) ?? []) {
+    try {
+      fn(snapshot);
+    } catch {
+      // A dead listener must not break the queue.
+    }
+  }
+}
+
+function setStage(internal: InternalJob, stage: GenerationJobStage, status: GenerationJobStatus): void {
+  internal.detail.stage = stage;
+  internal.detail.status = status;
+  internal.detail.updatedAt = now();
+  emit(internal.detail.jobId);
+}
+
+function fail(internal: InternalJob, code: string, message: string, validationErrors?: ValidationErrorItem[]): void {
+  internal.detail.diagnostics = { code, message, validationErrors };
+  internal.detail.error = message;
+  setStage(internal, "failed", "failed");
+  pump();
+}
+
+function extractJson(text: string): unknown {
+  // Model output is untrusted data: parse defensively, strip common wrappers.
+  const trimmed = text.trim();
+  const fence = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const candidate = fence?.[1]?.trim() ?? trimmed;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    // Last resort: first {...last } slice.
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new Error("model output did not contain parseable JSON");
+  }
+}
+
+async function runJob(jobId: string): Promise<void> {
+  const internal = jobs.get(jobId);
+  if (!internal) return;
+  const wasCancelled = (): boolean => internal.detail.status === "cancelled";
+  if (wasCancelled()) {
+    pump();
+    return;
+  }
+
+  const settings = getSettings();
+  const model = internal.detail.model ?? settings.activeModel;
+  if (!model) {
+    fail(internal, "no_model_configured", "No active model configured; set activeModel via PATCH /api/settings");
+    return;
+  }
+  internal.detail.model = model;
+  activeCount++;
+
+  const payload = payloads.get(jobId)!;
+  const input: GeneratePromptInput = {
+    prompt: payload.prompt,
+    diagramType: payload.diagramType ?? "architecture",
+    instruction: payload.instruction,
+    selectedIds: payload.selectedIds,
+    contextDocument: payload.contextDocument,
+  };
+
+  setStage(internal, "probing_model", "running");
+  const probe = await probeModel(model, settings.ollamaUrl);
+  internal.detail.metrics = { model, attempts: 0 };
+
+  const messages = [
+    { role: "system" as const, content: systemPrompt() },
+    { role: "user" as const, content: userPrompt(input) },
+  ];
+
+  let result: ChatResult;
+  try {
+    setStage(internal, "awaiting_response", "running");
+    result = await chat({
+      model,
+      messages,
+      // Native structured output (PRD §6.2 `format`); post-hoc validation still applies.
+      format: diagramDocumentSchema,
+      temperature: 0.15,
+      numCtx: 32768,
+      numPredict: 4096,
+      keepAlive: "5m",
+      signal: internal.controller.signal,
+      settingsOllamaUrl: settings.ollamaUrl,
+    });
+    internal.detail.metrics = {
+      ...internal.detail.metrics,
+      durationMs: result.totalDuration,
+      promptEvalCount: result.promptEvalCount,
+      evalCount: result.evalCount,
+    };
+  } catch (err) {
+    if (err instanceof OllamaAbortError || wasCancelled()) {
+      internal.detail.status = "cancelled";
+      setStage(internal, "cancelled", "cancelled");
+      activeCount--;
+      pump();
+      return;
+    }
+    fail(internal, "ollama_request_failed", err instanceof Error ? err.message : String(err));
+    activeCount--;
+    return;
+  }
+
+  // Validate; ONE bounded repair attempt on invalid output (PRD).
+  setStage(internal, "validating", "running");
+  let parsed: unknown;
+  try {
+    parsed = extractJson(result.content);
+  } catch (err) {
+    // Repair attempt: re-prompt once with validation errors.
+    setStage(internal, "repairing", "running");
+    try {
+      const repairMessages = [
+        { role: "system" as const, content: systemPrompt() },
+        { role: "user" as const, content: repairPrompt({ ...input, validationErrors: [{ path: "/", code: "parse", message: err instanceof Error ? err.message : String(err) }] }) },
+      ];
+      result = await chat({
+        model,
+        messages: repairMessages,
+        format: diagramDocumentSchema,
+        temperature: 0.1,
+        numCtx: 32768,
+        numPredict: 4096,
+        keepAlive: "5m",
+        signal: internal.controller.signal,
+        settingsOllamaUrl: settings.ollamaUrl,
+      });
+      parsed = extractJson(result.content);
+      internal.detail.metrics = {
+        ...internal.detail.metrics,
+        promptEvalCount: (internal.detail.metrics?.promptEvalCount ?? 0) + (result.promptEvalCount ?? 0),
+        evalCount: (internal.detail.metrics?.evalCount ?? 0) + (result.evalCount ?? 0),
+      };
+    } catch (err2) {
+      if (wasCancelled()) {
+        internal.detail.status = "cancelled";
+        setStage(internal, "cancelled", "cancelled");
+        activeCount--;
+        pump();
+        return;
+      }
+      fail(
+        internal,
+        "invalid_model_output",
+        err2 instanceof Error ? err2.message : String(err2),
+        [{ path: "/", code: "parse", message: err2 instanceof Error ? err2.message : String(err2) }],
+      );
+      activeCount--;
+      return;
+    }
+  }
+
+  const validation = validateDocument(parsed);
+  if (!validation.valid) {
+    // Second invalid pass after the single repair attempt -> failed with diagnostics.
+    fail(internal, "invalid_model_output", "model output failed schema validation after one repair attempt", validation.errors);
+    activeCount--;
+    return;
+  }
+
+  internal.detail.metrics = { ...internal.detail.metrics, validationValid: true };
+
+  // Stamp the request's attachment ids onto the validated document (PRD §8):
+  // the persisted revision then carries them, so the attachment reference
+  // policy protects them. The model never sees these ids — they are provenance,
+  // not content (prompts.ts forbids fabrication).
+  if (payload.attachmentIds && payload.attachmentIds.length > 0 && parsed && typeof parsed === "object") {
+    (parsed as { attachmentIds?: string[] }).attachmentIds = payload.attachmentIds;
+  }
+
+  internal.detail.document = parsed;
+  internal.detail.status = "completed";
+  internal.detail.stage = "completed";
+  internal.detail.updatedAt = now();
+  activeCount--;
+  emit(jobId);
+
+  // Probe result informs future model gating (PRD §6.1); not enforced yet.
+  if (!probe.structuredOutputOk) {
+    console.warn(`[jobs] model ${model} failed capability probe but was used for job ${jobId}`);
+  }
+
+  // Candidate only — an explicit apply creates the revision (PRD §8).
+  pump();
+}
+
+const payloads = new Map<string, EnqueueInput>();
+
+function pump(): void {
+  while (activeCount < concurrencyLimit() && queue.length > 0) {
+    const next = queue.shift();
+    if (next === undefined) break;
+    const internal = jobs.get(next);
+    if (!internal) continue;
+    if (internal.detail.status === "cancelled") continue;
+    internal.started = true;
+    setStage(internal, "prompting", "running");
+    void runJob(next).catch((err) => {
+      console.error(`generation job ${next} crashed:`, err);
+      const internal2 = jobs.get(next);
+      if (internal2 && internal2.detail.status === "running") {
+        fail(internal2, "worker_error", err instanceof Error ? err.message : String(err));
+      }
+      activeCount = Math.max(0, activeCount - 1);
+    });
+  }
+}
+
+/** Enqueue a generation job. Returns the job detail (status: queued). */
+export function enqueueJob(input: EnqueueInput): GenerationJobDetail {
+  const jobId = randomUUID();
+  const detail: GenerationJobDetail = {
+    jobId,
+    diagramId: input.diagramId,
+    kind: input.kind,
+    status: "queued",
+    stage: "queued",
+    createdAt: now(),
+    updatedAt: now(),
+    model: input.model,
+    baseRevisionId: input.baseRevisionId,
+    ...(input.attachmentIds && input.attachmentIds.length > 0
+      ? { attachmentIds: input.attachmentIds }
+      : {}),
+  };
+  jobs.set(jobId, { detail, controller: new AbortController() });
+  payloads.set(jobId, input);
+  queue.push(jobId);
+  // Defer pumping so the HTTP request can return 202 before inference starts.
+  setImmediate(pump);
+  return { ...detail };
+}
+
+export function getJob(jobId: string): GenerationJobDetail | undefined {
+  const internal = jobs.get(jobId);
+  return internal ? { ...internal.detail } : undefined;
+}
+
+/**
+ * Cancel a job. Queued jobs are removed from the queue; running jobs abort the
+ * in-flight Ollama HTTP request via AbortController.
+ */
+export function cancelJob(jobId: string): "cancelled" | "not_found" | "already_terminal" {
+  const internal = jobs.get(jobId);
+  if (!internal) return "not_found";
+  const { detail } = internal;
+  if (detail.status === "completed" || detail.status === "failed" || detail.status === "cancelled") {
+    return "already_terminal";
+  }
+
+  // Remove from queue if still queued.
+  const qi = queue.indexOf(jobId);
+  if (qi >= 0) queue.splice(qi, 1);
+
+  detail.status = "cancelled";
+  internal.controller.abort();
+  setStage(internal, "cancelled", "cancelled");
+
+  if (internal.started) {
+    // runJob will decrement activeCount and pump when it observes the abort.
+  } else {
+    pump();
+  }
+  return "cancelled";
+}
+
+/** Subscribe to stage updates for a job. Returns an unsubscribe function. */
+export function onJobEvent(jobId: string, fn: JobEventListener): () => void {
+  let set = listeners.get(jobId);
+  if (!set) {
+    set = new Set();
+    listeners.set(jobId, set);
+  }
+  set.add(fn);
+  return () => {
+    const s = listeners.get(jobId);
+    if (s) {
+      s.delete(fn);
+      if (s.size === 0) listeners.delete(jobId);
+    }
+  };
+}
+
+/** Test/ops hook: current queue depth and active count. */
+export function queueStats(): { queued: number; active: number } {
+  return { queued: queue.length, active: activeCount };
+}

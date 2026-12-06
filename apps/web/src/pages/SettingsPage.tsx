@@ -1,0 +1,215 @@
+import { useState } from 'react';
+import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
+import { useStore } from '../store/StoreContext';
+
+const SECTIONS = [
+  ['ollama', 'Ollama'],
+  ['generation', 'Generation'],
+  ['appearance', 'Appearance'],
+  ['storage', 'Storage & backup'],
+  ['diagnostics', 'Diagnostics'],
+] as const;
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="text-xs font-medium text-slate-600 block mb-1">{label}</label>
+      {children}
+      {hint && <p className="text-[11px] text-slate-400 mt-1">{hint}</p>}
+    </div>
+  );
+}
+
+/** Settings screen (PRD §4.1, §6.1): Ollama connection, generation budgets,
+ *  appearance, storage/backup and diagnostics. Values are local UI state only;
+ *  the API exposes settings via GET/PATCH /settings (AppSettings, PRD §8). */
+export function SettingsPage() {
+  const { models } = useStore();
+  const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
+  const [grid, setGrid] = useState(true);
+  const [logMetrics, setLogMetrics] = useState(false);
+
+  return (
+    <main className="flex-1 overflow-y-auto">
+      <div className="max-w-4xl mx-auto px-6 py-8 grid md:grid-cols-[180px_1fr] gap-8">
+        <nav className="text-sm space-y-1 md:sticky md:top-24 self-start">
+          {SECTIONS.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="block px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100">
+              {label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="space-y-8 min-w-0">
+          <section id="ollama" className="bg-white rounded-xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-slate-400" />
+              <h2 className="font-medium">Ollama connection</h2>
+              <span className="ml-auto text-xs text-emerald-600 flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Healthy
+              </span>
+            </div>
+            <div className="p-5 space-y-4 text-sm">
+              <Field label="Server URL" hint="Loopback only by default. Remote URLs must be explicitly trusted; Ollama is never exposed publicly.">
+                <div className="flex gap-2">
+                  <input defaultValue="http://127.0.0.1:11434" className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs" />
+                  <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Test</button>
+                </div>
+              </Field>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-medium text-slate-600">Installed models</span>
+                  <button className="text-xs text-blue-600 hover:underline flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3" /> Refresh (GET /api/tags)
+                  </button>
+                </div>
+                <table className="w-full text-xs">
+                  <thead className="text-slate-400 text-left">
+                    <tr>
+                      <th className="py-1.5 font-medium">Model</th>
+                      <th className="font-medium">Size</th>
+                      <th className="font-medium">Structured output</th>
+                      <th className="font-medium" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {models.map((m) => (
+                      <tr key={m.name}>
+                        <td className="py-2 font-mono">{m.name}</td>
+                        <td>{m.size !== undefined ? `${(m.size / 1e9).toFixed(1)} GB` : '—'}</td>
+                        <td className={m.structuredOutputOk ? 'text-emerald-600' : 'text-slate-400'}>
+                          {m.structuredOutputOk ? 'probe: pass' : 'not probed'}
+                        </td>
+                        <td className="text-right">
+                          <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
+                            default
+                            <input
+                              type="radio"
+                              name="defaultModel"
+                              checked={defaultModel === m.name}
+                              onChange={() => setDefaultModel(m.name)}
+                              className="accent-blue-600"
+                            />
+                          </label>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Only installed models are listed. No automatic downloads.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section id="generation" className="bg-white rounded-xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-slate-400" />
+              <h2 className="font-medium">Generation</h2>
+            </div>
+            <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
+              <Field label="Context window (num_ctx)" hint="Shared with OS, GPU and KV cache on 64 GB unified memory.">
+                <input type="number" defaultValue={32768} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+              </Field>
+              <Field label="Max output tokens (num_predict)">
+                <input type="number" defaultValue={4096} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+              </Field>
+              <Field label="Temperature">
+                <input type="number" step="0.05" min="0" max="1" defaultValue={0.15} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+              </Field>
+              <Field label="Keep alive">
+                <select className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
+                  <option>5m</option>
+                  <option>15m</option>
+                  <option>unload after job</option>
+                </select>
+              </Field>
+              <Field label="Job deadline (seconds)">
+                <input type="number" defaultValue={300} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+              </Field>
+              <label className="flex items-end pb-1 gap-2 cursor-pointer">
+                <input type="checkbox" defaultChecked className="accent-blue-600" /> One inference job at a time (queue the rest)
+              </label>
+            </div>
+          </section>
+
+          <section id="appearance" className="bg-white rounded-xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Palette className="w-4 h-4 text-slate-400" />
+              <h2 className="font-medium">Appearance</h2>
+            </div>
+            <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
+              <Field label="Theme" hint="Exports always use the light theme in this release.">
+                <div className="flex gap-2">
+                  <button className="flex-1 px-3 py-1.5 rounded-lg border-2 border-blue-600 bg-blue-50 text-blue-700">Light</button>
+                  <button className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50">Dark</button>
+                </div>
+              </Field>
+              <label className="flex items-end pb-1 gap-2 cursor-pointer">
+                <input type="checkbox" checked={grid} onChange={(e) => setGrid(e.target.checked)} className="accent-blue-600" />
+                Show canvas grid
+              </label>
+            </div>
+          </section>
+
+          <section id="storage" className="bg-white rounded-xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-slate-400" />
+              <h2 className="font-medium">Storage &amp; backup</h2>
+            </div>
+            <div className="p-5 space-y-4 text-sm">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <Field label="Max attachment size (MB)">
+                  <input type="number" defaultValue={10} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                </Field>
+                <Field label="Revision retention">
+                  <select className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
+                    <option>Keep all revisions</option>
+                    <option>Keep last 100 per diagram</option>
+                  </select>
+                </Field>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Back up now</button>
+                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
+                  <Upload className="w-4 h-4" /> Restore from backup…
+                </button>
+                <button className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1.5">
+                  <Trash2 className="w-4 h-4" /> Clear all data…
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                SQLite backup includes attachment directory + manifest. At-rest encryption relies on OS disk encryption.
+              </p>
+            </div>
+          </section>
+
+          <section id="diagnostics" className="bg-white rounded-xl border border-slate-200">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-slate-400" />
+              <h2 className="font-medium">Diagnostics</h2>
+            </div>
+            <div className="p-5 space-y-3 text-sm">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={logMetrics} onChange={(e) => setLogMetrics(e.target.checked)} className="accent-blue-600" />
+                Log generation metrics (duration, prompt/eval tokens)
+              </label>
+              <p className="text-[11px] text-slate-400">
+                Prompts are never logged by default. No telemetry, no external calls — everything stays local.
+              </p>
+              <div className="flex gap-2 pt-1">
+                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Open log folder</button>
+                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Run model capability probe</button>
+              </div>
+            </div>
+          </section>
+
+          <div className="flex justify-end pb-4">
+            <button className="px-5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Save settings</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
