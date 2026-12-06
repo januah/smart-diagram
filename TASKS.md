@@ -14,12 +14,12 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **InspectorPanel wired to the live selection**: label/subtitle edits and group re-parenting write through to the document (new revision per edit); warnings/assumptions come from the live document; the Layers tab renders the real group hierarchy; empty state prompts the user to select a node. Verified end-to-end against the API (rename + pin persisted).
 - [x] **JsonSourcePane is now live (FR-07)**: editable textarea bound to the canonical document, debounced AJV validation (same schema as the server via new shared `validateDiagramDocument`), "Save JSON" commits a revision with optimistic concurrency (409 handled with a clear message), Diagnostics tab shows real schema errors + model warnings, Revisions tab lists actual revision history. No more dangerouslySetInnerHTML or SAMPLE string. Verified end-to-end (201/409/400 paths).
 - [x] **jobs.ts memory leak fixed**: terminal generation jobs are now bounded by an LRU cap (MAX_TERMINAL_JOBS, default 100) + TTL (TERMINAL_JOB_TTL_MS, default 30 min); eviction drops the job record, its prompt payload, and its listener set. Limits are env-configurable (env.ts + .env.example). Regression test proves the cap (fails with 5 retained when eviction is disabled).
+- [x] **Undo/redo for canvas edits (FR-04)**: per-diagram document history in `apps/web/src/store/documentHistory.ts` (pure, tested); StoreContext exposes undoDocument/redoDocument/canUndo/canRedo; EditorPage toolbar buttons + Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z shortcuts (ignored while typing in inputs). Each edit pushes the previous document onto the undo stack and clears redo; stacks bounded at MAX_HISTORY=50.
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
 - [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
-- [ ] Undo/redo history for canvas edits (FR-04) — pins persist but there is no undo stack yet
 - [ ] Editor breadcrumb hardcodes "Payment Platform"
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
@@ -32,6 +32,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - 2026-12-06 — elkjs import: `import type { ElkNode } from "elkjs"` resolves under NodeNext, but the *default* export does not (elkjs ships no `exports` map and no `esModuleInterop`), so `new Elk()` still needs `createRequire`. Keep the local `ElkConstructor` interface.
 - 2026-12-06 — PDF export: `buildImagePdf` now takes `{ png, width, height }` and embeds the PNG bytes as a raw image stream. It previously validated an uncompressed RGBA buffer, which no caller could ever satisfy (svgToPng returns a compressed PNG), so every PDF export 422'd.
 - 2026-12-06 — test helper: supertest leaves `.text`/`.body` undefined for non-JSON content types (svg/png/pdf); binary export tests must use `.parse()`. `postBuffer()` in tests/integration/diagrams.test.ts encapsulates this.
+- 2026-12-07 — undo/redo stack ordering: `undo` stack is oldest-first (tail = most recent previous state, popped first); `redo` stack is newest-first (head = most recently undone, popped first). `recordEdit` appends the *previous* document and clears redo. A document that was never a "previous" state (e.g. the one current when the first undo ran) cannot be restored by redo — that residual undo entry is correct, not a leak.
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.

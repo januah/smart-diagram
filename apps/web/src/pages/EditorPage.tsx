@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ChevronDown,
@@ -23,7 +23,7 @@ import type { DiagramDocument } from '@smart-diagram/shared';
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument, updateDocument, refresh } = useStore();
+  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo } = useStore();
   const diagram = getDiagram(id ?? '');
   const diagramDocument = getDocument(id ?? '') ?? null;
   const layout = useElkLayout(diagramDocument);
@@ -32,6 +32,34 @@ export function EditorPage() {
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  const diagramId = diagram?.id;
+  const undoAvailable = diagramId ? canUndo(diagramId) : false;
+  const redoAvailable = diagramId ? canRedo(diagramId) : false;
+
+  // Keyboard shortcuts (PRD FR-04): Ctrl/Cmd+Z undo, Ctrl/Cmd+Y or
+  // Ctrl/Cmd+Shift+Z redo. Ignored while typing in an input/textarea.
+  useEffect(() => {
+    if (!diagramId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        void undoDocument(diagramId);
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        void redoDocument(diagramId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [diagramId, undoDocument, redoDocument]);
 
   const canvasSvg = useMemo(
     () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
@@ -134,10 +162,20 @@ export function EditorPage() {
         <div className="flex-1" />
 
         <div className="flex items-center gap-1">
-          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Undo (Ctrl+Z)">
+          <button
+            onClick={() => diagramId && void undoDocument(diagramId)}
+            disabled={!undoAvailable}
+            className={`p-1.5 rounded ${undoAvailable ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            title="Undo (Ctrl+Z)"
+          >
             <Undo2 className="w-4 h-4" />
           </button>
-          <button className="p-1.5 rounded text-slate-300" title="Redo (Ctrl+Y)" disabled>
+          <button
+            onClick={() => diagramId && void redoDocument(diagramId)}
+            disabled={!redoAvailable}
+            className={`p-1.5 rounded ${redoAvailable ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            title="Redo (Ctrl+Y)"
+          >
             <Redo2 className="w-4 h-4" />
           </button>
         </div>

@@ -16,6 +16,14 @@ import type {
 import type { ModelUiState } from './types';
 import { fakeDiagrams, fakeModels, fakeProjects } from './fakeData';
 import * as api from '../api/client';
+import {
+  canRedo as canRedoHistory,
+  canUndo as canUndoHistory,
+  recordEdit,
+  redo as redoHistory,
+  undo as undoHistory,
+  type DocumentHistory,
+} from './documentHistory';
 
 /**
  * Live data layer between the UI and the API client (PRD §8).
@@ -52,6 +60,13 @@ interface StoreValue {
   /** Persist a local document edit (pins, labels) back to the API as a new
    *  revision. Resolves false when the diagram has no API row (demo route). */
   updateDocument: (diagramId: string, document: DiagramDocument) => Promise<boolean>;
+  /** Undo the last local document edit for a diagram; persists the result. */
+  undoDocument: (diagramId: string) => Promise<void>;
+  /** Redo a previously undone edit; persists the result. */
+  redoDocument: (diagramId: string) => Promise<void>;
+  /** Whether undo/redo is available for a diagram (toolbar button state). */
+  canUndo: (diagramId: string) => boolean;
+  canRedo: (diagramId: string) => boolean;
   defaultModel: ModelUiState | undefined;
 }
 
@@ -67,6 +82,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [diagrams, setDiagrams] = useState<DiagramSummary[]>(fakeDiagrams);
   const [models, setModels] = useState<ModelUiState[]>(fakeModels);
   const [documents, setDocuments] = useState<Record<string, DiagramDocument>>({});
+  const [history, setHistory] = useState<Record<string, DocumentHistory>>({});
   const [load, setLoad] = useState<StoreLoadState>({ loading: true, error: null });
   const mounted = useRef(true);
 
@@ -166,9 +182,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   /** Persist a local document edit as a new revision. Returns false when the
    *  diagram has no API row (e.g. the demo route), so callers can skip the
-   *  round-trip without an exception. */
+   *  round-trip without an exception. Each edit pushes the previous document
+   *  onto the undo stack (bounded, PRD FR-04). */
   const updateDocument = useCallback(async (diagramId: string, document: DiagramDocument): Promise<boolean> => {
-    setDocuments((prev) => ({ ...prev, [diagramId]: document }));
+    setDocuments((prev) => {
+      const previous = prev[diagramId];
+      if (previous) {
+        setHistory((h) => recordEdit(h, diagramId, previous));
+      }
+      return { ...prev, [diagramId]: document };
+    });
     try {
       const revision = await api.saveDiagram(diagramId, { document });
       setDiagrams((prev) =>
@@ -181,6 +204,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return false;
     }
   }, []);
+
+  /** Apply a history swap (undo or redo): move the current document between
+   *  the undo and redo stacks, restore the target document, and persist it as a
+   *  new revision so the server history stays authoritative. No-op when the
+   *  stack for the requested direction is empty. */
+  const swapHistory = useCallback(
+    async (diagramId: string, direction: 'undo' | 'redo'): Promise<void> => {
+      const result =
+        direction === 'undo' ? undoHistory(history, documents[diagramId], diagramId) : redoHistory(history, documents[diagramId], diagramId);
+      if (!result.restored) return;
+      setHistory(result.history);
+      setDocuments((docs) => ({ ...docs, [diagramId]: result.restored! }));
+      await updateDocument(diagramId, result.restored);
+    },
+    [history, documents, updateDocument],
+  );
+
+  const undoDocument = useCallback((diagramId: string) => swapHistory(diagramId, 'undo'), [swapHistory]);
+  const redoDocument = useCallback((diagramId: string) => swapHistory(diagramId, 'redo'), [swapHistory]);
+
+  const canUndo = useCallback((diagramId: string) => canUndoHistory(history, diagramId), [history]);
+  const canRedo = useCallback((diagramId: string) => canRedoHistory(history, diagramId), [history]);
 
   const value = useMemo<StoreValue>(
     () => ({
@@ -197,9 +242,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       getDiagram: (id) => diagrams.find((d) => d.id === id),
       getDocument: (diagramId) => documents[diagramId],
       updateDocument,
+      undoDocument,
+      redoDocument,
+      canUndo,
+      canRedo,
       defaultModel: models.find((m) => m.isDefault),
     }),
-    [projects, diagrams, models, documents, load, refresh, createProject, deleteProject, createDiagram, deleteDiagram, updateDocument],
+    [projects, diagrams, models, documents, load, refresh, createProject, deleteProject, createDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
