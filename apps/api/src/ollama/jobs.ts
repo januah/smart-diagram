@@ -23,6 +23,7 @@ import { systemPrompt, userPrompt, repairPrompt, type GeneratePromptInput } from
 import { probeModel } from "./probe.js";
 import { validateDocument } from "../validation.js";
 import { getSettings } from "./settings-store.js";
+import { env } from "../env.js";
 
 export type JobEventListener = (job: GenerationJobDetail) => void;
 
@@ -45,16 +46,70 @@ interface InternalJob {
   detail: GenerationJobDetail;
   controller: AbortController;
   started?: boolean;
+  /** Set when the job reaches a terminal state; drives LRU/TTL eviction. */
+  settledAt?: string;
 }
 
+/**
+ * Bounded retention for finished jobs (PRD §9: no unbounded growth). Terminal
+ * jobs are kept until the LRU cap or TTL is exceeded, then evicted — including
+ * their prompt payload and listener set. Active/queued jobs are never evicted.
+ */
 const jobs = new Map<string, InternalJob>();
+/** Insertion-ordered set of terminal job ids (oldest first) for LRU eviction. */
+const terminalOrder: string[] = [];
 const queue: string[] = [];
 const listeners = new Map<string, Set<JobEventListener>>();
+const payloads = new Map<string, EnqueueInput>();
+
+const MAX_TERMINAL_JOBS = env.maxTerminalJobs;
+const TERMINAL_TTL_MS = env.terminalJobTtlMs;
 
 let activeCount = 0;
 
 function now(): string {
   return new Date().toISOString();
+}
+
+function isTerminal(status: GenerationJobStatus): boolean {
+  return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+/**
+ * Evict terminal jobs beyond the LRU cap or past the TTL. Called after every
+ * terminal transition and from enqueueJob, so the maps cannot grow without
+ * bound even under a long-running process with many generations.
+ */
+function evictTerminalJobs(): void {
+  const cutoff = Date.now() - TERMINAL_TTL_MS;
+  while (terminalOrder.length > 0) {
+    const jobId = terminalOrder[0]!;
+    const internal = jobs.get(jobId);
+    if (!internal) {
+      terminalOrder.shift();
+      continue;
+    }
+    const settled = internal.settledAt ? Date.parse(internal.settledAt) : NaN;
+    const expired = Number.isNaN(settled) ? true : settled < cutoff;
+    if (terminalOrder.length > MAX_TERMINAL_JOBS || expired) {
+      terminalOrder.shift();
+      jobs.delete(jobId);
+      payloads.delete(jobId);
+      listeners.delete(jobId);
+    } else {
+      break;
+    }
+  }
+}
+
+/** Mark a job terminal, record the settle time, and prune retention. */
+function markSettled(internal: InternalJob): void {
+  if (internal.settledAt) return;
+  internal.settledAt = now();
+  if (!terminalOrder.includes(internal.detail.jobId)) {
+    terminalOrder.push(internal.detail.jobId);
+  }
+  evictTerminalJobs();
 }
 
 function concurrencyLimit(): number {
@@ -79,6 +134,7 @@ function setStage(internal: InternalJob, stage: GenerationJobStage, status: Gene
   internal.detail.stage = stage;
   internal.detail.status = status;
   internal.detail.updatedAt = now();
+  if (isTerminal(status)) markSettled(internal);
   emit(internal.detail.jobId);
 }
 
@@ -260,8 +316,6 @@ async function runJob(jobId: string): Promise<void> {
   pump();
 }
 
-const payloads = new Map<string, EnqueueInput>();
-
 function pump(): void {
   while (activeCount < concurrencyLimit() && queue.length > 0) {
     const next = queue.shift();
@@ -302,6 +356,7 @@ export function enqueueJob(input: EnqueueInput): GenerationJobDetail {
   jobs.set(jobId, { detail, controller: new AbortController() });
   payloads.set(jobId, input);
   queue.push(jobId);
+  evictTerminalJobs();
   // Defer pumping so the HTTP request can return 202 before inference starts.
   setImmediate(pump);
   return { ...detail };
@@ -360,4 +415,9 @@ export function onJobEvent(jobId: string, fn: JobEventListener): () => void {
 /** Test/ops hook: current queue depth and active count. */
 export function queueStats(): { queued: number; active: number } {
   return { queued: queue.length, active: activeCount };
+}
+
+/** Test/ops hook: number of retained job records (bounded by MAX_TERMINAL_JOBS). */
+export function retainedJobCount(): number {
+  return jobs.size;
 }

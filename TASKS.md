@@ -13,6 +13,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **Canvas interaction (FR-04 partial)**: nodes are now selectable and draggable; dragging persists the position as a layout pin (document.layout.pins) via store.updateDocument → POST /revisions, and pins survive re-layout through a post-layout override in useElkLayout. Toolbar zoom/fit now drive React Flow's real viewport instead of a CSS font-size. Selection state is tracked in the canvas; the inspector still renders fixtures.
 - [x] **InspectorPanel wired to the live selection**: label/subtitle edits and group re-parenting write through to the document (new revision per edit); warnings/assumptions come from the live document; the Layers tab renders the real group hierarchy; empty state prompts the user to select a node. Verified end-to-end against the API (rename + pin persisted).
 - [x] **JsonSourcePane is now live (FR-07)**: editable textarea bound to the canonical document, debounced AJV validation (same schema as the server via new shared `validateDiagramDocument`), "Save JSON" commits a revision with optimistic concurrency (409 handled with a clear message), Diagnostics tab shows real schema errors + model warnings, Revisions tab lists actual revision history. No more dangerouslySetInnerHTML or SAMPLE string. Verified end-to-end (201/409/400 paths).
+- [x] **jobs.ts memory leak fixed**: terminal generation jobs are now bounded by an LRU cap (MAX_TERMINAL_JOBS, default 100) + TTL (TERMINAL_JOB_TTL_MS, default 30 min); eviction drops the job record, its prompt payload, and its listener set. Limits are env-configurable (env.ts + .env.example). Regression test proves the cap (fails with 5 retained when eviction is disabled).
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
@@ -21,7 +22,6 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [ ] Undo/redo history for canvas edits (FR-04) — pins persist but there is no undo stack yet
 - [ ] Editor breadcrumb hardcodes "Payment Platform"
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
-- [ ] jobs.ts Maps are never pruned — unbounded memory in a long-running API
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [ ] Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently — consider `strictPort` or documenting it
 

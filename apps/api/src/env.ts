@@ -21,4 +21,8 @@ export const env = {
   ollamaTimeoutMs: intFromEnv("OLLAMA_TIMEOUT_MS", 300_000),
   /** Max wait for capability probe requests, ms. */
   probeTimeoutMs: intFromEnv("OLLAMA_PROBE_TIMEOUT_MS", 20_000),
+  /** Retention cap for finished generation jobs (LRU + TTL, see jobs.ts). */
+  maxTerminalJobs: intFromEnv("MAX_TERMINAL_JOBS", 100),
+  /** How long a finished job record is retained, ms (default 30 min). */
+  terminalJobTtlMs: intFromEnv("TERMINAL_JOB_TTL_MS", 30 * 60 * 1000),
 };
