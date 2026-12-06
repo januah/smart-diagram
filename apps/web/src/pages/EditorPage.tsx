@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ExportMenu } from '../editor/ExportMenu';
 import { GeneratePanel } from '../editor/GeneratePanel';
-import { InspectorPanel } from '../editor/InspectorPanel';
+import { InspectorPanel, type InspectorNode } from '../editor/InspectorPanel';
 import { JsonSourcePane } from '../editor/JsonSourcePane';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
@@ -31,6 +31,7 @@ export function EditorPage() {
   const [rightOpen, setRightOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const canvasSvg = useMemo(
     () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
@@ -38,7 +39,7 @@ export function EditorPage() {
   );
 
   /** Persist a dragged node position as a layout pin (FR-04). Pins survive
-   *  re-layout: buildElkInput feeds them to ELK as fixedPosition children. */
+   *  re-layout: useElkLayout applies them as a post-layout override. */
   const handleNodeMoved = useCallback(
     (nodeId: string, x: number, y: number) => {
       if (!diagramDocument) return;
@@ -48,9 +49,53 @@ export function EditorPage() {
         ...diagramDocument,
         layout: { ...diagramDocument.layout, pins },
       };
-      updateDocument?.(diagramDocument.diagram.id, next);
+      void updateDocument(diagramDocument.diagram.id, next);
     },
     [diagramDocument, updateDocument],
+  );
+
+  /** Edit the selected node's label/subtitle/group in the live document. */
+  const handleNodeEdit = useCallback(
+    (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null }) => {
+      if (!diagramDocument) return;
+      const nodes = diagramDocument.nodes.map((n) =>
+        n.id === nodeId
+          ? {
+              ...n,
+              ...(patch.label !== undefined ? { label: patch.label } : {}),
+              ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
+              ...(patch.groupId !== undefined ? { groupId: patch.groupId ?? undefined } : {}),
+            }
+          : n,
+      );
+      const next: DiagramDocument = { ...diagramDocument, nodes };
+      void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  /** Resolve the selected node into inspector-shaped data. */
+  const inspectorNode = useMemo<InspectorNode | null>(() => {
+    if (!selectedNodeId || !diagramDocument) return null;
+    const node = diagramDocument.nodes.find((n) => n.id === selectedNodeId);
+    if (!node) return null;
+    const group = diagramDocument.groups.find((g) => g.id === node.groupId);
+    const pin = diagramDocument.layout.pins.find((p) => p.nodeId === node.id);
+    return {
+      id: node.id,
+      label: node.label,
+      subtitle: node.subtitle,
+      kind: node.kind,
+      groupId: node.groupId,
+      groupLabel: group?.label,
+      pinned: pin !== undefined,
+      position: pin ? { x: pin.x!, y: pin.y! } : null,
+    };
+  }, [selectedNodeId, diagramDocument]);
+
+  const groupOptions = useMemo(
+    () => (diagramDocument?.groups ?? []).map((g) => ({ id: g.id, label: g.label })),
+    [diagramDocument],
   );
 
   const emitZoom = (factor: number) => {
@@ -161,6 +206,7 @@ export function EditorPage() {
                   document={diagramDocument}
                   layout={layout}
                   className="w-full h-full"
+                  onSelectNode={setSelectedNodeId}
                   onNodeMoved={handleNodeMoved}
                 />
               ) : (
@@ -193,7 +239,12 @@ export function EditorPage() {
         </button>
         {rightOpen && (
           <div className="w-72 shrink-0 hidden md:flex">
-            <InspectorPanel />
+            <InspectorPanel
+              node={inspectorNode}
+              groups={groupOptions}
+              onEdit={handleNodeEdit}
+              document={diagramDocument}
+            />
           </div>
         )}
       </div>
