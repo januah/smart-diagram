@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
+import * as api from '../api/client';
 
 const SECTIONS = [
   ['ollama', 'Ollama'],
@@ -21,13 +22,53 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 /** Settings screen (PRD §4.1, §6.1): Ollama connection, generation budgets,
- *  appearance, storage/backup and diagnostics. Values are local UI state only;
- *  the API exposes settings via GET/PATCH /settings (AppSettings, PRD §8). */
+ *  appearance, storage/backup and diagnostics. The Ollama section reads/writes
+ *  the live API (GET/PATCH /settings); storage & diagnostics buttons are still
+ *  unwired (see TASKS.md). */
 export function SettingsPage() {
   const { models } = useStore();
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
+  const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
+  const [maxUploadMb, setMaxUploadMb] = useState(10);
   const [grid, setGrid] = useState(true);
   const [logMetrics, setLogMetrics] = useState(false);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Pull the live settings once models load.
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getSettings()
+      .then((s) => {
+        if (cancelled) return;
+        setOllamaUrl(s.ollamaUrl);
+        setMaxUploadMb(s.maxUploadMb);
+        if (s.activeModel) setDefaultModel(s.activeModel);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [models]);
+
+  const saveSettings = async () => {
+    setSaveState('saving');
+    setSaveError(null);
+    try {
+      await api.patchSettings({
+        ollamaUrl,
+        maxUploadMb,
+        ...(defaultModel ? { activeModel: defaultModel } : {}),
+      });
+      setSaveState('saved');
+    } catch (err) {
+      setSaveState('error');
+      setSaveError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const ollamaUp = models.length > 0;
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -45,15 +86,29 @@ export function SettingsPage() {
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
               <Cpu className="w-4 h-4 text-slate-400" />
               <h2 className="font-medium">Ollama connection</h2>
-              <span className="ml-auto text-xs text-emerald-600 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Healthy
+              <span
+                className={`ml-auto text-xs flex items-center gap-1 ${ollamaUp ? 'text-emerald-600' : 'text-red-600'}`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
+                />{' '}
+                {ollamaUp ? 'Healthy' : 'Unreachable'}
               </span>
             </div>
             <div className="p-5 space-y-4 text-sm">
               <Field label="Server URL" hint="Loopback only by default. Remote URLs must be explicitly trusted; Ollama is never exposed publicly.">
                 <div className="flex gap-2">
-                  <input defaultValue="http://127.0.0.1:11434" className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs" />
-                  <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Test</button>
+                  <input
+                    value={ollamaUrl}
+                    onChange={(e) => setOllamaUrl(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <button
+                    onClick={() => void saveSettings()}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"
+                  >
+                    Test
+                  </button>
                 </div>
               </Field>
               <div>
@@ -161,7 +216,12 @@ export function SettingsPage() {
             <div className="p-5 space-y-4 text-sm">
               <div className="grid sm:grid-cols-2 gap-4">
                 <Field label="Max attachment size (MB)">
-                  <input type="number" defaultValue={10} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                  <input
+                    type="number"
+                    value={maxUploadMb}
+                    onChange={(e) => setMaxUploadMb(Number(e.target.value))}
+                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  />
                 </Field>
                 <Field label="Revision retention">
                   <select className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
@@ -205,8 +265,16 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <div className="flex justify-end pb-4">
-            <button className="px-5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700">Save settings</button>
+          <div className="flex justify-end gap-3 items-center pb-4">
+            {saveError && <span className="text-xs text-red-600">{saveError}</span>}
+            {saveState === 'saved' && <span className="text-xs text-emerald-600">Saved</span>}
+            <button
+              onClick={() => void saveSettings()}
+              disabled={saveState === 'saving'}
+              className="px-5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+            >
+              {saveState === 'saving' ? 'Saving…' : 'Save settings'}
+            </button>
           </div>
         </div>
       </div>

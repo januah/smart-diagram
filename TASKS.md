@@ -2,20 +2,26 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: API paths wired to the PRD §8 contract; seed data available
+## Current status: UI wired to the live API via StoreContext
 
 ### Completed 2026-12-06
 - [x] Export pipeline fixes (PDF/PNG/lint/typecheck) — commit 09021e9
-- [x] **`/api/v1` prefix wiring** — the server now serves the PRD §8 prefix the web client already calls, keeping the legacy `/api` paths as aliases. Root cause of the old mismatch: Express strips the mount prefix, so routers mounted at `/api/projects` with a `"/"` route could not also serve `/api/v1/projects`. Routers now own their full paths (see `apps/api/src/paths.ts`).
-- [x] **Top-level `/models` + `/settings`** — the client calls these (PRD §8); the server only had `/ollama/models` and `/ollama/settings`. Both shapes now resolve.
-- [x] **Seed data** — `packages/shared/src/seed-data.ts` is the single source of truth; `apps/web/src/store/fakeData.ts` re-exports it and `apps/api/scripts/seed.ts` writes it to Postgres. Idempotent; `--reset` clears first.
-- [x] **Non-ASCII export filenames** — Node rejects non-ASCII in header values, so any diagram named with an em dash 500'd on svg/png/pdf export. `sanitizeFilename` now strips them; regression test added.
+- [x] **`/api/v1` prefix wiring** — routers own their full paths under both prefixes (`apps/api/src/paths.ts`); top-level `/models` + `/settings` added; non-ASCII export filenames fixed
+- [x] **Seed data** — `packages/shared/src/seed-data.ts` single source of truth; `npm run seed` / `seed:reset`
+- [x] **StoreContext wired to the live API**: fetches projects/diagrams/models on mount, exposes create/delete mutations, surfaces load errors; fixtures remain only as offline fallback. Dashboard "New project"/"New diagram" create real rows; Generate starts a real job + streams SSE stages; Settings "Save settings"/"Test" PATCH the live API; status dots reflect real Ollama reachability.
 
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
 - [ ] ELK canvas export wiring (React Flow canvas export) — depends on #1 design
 - [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
+- [ ] ExportMenu still client-side only (silent no-op in ELK canvas mode) — switch to the server export endpoint now that /api/v1 works
+- [ ] DiagramCanvas is read-only (nodesDraggable/elementsSelectable false); FR-04 pan/zoom/undo unfinished
+- [ ] JsonSourcePane renders a static SAMPLE string, not the live document (FR-07)
+- [ ] Editor breadcrumb hardcodes "Payment Platform"; InspectorPanel hardcodes warnings/assumptions
+- [ ] jobs.ts Maps are never pruned — unbounded memory in a long-running API
+- [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
+- [ ] Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently — consider `strictPort` or documenting it
 
 ## Decisions log
 - 2026-12-06 — API prefixes: routers register their own full paths under both `API_PREFIX` (`/api/v1`) and `LEGACY_PREFIX` (`/api`) via a local `both()` helper. Do NOT mount a router at a prefix and use relative routes — Express strips the mount path, so `/api/v1/projects` would 404.

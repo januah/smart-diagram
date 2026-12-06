@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
+import * as api from '../api/client';
+import type { GenerationJobDetail } from '@smart-diagram/shared';
 
 interface Attachment {
   name: string;
@@ -10,12 +12,59 @@ interface Attachment {
 
 const initialAttachments: Attachment[] = [{ name: 'terraform-vpc.tf', size: '12 KB' }];
 
-/** Left panel: prompt-based generation UI (mockup editor.html). */
-export function GeneratePanel() {
+/** Left panel: prompt-based generation UI. Generate starts a real job via the
+ *  API client and tracks it through the SSE event stream. */
+export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   const { models, defaultModel } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments);
+  const [model, setModel] = useState<string>(defaultModel?.name ?? '');
+  const [jobStatus, setJobStatus] = useState<string>('idle · queue empty');
+  const [error, setError] = useState<string | null>(null);
+  const closeStream = useRef<(() => void) | null>(null);
+
+  // Keep the selected model in sync when the store learns the active model.
+  useEffect(() => {
+    if (defaultModel && !model) setModel(defaultModel.name);
+  }, [defaultModel, model]);
+
+  // Close any live SSE stream on unmount.
+  useEffect(() => () => closeStream.current?.(), []);
+
+  const onJob = useCallback((job: GenerationJobDetail) => {
+    setJobStatus(`${job.stage}${job.error ? ` · ${job.error}` : ''}`);
+    if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+      closeStream.current?.();
+      closeStream.current = null;
+      if (job.status === 'failed') setError(job.error ?? job.diagnostics?.message ?? 'Generation failed');
+    }
+  }, []);
+
+  const startGeneration = async () => {
+    if (!diagramId) {
+      setError('Open a diagram first — generation needs a target diagram.');
+      return;
+    }
+    setError(null);
+    setJobStatus('queued');
+    try {
+      const job = await api.startGeneration(diagramId, {
+        prompt,
+        ...(model ? { model } : {}),
+        ...(attachments.length > 0 ? { attachmentIds: [] } : {}),
+      });
+      setJobStatus(`${job.status}`);
+      closeStream.current?.();
+      closeStream.current = api.streamJobEvents(job.jobId, {
+        onJob,
+        onError: () => setJobStatus('stream lost — reconnecting'),
+      });
+    } catch (err) {
+      setJobStatus('idle · queue empty');
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <aside className="bg-white border-r border-slate-200 flex flex-col h-full w-full">
@@ -64,7 +113,8 @@ export function GeneratePanel() {
             <div>
               <label className="text-xs font-medium text-slate-600 block mb-1">Model</label>
               <select
-                defaultValue={defaultModel?.name}
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
                 className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
               >
                 {models.map((m) => (
@@ -109,11 +159,20 @@ export function GeneratePanel() {
           </div>
 
           <div className="p-4 border-t border-slate-200">
-            <button className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2">
+            <button
+              onClick={() => void startGeneration()}
+              className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
+              disabled={jobStatus.startsWith('running') || jobStatus.startsWith('queued')}
+            >
               <Sparkles className="w-4 h-4" /> Generate
             </button>
+            {error && (
+              <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
+                {error}
+              </div>
+            )}
             <div className="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
-              <span>Job: idle · queue empty</span>
+              <span>Job: {jobStatus}</span>
               <span>num_ctx 32768</span>
             </div>
           </div>

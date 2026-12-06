@@ -246,9 +246,11 @@ export const uploadAttachment = (projectId: string, file: File): Promise<Attachm
 
 // --- Diagrams (PRD §8) ---
 
-/** GET /projects/:id/diagrams — list diagrams in a project. */
-export const listDiagrams = (projectId: string): Promise<DiagramSummary[]> =>
-  request(`/projects/${encodeURIComponent(projectId)}/diagrams`);
+/** GET /projects/:id/diagrams — list diagrams in a project (all when omitted). */
+export const listDiagrams = (projectId?: string): Promise<DiagramSummary[]> =>
+  projectId
+    ? request(`/projects/${encodeURIComponent(projectId)}/diagrams`)
+    : request('/diagrams');
 
 /** POST /projects/:id/diagrams — create diagram. */
 export const createDiagram = (projectId: string, body: CreateDiagramRequest = {}): Promise<DiagramSummary> =>

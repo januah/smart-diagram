@@ -7,7 +7,6 @@ import {
   Database,
   FolderPlus,
   GitBranch,
-  LayoutTemplate,
   Network,
   Plus,
   Search,
@@ -67,8 +66,10 @@ function ProjectCard({ project, diagrams }: { project: Project; diagrams: Diagra
 }
 
 export function DashboardPage() {
-  const { projects, diagrams, models } = useStore();
+  const { projects, diagrams, models, load, createProject, createDiagram } = useStore();
   const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const filtered = projects.filter(
@@ -76,6 +77,49 @@ export function DashboardPage() {
       p.name.toLowerCase().includes(query.toLowerCase()) ||
       (p.description ?? '').toLowerCase().includes(query.toLowerCase()),
   );
+
+  const runAction = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleNewProject = () => {
+    const name = window.prompt('Project name');
+    if (name === null) return;
+    void runAction(async () => {
+      const project = await createProject(name.trim() || 'Untitled project');
+      navigate(`/diagrams/${(await createDiagramSafe(project.id)).id ?? 'demo'}`);
+    });
+  };
+
+  const createDiagramSafe = async (projectId: string) => {
+    try {
+      return await createDiagram(projectId, 'Untitled diagram', 'architecture');
+    } catch {
+      return { id: 'demo' };
+    }
+  };
+
+  const handleNewDiagram = () => {
+    void runAction(async () => {
+      const target = projects[0];
+      if (!target) {
+        const project = await createProject('Untitled project');
+        const diagram = await createDiagram(project.id, 'Untitled diagram', 'architecture');
+        navigate(`/diagrams/${diagram.id}`);
+        return;
+      }
+      const diagram = await createDiagram(target.id, 'Untitled diagram', 'architecture');
+      navigate(`/diagrams/${diagram.id}`);
+    });
+  };
 
   return (
     <main className="max-w-6xl mx-auto px-6 py-8">
@@ -92,16 +136,27 @@ export function DashboardPage() {
             className="pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-white w-72 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         </div>
-        <button className="text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2">
-          <LayoutTemplate className="w-4 h-4" /> Templates
+        <button
+          onClick={handleNewProject}
+          disabled={busy}
+          className="text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50"
+        >
+          <FolderPlus className="w-4 h-4" /> New project…
         </button>
         <button
-          onClick={() => navigate('/diagrams/demo')}
-          className="text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-2"
+          onClick={handleNewDiagram}
+          disabled={busy}
+          className="text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-2 disabled:opacity-50"
         >
           <Plus className="w-4 h-4" /> New diagram
         </button>
       </div>
+
+      {(load.error || actionError) && (
+        <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+          {actionError ?? load.error}
+        </div>
+      )}
 
       <div className="grid md:grid-cols-3 gap-6">
         <section className="md:col-span-2">
@@ -113,13 +168,10 @@ export function DashboardPage() {
               <ProjectCard key={p.id} project={p} diagrams={diagrams.filter((d) => d.projectId === p.id)} />
             ))}
             {filtered.length === 0 && (
-              <p className="text-sm text-slate-400 py-6 text-center">No projects match “{query}”.</p>
+              <p className="text-sm text-slate-400 py-6 text-center">
+                {query ? `No projects match “${query}”.` : 'No projects yet — create one above.'}
+              </p>
             )}
-            <button className="w-full bg-white rounded-xl border border-dashed border-slate-300 p-5 hover:border-blue-400 transition text-slate-400">
-              <span className="flex items-center gap-3 text-sm justify-start">
-                <FolderPlus className="w-5 h-5" /> New project…
-              </span>
-            </button>
           </div>
         </section>
 

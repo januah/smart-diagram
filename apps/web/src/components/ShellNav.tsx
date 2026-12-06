@@ -1,11 +1,15 @@
 import { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Waypoints } from 'lucide-react';
+import { useStore } from '../store/StoreContext';
 
 export type NavKey = 'dashboard' | 'editor' | 'settings';
 
 /** Shared app-shell top bar for chrome pages (dashboard, settings). */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
+  const { models } = useStore();
+  const ollamaUp = models.length > 0;
+
   const link = (key: NavKey, to: string, label: string) => (
     <NavLink
       to={to}
@@ -31,9 +35,14 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
           {link('editor', '/diagrams/demo', 'Editor')}
           {link('settings', '/settings', 'Settings')}
         </nav>
-        <div className="flex items-center gap-2 text-xs text-slate-500" title="Ollama status">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-          Ollama connected
+        <div
+          className="flex items-center gap-2 text-xs text-slate-500"
+          title={ollamaUp ? 'Ollama reachable' : 'Ollama not reachable — check Settings'}
+        >
+          <span
+            className={`w-2 h-2 rounded-full inline-block ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
+          />
+          {ollamaUp ? 'Ollama connected' : 'Ollama unreachable'}
         </div>
       </div>
     </header>
