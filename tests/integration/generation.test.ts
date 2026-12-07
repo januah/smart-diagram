@@ -57,6 +57,21 @@ describe("generation apply route error mapping (PRD §8)", () => {
     expect(res.body.error.code).toBe("validation_failed");
   });
 
+  it("returns the same validation_failed code from the revisions route", async () => {
+    // Both save-boundary routes must report the same error code so clients can
+    // branch on one value (PRD §8 standard errors).
+    const project = await request(app).post("/api/projects").send({ name: "Revisions project" }).expect(201);
+    const diagram = await request(app)
+      .post(`/api/projects/${project.body.id}/diagrams`)
+      .send({ name: "d", type: "architecture" })
+      .expect(201);
+    const res = await request(app)
+      .post(`/api/v1/diagrams/${diagram.body.id}/revisions`)
+      .send({ document: { schemaVersion: 1, nodes: "not-an-array" } })
+      .expect(400);
+    expect(res.body.error.code).toBe("validation_failed");
+  });
+
   it("returns 409 when baseRevisionId does not match the current revision", async () => {
     const project = await request(app).post("/api/projects").send({ name: "Stale project" }).expect(201);
     const diagram = await request(app)

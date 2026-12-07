@@ -112,7 +112,7 @@ both("post", "/diagrams/:id/revisions", async (req, res) => {
   const document = (body.document ?? req.body ?? {}) as Record<string, unknown>;
   const result = validateDocument(document);
   if (!result.valid) {
-    res.status(400).json({ error: { code: "validation", message: "document failed schema validation", details: result.errors } });
+    res.status(400).json({ error: { code: "validation_failed", message: "document failed schema validation", details: result.errors } });
     return;
   }
   const baseRevisionId = typeof body.baseRevisionId === "string" ? body.baseRevisionId : undefined;

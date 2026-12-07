@@ -4,6 +4,11 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-08 — known-issue fixes
+- [x] **A. Cancelled-job race FIXED** (`apps/api/src/ollama/jobs.ts`): two guards — `setStage` now treats terminal status as sticky (a cancelled job is never overwritten back to "running" by intermediate stage updates), and the completion path gates the document attachment + status write on `wasCancelled()`. A cancelled job now stays cancelled and carries no document. Regression test `tests/unit/jobs-cancel-race.test.ts` mocks the Ollama client and fails without the fix (verified by stashing).
+- [x] **B. Validation error-code divergence FIXED**: `diagrams.ts` revisions route now returns `"validation_failed"` (was `"validation"`), matching `generation.ts` and the integration test. Added a regression test pinning both save-boundary routes to the same code.
+- [x] **C. Verify**: typecheck + lint clean; 64/64 tests pass (2 new regression tests); cancel-race test confirmed to catch the regression.
+
 ### Completed 2026-12-07 — P3 batch (editing power)
 - [x] **11. Multi-select + delete nodes**: DiagramCanvas tracks a selection Set; Ctrl/Cmd+click toggles nodes in/out, plain click replaces, pane click clears. `onSelectionChange` reports the set to EditorPage, which shows a "Delete N nodes" affordance under the canvas and handles Delete/Backspace (ignored while typing). Delete removes nodes, touching edges, and their layout pins in one undoable document edit.
 - [x] **12. Present mode**: toolbar Present button opens a fullscreen overlay (fixed inset-0, z-50) rendering the canvas without chrome; Esc or the exit button closes it. Button disabled when no diagram is open.
@@ -50,7 +55,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
 - [ ] P3 backlog remaining (from the 2026-12-07 UX inspection): none — multi-select/delete, Present mode, and the chat/refine tab are all done
-- [ ] Observation 2026-12-07: a cancelled *running* job still completes — `cancelJob` sets status "cancelled" but `runJob` overwrites it to "completed" when the Ollama call finishes; the abort does not interrupt the local model fast enough to matter. Job status shown to the user can flip cancelled→completed. Investigate gating the completed transition on the abort flag.
+- [x] ~~Observation 2026-12-07: a cancelled *running* job still completes~~ — FIXED 2026-12-08: `setStage` terminal-status stickiness + gated completion path in `jobs.ts`; regression test `tests/unit/jobs-cancel-race.test.ts`.
 - [ ] Observation 2026-12-07: tinyllama:latest produces invalid JSON on refine prompts (parse error at token 187) — the repair attempt did not recover. Confirms PRD §6.1 model gating is needed before enabling refine for small models; the failure path itself works (diagnostics surfaced, no crash).
 
 ## Decisions log

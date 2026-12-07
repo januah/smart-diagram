@@ -131,6 +131,11 @@ function emit(jobId: string): void {
 }
 
 function setStage(internal: InternalJob, stage: GenerationJobStage, status: GenerationJobStatus): void {
+  // Terminal is final: a cancelled job must never be overwritten back to a
+  // non-terminal status by an intermediate stage update (the cancel race —
+  // cancel lands while the worker is mid-request, then the worker keeps
+  // emitting "running" stages). Once terminal, the status is sticky.
+  if (isTerminal(internal.detail.status) && !isTerminal(status)) return;
   internal.detail.stage = stage;
   internal.detail.status = status;
   internal.detail.updatedAt = now();
@@ -171,7 +176,6 @@ async function runJob(jobId: string): Promise<void> {
     pump();
     return;
   }
-
   const settings = getSettings();
   const model = internal.detail.model ?? settings.activeModel;
   if (!model) {
@@ -180,6 +184,12 @@ async function runJob(jobId: string): Promise<void> {
   }
   internal.detail.model = model;
   activeCount++;
+  let countReleased = false;
+  const releaseCount = (): void => {
+    if (countReleased) return;
+    countReleased = true;
+    activeCount = Math.max(0, activeCount - 1);
+  };
 
   const payload = payloads.get(jobId)!;
   const input: GeneratePromptInput = {
@@ -224,12 +234,14 @@ async function runJob(jobId: string): Promise<void> {
     if (err instanceof OllamaAbortError || wasCancelled()) {
       internal.detail.status = "cancelled";
       setStage(internal, "cancelled", "cancelled");
-      activeCount--;
+      releaseCount();
       pump();
       return;
     }
-    fail(internal, "ollama_request_failed", err instanceof Error ? err.message : String(err));
-    activeCount--;
+    if (!wasCancelled()) {
+      fail(internal, "ollama_request_failed", err instanceof Error ? err.message : String(err));
+    }
+    releaseCount();
     return;
   }
 
@@ -267,17 +279,19 @@ async function runJob(jobId: string): Promise<void> {
       if (wasCancelled()) {
         internal.detail.status = "cancelled";
         setStage(internal, "cancelled", "cancelled");
-        activeCount--;
+        releaseCount();
         pump();
         return;
       }
-      fail(
-        internal,
-        "invalid_model_output",
-        err2 instanceof Error ? err2.message : String(err2),
-        [{ path: "/", code: "parse", message: err2 instanceof Error ? err2.message : String(err2) }],
-      );
-      activeCount--;
+      if (!wasCancelled()) {
+        fail(
+          internal,
+          "invalid_model_output",
+          err2 instanceof Error ? err2.message : String(err2),
+          [{ path: "/", code: "parse", message: err2 instanceof Error ? err2.message : String(err2) }],
+        );
+      }
+      releaseCount();
       return;
     }
   }
@@ -285,26 +299,33 @@ async function runJob(jobId: string): Promise<void> {
   const validation = validateDocument(parsed);
   if (!validation.valid) {
     // Second invalid pass after the single repair attempt -> failed with diagnostics.
-    fail(internal, "invalid_model_output", "model output failed schema validation after one repair attempt", validation.errors);
-    activeCount--;
+    if (!wasCancelled()) {
+      fail(internal, "invalid_model_output", "model output failed schema validation after one repair attempt", validation.errors);
+    }
+    releaseCount();
     return;
   }
 
   internal.detail.metrics = { ...internal.detail.metrics, validationValid: true };
 
-  // Stamp the request's attachment ids onto the validated document (PRD §8):
-  // the persisted revision then carries them, so the attachment reference
-  // policy protects them. The model never sees these ids — they are provenance,
-  // not content (prompts.ts forbids fabrication).
-  if (payload.attachmentIds && payload.attachmentIds.length > 0 && parsed && typeof parsed === "object") {
-    (parsed as { attachmentIds?: string[] }).attachmentIds = payload.attachmentIds;
+  // Cancel wins: if cancelJob landed while the Ollama request was in flight,
+  // the status is already "cancelled" and a late-resolving fetch must not
+  // overwrite it with "completed" (the abort may arrive after the response).
+  // A cancelled job carries no document — the proposal is discarded.
+  if (!wasCancelled()) {
+    // Stamp the request's attachment ids onto the validated document (PRD §8):
+    // the persisted revision then carries them, so the attachment reference
+    // policy protects them. The model never sees these ids — they are provenance,
+    // not content (prompts.ts forbids fabrication).
+    if (payload.attachmentIds && payload.attachmentIds.length > 0 && parsed && typeof parsed === "object") {
+      (parsed as { attachmentIds?: string[] }).attachmentIds = payload.attachmentIds;
+    }
+    internal.detail.document = parsed;
+    internal.detail.status = "completed";
+    internal.detail.stage = "completed";
   }
-
-  internal.detail.document = parsed;
-  internal.detail.status = "completed";
-  internal.detail.stage = "completed";
   internal.detail.updatedAt = now();
-  activeCount--;
+  releaseCount();
   emit(jobId);
 
   // Probe result informs future model gating (PRD §6.1); not enforced yet.
