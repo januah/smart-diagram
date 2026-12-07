@@ -4,6 +4,13 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-07 — P1 batch (end-user trust & correctness)
+- [x] **1. Real file attachment upload**: GeneratePanel no longer seeds a fake `terraform-vpc.tf` row. Attach button opens a real file picker (accept list mirrors the server MIME allow-list), uploads via `POST /projects/:id/attachments`, shows real filename/byte size, sends real `attachmentIds` with the generation request, and removes attachments via `DELETE /attachments/:id` (optimistic, restores on 409 reference-policy rejection). New `api.listAttachments` client helper. Verified live: upload 201, list, delete 204.
+- [x] **2. Rename/delete for projects & diagrams**: dashboard project cards and recent-diagram rows now have rename/delete actions (window.prompt/confirm) wired through new store mutations `renameProject`/`renameDiagram` to the existing PATCH endpoints; delete uses the existing DELETE endpoints. Removed the phantom `/diagrams/demo` fallback from ProjectCard and `createDiagramSafe`. Verified live: PATCH project 200, PATCH diagram 200.
+- [x] **3. Dead-button sweep**: Settings "Test" now really probes Ollama (patch URL → GET /models, shows Reachable/Unreachable); Settings "Refresh" calls store `refresh()`; editor grid toggle drives React Flow `<Background>`; re-layout button clears all pins and recomputes; double-click on a node clears its pin; ShellNav "Editor" link points at the first real diagram instead of `/diagrams/demo`; dashboard search now also filters diagrams (placeholder promised both).
+- [x] **4. 404 handling**: catch-all route in App.tsx ("Page not found" + back link); editor shows a "Diagram not found" state when the id is absent after the live list loads (fixtures no longer mask a deleted diagram).
+- [x] **5. Verify**: typecheck + lint clean; 62/62 tests pass; live smoke test of web/health/projects/attachments/rename/upload/delete; seed names restored afterwards.
+
 ### Completed 2026-12-07
 - [x] **Editor breadcrumb** — now reads the real project name via `getProject(diagram.projectId)` instead of hardcoding "Payment Platform" (EditorPage.tsx)
 - [x] **Vite strictPort** — added `strictPort: true` to `apps/web/vite.config.ts` so a port collision fails loudly instead of silently falling back to another port
@@ -29,6 +36,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
+- [ ] P2 backlog (from the 2026-12-07 UX inspection): generation progress/cancel UI, project chooser on "New diagram", JsonSourcePane docKey resync on undo, multi-select/delete-node, Present mode
 
 ## Decisions log
 - 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.
@@ -38,6 +46,8 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - 2026-12-06 — PDF export: `buildImagePdf` now takes `{ png, width, height }` and embeds the PNG bytes as a raw image stream. It previously validated an uncompressed RGBA buffer, which no caller could ever satisfy (svgToPng returns a compressed PNG), so every PDF export 422'd.
 - 2026-12-06 — test helper: supertest leaves `.text`/`.body` undefined for non-JSON content types (svg/png/pdf); binary export tests must use `.parse()`. `postBuffer()` in tests/integration/diagrams.test.ts encapsulates this.
 - 2026-12-07 — undo/redo stack ordering: `undo` stack is oldest-first (tail = most recent previous state, popped first); `redo` stack is newest-first (head = most recently undone, popped first). `recordEdit` appends the *previous* document and clears redo. A document that was never a "previous" state (e.g. the one current when the first undo ran) cannot be restored by redo — that residual undo entry is correct, not a leak.
+- 2026-12-07 — pin clearing: `onNodeMoved` receives NaN coordinates on node double-click (DiagramCanvas) to signal "remove this pin"; EditorPage guards with `Number.isFinite` before pushing. Re-layout clears all pins via a document edit (a new revision), so it is undoable.
+- 2026-12-07 — attachment upload accept list must mirror the server MIME allow-list (`apps/api/src/storage/attachmentFiles.ts` ALLOWED_MIME); if the server list changes, update the `<input accept>` in GeneratePanel too.
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.

@@ -8,9 +8,11 @@ import {
   FolderPlus,
   GitBranch,
   Network,
+  Pencil,
   Plus,
   Search,
   Table2,
+  Trash2,
   Workflow,
 } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
@@ -36,47 +38,90 @@ function formatUpdated(iso: string): string {
   return `Updated ${Math.round(hours / 24)} days ago`;
 }
 
-function ProjectCard({ project, diagrams }: { project: Project; diagrams: DiagramSummary[] }) {
+function ProjectCard({
+  project,
+  diagrams,
+  onRename,
+  onDelete,
+}: {
+  project: Project;
+  diagrams: DiagramSummary[];
+  onRename: (project: Project) => void;
+  onDelete: (project: Project) => void;
+}) {
   const icon = projectIcons[project.id] ?? { icon: FolderPlus, bg: 'bg-slate-50', fg: 'text-slate-500' };
   const Icon = icon.icon;
   const firstDiagram = diagrams[0];
   return (
-    <Link
-      to={`/diagrams/${firstDiagram?.id ?? 'demo'}`}
-      className="block bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 hover:shadow-sm transition"
-    >
-      <div className="flex items-start gap-4">
-        <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${icon.bg}`}>
-          <Icon className={`w-5 h-5 ${icon.fg}`} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className="font-medium truncate">{project.name}</h3>
-            <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5">
-              {project.diagramCount} diagram{project.diagramCount === 1 ? '' : 's'}
-            </span>
+    <div className="relative bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 hover:shadow-sm transition">
+      <Link
+        to={firstDiagram ? `/diagrams/${firstDiagram.id}` : '#'}
+        className="block"
+        aria-label={firstDiagram ? `Open ${project.name}` : `${project.name} has no diagrams yet`}
+      >
+        <div className="flex items-start gap-4">
+          <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${icon.bg}`}>
+            <Icon className={`w-5 h-5 ${icon.fg}`} />
           </div>
-          <p className="text-sm text-slate-500 mt-0.5">{project.description}</p>
-          <p className="text-xs text-slate-400 mt-2">{formatUpdated(project.updatedAt)}</p>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="font-medium truncate">{project.name}</h3>
+              <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5">
+                {project.diagramCount} diagram{project.diagramCount === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="text-sm text-slate-500 mt-0.5">{project.description}</p>
+            <p className="text-xs text-slate-400 mt-2">{formatUpdated(project.updatedAt)}</p>
+          </div>
+          <ChevronRight className="w-5 h-5 text-slate-300 self-center" />
         </div>
-        <ChevronRight className="w-5 h-5 text-slate-300 self-center" />
+      </Link>
+      <div className="absolute top-2 right-2">
+        <button
+          onClick={() => onRename(project)}
+          title="Rename project"
+          aria-label={`Rename ${project.name}`}
+          className="p-1.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => onDelete(project)}
+          title="Delete project"
+          aria-label={`Delete ${project.name}`}
+          className="p-1.5 rounded text-slate-400 hover:bg-red-50 hover:text-red-500"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
       </div>
-    </Link>
+    </div>
   );
 }
 
 export function DashboardPage() {
-  const { projects, diagrams, models, load, createProject, createDiagram } = useStore();
+  const {
+    projects,
+    diagrams,
+    models,
+    load,
+    createProject,
+    renameProject,
+    deleteProject,
+    createDiagram,
+    renameDiagram,
+    deleteDiagram,
+  } = useStore();
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  const filtered = projects.filter(
-    (p) =>
-      p.name.toLowerCase().includes(query.toLowerCase()) ||
-      (p.description ?? '').toLowerCase().includes(query.toLowerCase()),
+  const q = query.trim().toLowerCase();
+  const filteredProjects = projects.filter(
+    (p) => p.name.toLowerCase().includes(q) || (p.description ?? '').toLowerCase().includes(q),
   );
+  // The search box covers diagrams too (its placeholder promises both).
+  const filteredDiagrams = diagrams.filter((d) => d.name.toLowerCase().includes(q));
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -90,21 +135,47 @@ export function DashboardPage() {
     }
   };
 
+  const handleRenameProject = (project: Project) => {
+    const name = window.prompt('Project name', project.name);
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === project.name) return;
+    void runAction(() => renameProject(project.id, trimmed));
+  };
+
+  const handleDeleteProject = (project: Project) => {
+    const count = project.diagramCount;
+    const message =
+      count > 0
+        ? `Delete project “${project.name}” and its ${count} diagram${count === 1 ? '' : 's'}? This cannot be undone.`
+        : `Delete project “${project.name}”? This cannot be undone.`;
+    if (!window.confirm(message)) return;
+    void runAction(async () => {
+      await deleteProject(project.id);
+    });
+  };
+
+  const handleRenameDiagram = (diagram: DiagramSummary) => {
+    const name = window.prompt('Diagram name', diagram.name);
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === diagram.name) return;
+    void runAction(() => renameDiagram(diagram.id, trimmed));
+  };
+
+  const handleDeleteDiagram = (diagram: DiagramSummary) => {
+    if (!window.confirm(`Delete diagram “${diagram.name}”? This cannot be undone.`)) return;
+    void runAction(() => deleteDiagram(diagram.id));
+  };
+
   const handleNewProject = () => {
     const name = window.prompt('Project name');
     if (name === null) return;
     void runAction(async () => {
       const project = await createProject(name.trim() || 'Untitled project');
-      navigate(`/diagrams/${(await createDiagramSafe(project.id)).id ?? 'demo'}`);
+      const diagram = await createDiagram(project.id, 'Untitled diagram', 'architecture');
+      navigate(`/diagrams/${diagram.id}`);
     });
-  };
-
-  const createDiagramSafe = async (projectId: string) => {
-    try {
-      return await createDiagram(projectId, 'Untitled diagram', 'architecture');
-    } catch {
-      return { id: 'demo' };
-    }
   };
 
   const handleNewDiagram = () => {
@@ -164,10 +235,16 @@ export function DashboardPage() {
             All projects
           </h2>
           <div className="space-y-3">
-            {filtered.map((p) => (
-              <ProjectCard key={p.id} project={p} diagrams={diagrams.filter((d) => d.projectId === p.id)} />
+            {filteredProjects.map((p) => (
+              <ProjectCard
+                key={p.id}
+                project={p}
+                diagrams={diagrams.filter((d) => d.projectId === p.id)}
+                onRename={handleRenameProject}
+                onDelete={handleDeleteProject}
+              />
             ))}
-            {filtered.length === 0 && (
+            {filteredProjects.length === 0 && (
               <p className="text-sm text-slate-400 py-6 text-center">
                 {query ? `No projects match “${query}”.` : 'No projects yet — create one above.'}
               </p>
@@ -181,11 +258,11 @@ export function DashboardPage() {
               Recent diagrams
             </h2>
             <ul className="space-y-2">
-              {diagrams.map((d) => {
+              {filteredDiagrams.map((d) => {
                 const kind = kindIcons[d.type] ?? kindIcons.architecture;
                 const Icon = kind.icon;
                 return (
-                  <li key={d.id}>
+                  <li key={d.id} className="group relative">
                     <Link
                       to={`/diagrams/${d.id}`}
                       className="flex items-center gap-2 bg-white rounded-lg border border-slate-200 px-3 py-2.5 text-sm hover:border-blue-400"
@@ -194,9 +271,32 @@ export function DashboardPage() {
                       <span className="truncate flex-1">{d.name}</span>
                       <span className="text-[11px] text-slate-400">{d.status}</span>
                     </Link>
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 hidden group-hover:flex bg-white rounded border border-slate-200">
+                      <button
+                        onClick={() => handleRenameDiagram(d)}
+                        title="Rename diagram"
+                        aria-label={`Rename ${d.name}`}
+                        className="p-1.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeleteDiagram(d)}
+                        title="Delete diagram"
+                        aria-label={`Delete ${d.name}`}
+                        className="p-1.5 rounded text-slate-400 hover:bg-red-50 hover:text-red-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </li>
                 );
               })}
+              {filteredDiagrams.length === 0 && (
+                <li className="text-sm text-slate-400 py-2">
+                  {query ? `No diagrams match “${query}”.` : 'No diagrams yet.'}
+                </li>
+              )}
             </ul>
           </section>
 

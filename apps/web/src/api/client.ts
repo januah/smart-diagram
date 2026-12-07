@@ -366,6 +366,12 @@ export function streamJobEvents(
 export const deleteAttachment = (attachmentId: string): Promise<void> =>
   request(`/attachments/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' });
 
+/** GET /projects/:id/attachments — list attachments uploaded to a project. */
+export const listAttachments = (projectId: string): Promise<AttachmentSummary[]> =>
+  request<{ attachments?: AttachmentSummary[] } | AttachmentSummary[]>(
+    `/projects/${encodeURIComponent(projectId)}/attachments`,
+  ).then((body) => (Array.isArray(body) ? body : (body?.attachments ?? [])));
+
 // --- Ollama & settings (PRD §8) ---
 
 /** GET /models — installed model list with capability/probe status. */

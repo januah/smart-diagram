@@ -51,8 +51,10 @@ interface StoreValue {
   /** Refresh projects + diagrams from the API. */
   refresh: () => Promise<void>;
   createProject: (name: string, description?: string) => Promise<ProjectSummary>;
+  renameProject: (id: string, name: string) => Promise<ProjectSummary>;
   deleteProject: (id: string) => Promise<void>;
   createDiagram: (projectId: string, name?: string, type?: string) => Promise<DiagramSummary>;
+  renameDiagram: (id: string, name: string) => Promise<DiagramSummary>;
   deleteDiagram: (id: string) => Promise<void>;
   getProject: (id: string) => ProjectSummary | undefined;
   getDiagram: (id: string) => DiagramSummary | undefined;
@@ -160,6 +162,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return project;
   }, []);
 
+  const renameProject = useCallback(async (id: string, name: string) => {
+    const project = await api.updateProject(id, { name });
+    setProjects((prev) => prev.map((p) => (p.id === id ? project : p)));
+    return project;
+  }, []);
+
   const deleteProject = useCallback(async (id: string) => {
     await api.deleteProject(id);
     setProjects((prev) => prev.filter((p) => p.id !== id));
@@ -172,6 +180,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...(type ? { type } : {}),
     });
     setDiagrams((prev) => [diagram, ...prev.filter((d) => d.id !== diagram.id)]);
+    return diagram;
+  }, []);
+
+  const renameDiagram = useCallback(async (id: string, name: string) => {
+    const diagram = await api.updateDiagram(id, { name });
+    setDiagrams((prev) => prev.map((d) => (d.id === id ? diagram : d)));
     return diagram;
   }, []);
 
@@ -235,8 +249,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       load,
       refresh,
       createProject,
+      renameProject,
       deleteProject,
       createDiagram,
+      renameDiagram,
       deleteDiagram,
       getProject: (id) => projects.find((p) => p.id === id),
       getDiagram: (id) => diagrams.find((d) => d.id === id),
@@ -248,7 +264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       canRedo,
       defaultModel: models.find((m) => m.isDefault),
     }),
-    [projects, diagrams, models, documents, load, refresh, createProject, deleteProject, createDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo],
+    [projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

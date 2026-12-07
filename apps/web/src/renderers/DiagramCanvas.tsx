@@ -61,6 +61,8 @@ export interface DiagramCanvasProps {
   onSelectNode?: (nodeId: string | null) => void;
   /** Called when a leaf node is dragged to a new position (flow coords). */
   onNodeMoved?: (nodeId: string, x: number, y: number) => void;
+  /** Show/hide the dotted background grid (toolbar toggle). */
+  showGrid?: boolean;
   className?: string;
 }
 
@@ -203,7 +205,7 @@ function OrthogonalEdge(props: EdgeProps) {
 /* ------------------------------------------------------------------ */
 
 /** Inner component so it can sit inside <ReactFlowProvider> and use the hook. */
-function CanvasInner({ document, layout, onSelectNode, onNodeMoved, className }: DiagramCanvasProps) {
+function CanvasInner({ document, layout, onSelectNode, onNodeMoved, showGrid = true, className }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
   const { fitView, zoomTo } = useReactFlow();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -304,6 +306,15 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, className }:
     [onNodeMoved],
   );
 
+  // Double-clicking a node clears its layout pin so ELK re-positions it
+  // (toolbar "Re-layout" then takes effect for that node).
+  const handleNodeDoubleClick = useCallback(
+    (_: unknown, node: Node) => {
+      onNodeMoved?.(node.id, Number.NaN, Number.NaN);
+    },
+    [onNodeMoved],
+  );
+
   // Expose viewport controls to the toolbar via a custom event (the toolbar in
   // EditorPage listens for it). Keeps React Flow's real viewport zoom in sync
   // with the +/- buttons instead of a CSS font-size trick. zoomIn/zoomOut take
@@ -351,6 +362,7 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, className }:
         edgeTypes={edgeTypes}
         onNodeClick={handleNodeClick}
         onNodeDragStop={handleNodeDragStop}
+        onNodeDoubleClick={handleNodeDoubleClick}
         onNodesChange={handleNodesChange}
         onPaneClick={handlePaneClick}
         nodesConnectable={false}
@@ -360,7 +372,7 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, className }:
         proOptions={{ hideAttribution: true }}
         style={{ background: TOKEN.canvasBg }}
       >
-        <Background color={TOKEN.canvasGrid} gap={24} size={1} />
+        {showGrid && <Background color={TOKEN.canvasGrid} gap={24} size={1} />}
       </ReactFlow>
     </div>
   );

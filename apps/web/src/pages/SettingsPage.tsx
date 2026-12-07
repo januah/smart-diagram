@@ -26,12 +26,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  *  the live API (GET/PATCH /settings); storage & diagnostics buttons are still
  *  unwired (see TASKS.md). */
 export function SettingsPage() {
-  const { models } = useStore();
+  const { models, refresh } = useStore();
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [maxUploadMb, setMaxUploadMb] = useState(10);
   const [grid, setGrid] = useState(true);
   const [logMetrics, setLogMetrics] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<'ok' | 'fail' | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -65,6 +67,23 @@ export function SettingsPage() {
     } catch (err) {
       setSaveState('error');
       setSaveError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** Persist the URL then immediately probe it: the "Test" button must report
+   *  reachability, not silently save. The probe is GET /models, which proxies
+   *  Ollama and 503s when the server is unreachable. */
+  const testConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      await api.patchSettings({ ollamaUrl });
+      await api.getModels();
+      setTestResult('ok');
+    } catch {
+      setTestResult('fail');
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -104,17 +123,26 @@ export function SettingsPage() {
                     className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
                   />
                   <button
-                    onClick={() => void saveSettings()}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50"
+                    onClick={() => void testConnection()}
+                    disabled={testing}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
                   >
-                    Test
+                    {testing ? 'Testing…' : 'Test'}
                   </button>
+                  {testResult !== null && (
+                    <span className={`text-xs self-center ${testResult === 'ok' ? 'text-emerald-600' : 'text-red-600'}`}>
+                      {testResult === 'ok' ? 'Reachable' : 'Unreachable'}
+                    </span>
+                  )}
                 </div>
               </Field>
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs font-medium text-slate-600">Installed models</span>
-                  <button className="text-xs text-blue-600 hover:underline flex items-center gap-1">
+                  <button
+                    onClick={() => void refresh()}
+                    className="text-xs text-blue-600 hover:underline flex items-center gap-1"
+                  >
                     <RefreshCw className="w-3 h-3" /> Refresh (GET /api/tags)
                   </button>
                 </div>

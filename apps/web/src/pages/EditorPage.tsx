@@ -14,6 +14,7 @@ import { ExportMenu } from '../editor/ExportMenu';
 import { GeneratePanel } from '../editor/GeneratePanel';
 import { InspectorPanel, type InspectorNode } from '../editor/InspectorPanel';
 import { JsonSourcePane } from '../editor/JsonSourcePane';
+import { ShellNav } from '../components/ShellNav';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
@@ -23,7 +24,7 @@ import type { DiagramDocument } from '@smart-diagram/shared';
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo, getProject } = useStore();
+  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo, getProject, load } = useStore();
   const diagram = getDiagram(id ?? '');
   const diagramDocument = getDocument(id ?? '') ?? null;
   const layout = useElkLayout(diagramDocument);
@@ -31,6 +32,7 @@ export function EditorPage() {
   const [rightOpen, setRightOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
   const diagramId = diagram?.id;
@@ -67,12 +69,15 @@ export function EditorPage() {
   );
 
   /** Persist a dragged node position as a layout pin (FR-04). Pins survive
-   *  re-layout: useElkLayout applies them as a post-layout override. */
+   *  re-layout: useElkLayout applies them as a post-layout override.
+   *  Passing non-finite coordinates (double-click) clears the pin instead. */
   const handleNodeMoved = useCallback(
     (nodeId: string, x: number, y: number) => {
       if (!diagramDocument) return;
       const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
-      pins.push({ nodeId, x, y });
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        pins.push({ nodeId, x, y });
+      }
       const next: DiagramDocument = {
         ...diagramDocument,
         layout: { ...diagramDocument.layout, pins },
@@ -136,6 +141,43 @@ export function EditorPage() {
 
   const project = getProject(diagram?.projectId ?? '');
 
+  /** Re-layout: drop all user pins so ELK recomputes every position. */
+  const handleRelayout = () => {
+    if (!diagramDocument) return;
+    const next: DiagramDocument = {
+      ...diagramDocument,
+      layout: { ...diagramDocument.layout, pins: [] },
+    };
+    void updateDocument(diagramDocument.diagram.id, next);
+  };
+
+  // The store starts with fixture data; once the live list has loaded, an id
+  // that is not among the diagrams genuinely does not exist (deleted or bad URL).
+  const diagramMissing = !load.loading && !load.error && Boolean(id) && !diagram;
+
+  if (diagramMissing) {
+    return (
+      <div className="h-screen flex flex-col">
+        <ShellNav active="editor">
+          <main className="flex-1 flex items-center justify-center px-6">
+            <div className="max-w-md text-center">
+              <h1 className="text-xl font-semibold">Diagram not found</h1>
+              <p className="text-sm text-slate-500 mt-2">
+                Diagram <span className="font-mono">{id}</span> does not exist — it may have been deleted.
+              </p>
+              <Link
+                to="/"
+                className="inline-block mt-4 text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
+              >
+                Back to dashboard
+              </Link>
+            </div>
+          </main>
+        </ShellNav>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       {/* Top bar */}
@@ -183,13 +225,22 @@ export function EditorPage() {
         </div>
         <div className="w-px h-5 bg-slate-200 mx-1" />
         <div className="flex items-center gap-1">
-          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Re-layout (ELK)">
+          <button
+            onClick={handleRelayout}
+            disabled={!diagramDocument}
+            className={`p-1.5 rounded ${diagramDocument ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            title="Re-layout (ELK): clears all user pins and recomputes the layout"
+          >
             <LayoutDashboard className="w-4 h-4" />
           </button>
           <button onClick={emitFit} className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view">
             <Maximize className="w-4 h-4" />
           </button>
-          <button className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Toggle grid">
+          <button
+            onClick={() => setShowGrid((g) => !g)}
+            className={`p-1.5 rounded ${showGrid ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300'}`}
+            title={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
+          >
             <Grid3x3 className="w-4 h-4" />
           </button>
           <button
@@ -245,6 +296,7 @@ export function EditorPage() {
                 <DiagramCanvas
                   document={diagramDocument}
                   layout={layout}
+                  showGrid={showGrid}
                   className="w-full h-full"
                   onSelectNode={setSelectedNodeId}
                   onNodeMoved={handleNodeMoved}

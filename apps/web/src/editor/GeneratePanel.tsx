@@ -5,29 +5,52 @@ import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
 import type { GenerationJobDetail } from '@smart-diagram/shared';
 
-interface Attachment {
-  name: string;
-  size: string;
+/** Human-readable byte size for the attachment chip. */
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const initialAttachments: Attachment[] = [{ name: 'terraform-vpc.tf', size: '12 KB' }];
-
 /** Left panel: prompt-based generation UI. Generate starts a real job via the
- *  API client and tracks it through the SSE event stream. */
+ *  API client and tracks it through the SSE event stream. Attachments are real:
+ *  files are uploaded via POST /projects/:id/attachments and their ids are sent
+ *  with the generation request. */
 export function GeneratePanel({ diagramId }: { diagramId?: string }) {
-  const { models, defaultModel } = useStore();
+  const { models, defaultModel, getDiagram } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
-  const [attachments, setAttachments] = useState<Attachment[]>(initialAttachments);
+  const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
   const [jobStatus, setJobStatus] = useState<string>('idle · queue empty');
   const [error, setError] = useState<string | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   // Keep the selected model in sync when the store learns the active model.
   useEffect(() => {
     if (defaultModel && !model) setModel(defaultModel.name);
   }, [defaultModel, model]);
+
+  // Load the target diagram's existing attachments when the diagram changes.
+  useEffect(() => {
+    const diagram = diagramId ? getDiagram(diagramId) : undefined;
+    if (!diagram) {
+      setAttachments([]);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .listAttachments(diagram.projectId)
+      .then((list) => {
+        if (!cancelled) setAttachments(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [diagramId, getDiagram]);
 
   // Close any live SSE stream on unmount.
   useEffect(() => () => closeStream.current?.(), []);
@@ -41,6 +64,40 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
     }
   }, []);
 
+  const uploadFiles = async (files: FileList | null) => {
+    const diagram = diagramId ? getDiagram(diagramId) : undefined;
+    if (!files || files.length === 0) return;
+    if (!diagram) {
+      setError('Open a diagram first — attachments belong to its project.');
+      return;
+    }
+    setUploading(true);
+    setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const saved = await api.uploadAttachment(diagram.projectId, file);
+        setAttachments((prev) => [...prev.filter((a) => a.id !== saved.id), saved]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
+  const removeAttachment = async (attachmentId: string) => {
+    // Optimistic: drop the row immediately, restore it if the server refuses.
+    // The reference policy may reject deletion (409 attachment_in_use).
+    const removed = attachments.find((a) => a.id === attachmentId);
+    setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+    try {
+      await api.deleteAttachment(attachmentId);
+    } catch {
+      if (removed) setAttachments((prev) => [...prev, removed]);
+    }
+  };
+
   const startGeneration = async () => {
     if (!diagramId) {
       setError('Open a diagram first — generation needs a target diagram.');
@@ -52,7 +109,7 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
       const job = await api.startGeneration(diagramId, {
         prompt,
         ...(model ? { model } : {}),
-        ...(attachments.length > 0 ? { attachmentIds: [] } : {}),
+        ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.id) } : {}),
       });
       setJobStatus(`${job.status}`);
       closeStream.current?.();
@@ -131,23 +188,36 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
               <div className="space-y-1.5">
                 {attachments.map((a) => (
                   <div
-                    key={a.name}
+                    key={a.id}
                     className="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2"
                   >
                     <FileCode2 className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="truncate flex-1">{a.name}</span>
-                    <span className="text-slate-400">{a.size}</span>
+                    <span className="truncate flex-1">{a.filename}</span>
+                    <span className="text-slate-400">{formatBytes(a.byteSize)}</span>
                     <button
-                      onClick={() => setAttachments((list) => list.filter((x) => x.name !== a.name))}
-                      aria-label={`Remove ${a.name}`}
+                      onClick={() => void removeAttachment(a.id)}
+                      aria-label={`Remove ${a.filename}`}
                       className="text-slate-400 hover:text-red-500"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
-                <button className="w-full text-xs text-slate-500 border border-dashed border-slate-300 rounded-lg py-2 hover:border-blue-400 hover:text-blue-600 flex items-center justify-center gap-1.5">
-                  <Paperclip className="w-3.5 h-3.5" /> Attach files or paste code
+                <input
+                  ref={fileInput}
+                  type="file"
+                  multiple
+                  accept=".txt,.md,.csv,.json,.pdf,.png,.jpg,.jpeg,.gif,.webp,.svg,text/plain,text/markdown,text/csv,application/json,application/pdf,image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                  className="hidden"
+                  aria-label="Attach files"
+                  onChange={(e) => void uploadFiles(e.target.files)}
+                />
+                <button
+                  onClick={() => fileInput.current?.click()}
+                  disabled={uploading}
+                  className="w-full text-xs text-slate-500 border border-dashed border-slate-300 rounded-lg py-2 hover:border-blue-400 hover:text-blue-600 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Paperclip className="w-3.5 h-3.5" /> {uploading ? 'Uploading…' : 'Attach files'}
                 </button>
               </div>
             </div>
