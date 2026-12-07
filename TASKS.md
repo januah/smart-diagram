@@ -4,6 +4,12 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-07 — P3 batch (editing power)
+- [x] **11. Multi-select + delete nodes**: DiagramCanvas tracks a selection Set; Ctrl/Cmd+click toggles nodes in/out, plain click replaces, pane click clears. `onSelectionChange` reports the set to EditorPage, which shows a "Delete N nodes" affordance under the canvas and handles Delete/Backspace (ignored while typing). Delete removes nodes, touching edges, and their layout pins in one undoable document edit.
+- [x] **12. Present mode**: toolbar Present button opens a fullscreen overlay (fixed inset-0, z-50) rendering the canvas without chrome; Esc or the exit button closes it. Button disabled when no diagram is open.
+- [x] **13. Chat tab wired**: the "not implemented yet" placeholder is now a real refine flow — instruction textarea → POST /diagrams/:id/refine → SSE stage progress (shared with the generate panel) → on completion the validated proposal is applied via POST /diagrams/:id/apply and the store refreshes. Verified live: refine 202 → job tracked; apply 201 → revision created. (The tinyllama model produced invalid JSON on the smoke instruction — a model-quality issue, diagnostics surfaced correctly; the known-issue entry below covers model gating.)
+- [x] **14. Verify**: typecheck + lint clean; 62/62 tests pass; live smoke test of refine + apply; port released.
+
 ### Completed 2026-12-07 — P2 batch (generation loop quality)
 - [x] **6. Generation progress panel**: GeneratePanel now tracks a structured `JobProgress` (stage, status, elapsed, error). Running jobs show a stage label (Queued → Probing model → Prompting → Awaiting response → Validating → Repairing), a progress bar, elapsed timer (1s tick), and a **Cancel** button wired to `POST /jobs/:id/cancel`. Terminal states render in the status line; Generate button disables while running. Verified live: generate 202 → cancel 204 → job status "cancelled".
 - [x] **7. Project chooser on "New diagram"**: the dashboard prompts for a project number (1–N) instead of silently using `projects[0]`; invalid input shows an inline error; the no-projects case still creates one implicitly.
@@ -43,8 +49,9 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
-- [ ] P3 backlog (from the 2026-12-07 UX inspection): multi-select/delete-node on canvas, Present mode (fullscreen canvas), chat tab (still "not implemented yet")
+- [ ] P3 backlog remaining (from the 2026-12-07 UX inspection): none — multi-select/delete, Present mode, and the chat/refine tab are all done
 - [ ] Observation 2026-12-07: a cancelled *running* job still completes — `cancelJob` sets status "cancelled" but `runJob` overwrites it to "completed" when the Ollama call finishes; the abort does not interrupt the local model fast enough to matter. Job status shown to the user can flip cancelled→completed. Investigate gating the completed transition on the abort flag.
+- [ ] Observation 2026-12-07: tinyllama:latest produces invalid JSON on refine prompts (parse error at token 187) — the repair attempt did not recover. Confirms PRD §6.1 model gating is needed before enabling refine for small models; the failure path itself works (diagnostics surfaced, no crash).
 
 ## Decisions log
 - 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.

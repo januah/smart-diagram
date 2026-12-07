@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ChevronDown,
   Grid3x3,
   LayoutDashboard,
   Maximize,
+  Minimize,
   Play,
   Redo2,
+  Trash2,
   Undo2,
   Waypoints,
 } from 'lucide-react';
@@ -34,18 +36,34 @@ export function EditorPage() {
   const [useElkCanvas, setUseElkCanvas] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [presenting, setPresenting] = useState(false);
+  const presentingRef = useRef(false);
+  presentingRef.current = presenting;
+  const deleteNodesRef = useRef<(ids: string[]) => void>(() => {});
 
   const diagramId = diagram?.id;
   const undoAvailable = diagramId ? canUndo(diagramId) : false;
   const redoAvailable = diagramId ? canRedo(diagramId) : false;
 
   // Keyboard shortcuts (PRD FR-04): Ctrl/Cmd+Z undo, Ctrl/Cmd+Y or
-  // Ctrl/Cmd+Shift+Z redo. Ignored while typing in an input/textarea.
+  // Ctrl/Cmd+Shift+Z redo, Delete/Backspace removes selected nodes, Esc exits
+  // present mode. Ignored while typing in an input/textarea.
   useEffect(() => {
     if (!diagramId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if (e.key === 'Escape' && presentingRef.current) {
+        e.preventDefault();
+        setPresenting(false);
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeIds.length > 0) {
+        e.preventDefault();
+        deleteNodesRef.current(selectedNodeIds);
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
@@ -61,7 +79,7 @@ export function EditorPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [diagramId, undoDocument, redoDocument]);
+  }, [diagramId, undoDocument, redoDocument, selectedNodeIds]);
 
   const canvasSvg = useMemo(
     () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
@@ -106,6 +124,29 @@ export function EditorPage() {
     },
     [diagramDocument, updateDocument],
   );
+
+  /** Delete the selected nodes (and any edges touching them) from the live
+   *  document. Undoable: updateDocument records the previous state. */
+  const deleteNodes = useCallback(
+    (nodeIds: string[]) => {
+      if (!diagramDocument || nodeIds.length === 0) return;
+      const remove = new Set(nodeIds);
+      const nodes = diagramDocument.nodes.filter((n) => !remove.has(n.id));
+      const edges = diagramDocument.edges.filter((e) => !remove.has(e.source) && !remove.has(e.target));
+      const pins = diagramDocument.layout.pins.filter((p) => !p.nodeId || !remove.has(p.nodeId));
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        nodes,
+        edges,
+        layout: { ...diagramDocument.layout, pins },
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+      setSelectedNodeIds([]);
+      setSelectedNodeId(null);
+    },
+    [diagramDocument, updateDocument],
+  );
+  deleteNodesRef.current = deleteNodes;
 
   /** Resolve the selected node into inspector-shaped data. */
   const inspectorNode = useMemo<InspectorNode | null>(() => {
@@ -180,6 +221,37 @@ export function EditorPage() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
+      {/* Present mode: fullscreen canvas overlay (Esc or the exit button). */}
+      {presenting && diagramDocument && (
+        <div className="fixed inset-0 z-50 bg-white flex flex-col">
+          <div className="flex items-center gap-2 px-4 h-12 border-b border-slate-200 shrink-0">
+            <span className="text-sm font-medium truncate">{diagramDocument.diagram.name}</span>
+            <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5">
+              {diagramDocument.diagram.type}
+            </span>
+            <div className="flex-1" />
+            <span className="text-[11px] text-slate-400 hidden sm:inline">Esc to exit</span>
+            <button
+              onClick={() => setPresenting(false)}
+              className="p-1.5 rounded hover:bg-slate-100 text-slate-500"
+              title="Exit present mode (Esc)"
+              aria-label="Exit present mode"
+            >
+              <Minimize className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex-1 min-h-0">
+            <DiagramCanvas
+              document={diagramDocument}
+              layout={layout}
+              showGrid={false}
+              className="w-full h-full"
+              onSelectNode={() => undefined}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Top bar */}
       <header className="bg-white border-b border-slate-200 h-12 flex items-center px-3 gap-2 shrink-0 z-10">
         <Link to="/" className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700 mr-1" title="Dashboard">
@@ -268,7 +340,16 @@ export function EditorPage() {
         </div>
         <div className="w-px h-5 bg-slate-200 mx-1" />
         <ExportMenu getSvg={() => canvasSvg} filename={diagram?.name ?? 'diagram'} diagramId={id} />
-        <button className="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-1.5">
+        <button
+          onClick={() => setPresenting(true)}
+          disabled={!diagramDocument}
+          className={`text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${
+            diagramDocument
+              ? 'bg-blue-600 text-white hover:bg-blue-700'
+              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+          }`}
+          title={diagramDocument ? 'Present (fullscreen canvas, Esc to exit)' : 'Open a diagram first'}
+        >
           <Play className="w-4 h-4" /> Present
         </button>
       </header>
@@ -299,6 +380,7 @@ export function EditorPage() {
                   showGrid={showGrid}
                   className="w-full h-full"
                   onSelectNode={setSelectedNodeId}
+                  onSelectionChange={setSelectedNodeIds}
                   onNodeMoved={handleNodeMoved}
                 />
               ) : (
@@ -307,6 +389,16 @@ export function EditorPage() {
             </div>
           </div>
           <div className="px-3 pb-1 text-[11px] text-slate-400 flex items-center gap-2">
+            {selectedNodeIds.length > 0 && (
+              <button
+                onClick={() => deleteNodes(selectedNodeIds)}
+                className="flex items-center gap-1 text-red-500 hover:text-red-600 hover:underline"
+                title="Delete selected nodes (Delete key)"
+              >
+                <Trash2 className="w-3 h-3" /> Delete {selectedNodeIds.length} node
+                {selectedNodeIds.length === 1 ? '' : 's'}
+              </button>
+            )}
             <button
               onClick={() => setUseElkCanvas((v) => !v)}
               className="hover:text-slate-600 underline decoration-dotted"

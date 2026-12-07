@@ -3,7 +3,7 @@ import { FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
-import type { GenerationJobDetail, GenerationJobStage } from '@smart-diagram/shared';
+import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
 
 /** Human-readable byte size for the attachment chip. */
 function formatBytes(bytes: number): string {
@@ -60,7 +60,7 @@ function formatElapsed(startedAt: number): string {
  *  files are uploaded via POST /projects/:id/attachments and their ids are sent
  *  with the generation request. */
 export function GeneratePanel({ diagramId }: { diagramId?: string }) {
-  const { models, defaultModel, getDiagram } = useStore();
+  const { models, defaultModel, getDiagram, refresh } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
@@ -68,6 +68,7 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
   const [job, setJob] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [instruction, setInstruction] = useState('');
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
@@ -193,6 +194,53 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
     } catch {
       // Cancel is idempotent (404/409 when the job already finished); the next
       // SSE event or a refresh will settle the UI.
+    }
+  };
+
+  /** Chat/refine: send an instruction against the current document. The job
+   *  produces a validated proposal; the user applies it explicitly (the API
+   *  treats generated documents as candidates until POST /apply). */
+  const startRefine = async () => {
+    if (!diagramId) {
+      setError('Open a diagram first — refinement needs a target diagram.');
+      return;
+    }
+    const trimmed = instruction.trim();
+    if (!trimmed) {
+      setError('Enter an instruction first.');
+      return;
+    }
+    setError(null);
+    setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
+    try {
+      const started = await api.startRefine(diagramId, {
+        instruction: trimmed,
+        ...(model ? { model } : {}),
+      });
+      setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
+      closeStream.current?.();
+      closeStream.current = api.streamJobEvents(started.jobId, {
+        onJob: (jobDetail) => {
+          onJob(jobDetail);
+          // A completed refine carries the proposed document; apply it as the
+          // new revision so the canvas reflects the user's instruction.
+          if (
+            jobDetail.status === 'completed' &&
+            jobDetail.document &&
+            jobDetail.kind === 'refine'
+          ) {
+            void api
+              .applyProposal(diagramId, { document: jobDetail.document as DiagramDocument })
+              .then(() => void refresh())
+              .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+          }
+        },
+        onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
+      });
+      setInstruction('');
+    } catch (err) {
+      setJob(null);
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -350,8 +398,65 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
           </div>
         </>
       ) : (
-        <div className="flex-1 flex items-center justify-center text-sm text-slate-400 p-6 text-center">
-          Chat is not implemented yet.
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <p className="text-xs text-slate-500">
+              Describe a change to this diagram (e.g. “rename the database node”, “add a load balancer
+              between the client and the API”). The proposal is validated and applied as a new revision.
+            </p>
+            <textarea
+              rows={5}
+              value={instruction}
+              onChange={(e) => setInstruction(e.target.value)}
+              placeholder="Describe the change…"
+              className="w-full text-sm rounded-lg border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
+              aria-label="Refinement instruction"
+            />
+            {job && !jobRunning && job.status === 'completed' && (
+              <p className="text-[11px] text-emerald-600">
+                Last refinement completed — the diagram was updated.
+              </p>
+            )}
+          </div>
+          <div className="p-4 border-t border-slate-200">
+            {jobRunning && job && (
+              <div className="mb-3" role="status" aria-live="polite">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-medium text-slate-600">
+                    {STAGE_LABELS[job.stage] ?? job.stage}
+                  </span>
+                  <button
+                    onClick={() => void cancelGeneration()}
+                    className="text-[11px] text-red-600 hover:underline"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 rounded-full transition-all"
+                    style={{ width: `${((STAGE_ORDER.indexOf(job.stage) + 1) / STAGE_ORDER.length) * 100}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {formatElapsed(job.startedAt)} elapsed
+                  {job.error ? ` · ${job.error}` : ''}
+                </p>
+              </div>
+            )}
+            <button
+              onClick={() => void startRefine()}
+              className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
+              disabled={jobRunning || !instruction.trim()}
+            >
+              <Sparkles className="w-4 h-4" /> Send instruction
+            </button>
+            {error && (
+              <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
+                {error}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </aside>

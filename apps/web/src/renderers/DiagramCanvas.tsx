@@ -59,6 +59,8 @@ export interface DiagramCanvasProps {
   layout: LayoutResult;
   /** Called with the clicked leaf-node id (null when clicking empty canvas). */
   onSelectNode?: (nodeId: string | null) => void;
+  /** Called when the set of selected leaf nodes changes (Ctrl/Cmd+click to add). */
+  onSelectionChange?: (nodeIds: string[]) => void;
   /** Called when a leaf node is dragged to a new position (flow coords). */
   onNodeMoved?: (nodeId: string, x: number, y: number) => void;
   /** Show/hide the dotted background grid (toolbar toggle). */
@@ -205,10 +207,10 @@ function OrthogonalEdge(props: EdgeProps) {
 /* ------------------------------------------------------------------ */
 
 /** Inner component so it can sit inside <ReactFlowProvider> and use the hook. */
-function CanvasInner({ document, layout, onSelectNode, onNodeMoved, showGrid = true, className }: DiagramCanvasProps) {
+function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNodeMoved, showGrid = true, className }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
   const { fitView, zoomTo } = useReactFlow();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastMove = useRef<{ id: string; x: number; y: number } | null>(null);
 
   const nodeTypes = useMemo<NodeTypes>(
@@ -243,7 +245,7 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, showGrid = t
 
     const leafNodes: Node[] = nodes.map((n: PositionedNode) => {
       const docNode = document?.nodes.find((nd) => nd.id === n.id);
-      const isSelected = selectedId === n.id;
+      const isSelected = selectedIds.has(n.id);
       return {
         id: n.id,
         type: 'serviceCard',
@@ -260,7 +262,7 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, showGrid = t
     });
 
     return [...groupNodes, ...leafNodes];
-  }, [document, groups, nodes, selectedId]);
+  }, [document, groups, nodes, selectedIds]);
 
   const rfEdges = useMemo(() => {
     return edges.map((e) => ({
@@ -273,20 +275,31 @@ function CanvasInner({ document, layout, onSelectNode, onNodeMoved, showGrid = t
   }, [edges]);
 
   const handleNodeClick = useCallback(
-    (_: unknown, node: Node) => {
-      setSelectedId(node.id);
+    (event: React.MouseEvent, node: Node) => {
+      // Ctrl/Cmd+click toggles the node in the selection (multi-select);
+      // plain click replaces it. React Flow does not toggle for us.
+      const additive = event.ctrlKey || event.metaKey;
+      setSelectedIds((prev) => {
+        const next = new Set(additive ? prev : []);
+        if (additive && prev.has(node.id)) next.delete(node.id);
+        else next.add(node.id);
+        return next;
+      });
       onSelectNode?.(node.id);
     },
     [onSelectNode],
   );
 
+  // Report the selection set to the parent whenever it changes (multi-select
+  // powers the inspector summary and the delete affordance).
+  useEffect(() => {
+    onSelectionChange?.([...selectedIds]);
+  }, [selectedIds, onSelectionChange]);
+
   const handlePaneClick = useCallback(() => {
-    setSelectedId(null);
+    setSelectedIds(new Set());
     onSelectNode?.(null);
   }, [onSelectNode]);
-
-  // React Flow fires onNodesChange with position deltas during drag; track the
-  // latest position so drag-stop can report it for pinning.
   const handleNodesChange = useCallback(
     (changes: unknown) => {
       const list = changes as { id: string; type: string; position?: { x: number; y: number } }[];
