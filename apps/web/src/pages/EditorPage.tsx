@@ -23,7 +23,7 @@ import type { DiagramDocument } from '@smart-diagram/shared';
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo } = useStore();
+  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo, getProject } = useStore();
   const diagram = getDiagram(id ?? '');
   const diagramDocument = getDocument(id ?? '') ?? null;
   const layout = useElkLayout(diagramDocument);
@@ -134,6 +134,8 @@ export function EditorPage() {
     window.dispatchEvent(new CustomEvent('sd-canvas-fit'));
   };
 
+  const project = getProject(diagram?.projectId ?? '');
+
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       {/* Top bar */}
@@ -142,8 +144,8 @@ export function EditorPage() {
           <Waypoints className="w-4 h-4 text-blue-600" />
         </Link>
         <nav className="text-sm text-slate-500 flex items-center gap-1 min-w-0">
-          <Link to="/" className="hover:text-slate-700">
-            Payment Platform
+          <Link to="/" className="hover:text-slate-700 truncate">
+            {project?.name ?? 'Dashboard'}
           </Link>
           <span className="text-slate-300">/</span>
           <span className="text-slate-800 font-medium truncate">{diagram?.name ?? 'Untitled diagram'}</span>

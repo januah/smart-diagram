@@ -4,6 +4,11 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-07
+- [x] **Editor breadcrumb** — now reads the real project name via `getProject(diagram.projectId)` instead of hardcoding "Payment Platform" (EditorPage.tsx)
+- [x] **Vite strictPort** — added `strictPort: true` to `apps/web/vite.config.ts` so a port collision fails loudly instead of silently falling back to another port
+- [x] **seed:reset run** — cleared the ~13 stray smoke-test projects; DB now holds only the 3 seed fixtures (p-payments, d-vpc, + 1 more)
+
 ### Completed 2026-12-06
 - [x] Export pipeline fixes (PDF/PNG/lint/typecheck) — commit 09021e9
 - [x] **`/api/v1` prefix wiring** — routers own their full paths under both prefixes (`apps/api/src/paths.ts`); top-level `/models` + `/settings` added; non-ASCII export filenames fixed
@@ -19,11 +24,11 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 ### Pending
 - [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
 - [ ] browser/visual verification of the mockup
-- [ ] `npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects; consider a `--reset` pass
-- [ ] Editor breadcrumb hardcodes "Payment Platform"
+- [x] ~~`npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects~~ — RESOLVED 2026-12-07 via `seed:reset`
+- [x] ~~Editor breadcrumb hardcodes "Payment Platform"~~ — RESOLVED 2026-12-07 (now reads real project name)
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
-- [ ] Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently — consider `strictPort` or documenting it
+- [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
 
 ## Decisions log
 - 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.
