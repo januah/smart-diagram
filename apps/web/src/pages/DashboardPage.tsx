@@ -121,7 +121,11 @@ export function DashboardPage() {
     (p) => p.name.toLowerCase().includes(q) || (p.description ?? '').toLowerCase().includes(q),
   );
   // The search box covers diagrams too (its placeholder promises both).
-  const filteredDiagrams = diagrams.filter((d) => d.name.toLowerCase().includes(q));
+  // Sort by updatedAt descending so "Recent diagrams" means recent, regardless
+  // of where the API ordered the list or where local mutations inserted rows.
+  const filteredDiagrams = diagrams
+    .filter((d) => d.name.toLowerCase().includes(q))
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
   const runAction = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -179,14 +183,31 @@ export function DashboardPage() {
   };
 
   const handleNewDiagram = () => {
-    void runAction(async () => {
-      const target = projects[0];
-      if (!target) {
+    if (projects.length === 0) {
+      // No project to choose from — create one implicitly.
+      void runAction(async () => {
         const project = await createProject('Untitled project');
         const diagram = await createDiagram(project.id, 'Untitled diagram', 'architecture');
         navigate(`/diagrams/${diagram.id}`);
-        return;
-      }
+      });
+      return;
+    }
+    // Let the user pick the target project instead of silently using projects[0].
+    const options = projects
+      .map((p, i) => `${i + 1}. ${p.name} (${p.diagramCount} diagram${p.diagramCount === 1 ? '' : 's'})`)
+      .join('\n');
+    const answer = window.prompt(
+      `Which project should the new diagram go in?\n\n${options}\n\nEnter a number (1–${projects.length}):`,
+      '1',
+    );
+    if (answer === null) return;
+    const index = Number(answer.trim()) - 1;
+    const target = Number.isInteger(index) && index >= 0 && index < projects.length ? projects[index] : undefined;
+    if (!target) {
+      setActionError(`Enter a number between 1 and ${projects.length}.`);
+      return;
+    }
+    void runAction(async () => {
       const diagram = await createDiagram(target.id, 'Untitled diagram', 'architecture');
       navigate(`/diagrams/${diagram.id}`);
     });

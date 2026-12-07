@@ -4,6 +4,13 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-07 — P2 batch (generation loop quality)
+- [x] **6. Generation progress panel**: GeneratePanel now tracks a structured `JobProgress` (stage, status, elapsed, error). Running jobs show a stage label (Queued → Probing model → Prompting → Awaiting response → Validating → Repairing), a progress bar, elapsed timer (1s tick), and a **Cancel** button wired to `POST /jobs/:id/cancel`. Terminal states render in the status line; Generate button disables while running. Verified live: generate 202 → cancel 204 → job status "cancelled".
+- [x] **7. Project chooser on "New diagram"**: the dashboard prompts for a project number (1–N) instead of silently using `projects[0]`; invalid input shows an inline error; the no-projects case still creates one implicitly.
+- [x] **8. Recent diagrams sorted by updatedAt** descending on the dashboard, independent of API ordering or local mutation insertion.
+- [x] **9. JsonSourcePane resync fix**: `docKey` was `${id}:${schemaVersion}:${nodes.length}:${edges.length}` — undo/redo that preserves counts (positions/labels only) never resynced the buffer. Now keyed on `JSON.stringify(doc)`; once the user types, their buffer wins until save (dirtyRef semantics documented in code).
+- [x] **10. Verify**: typecheck + lint clean; 62/62 tests pass; live smoke test of generate/cancel/job-status; port released.
+
 ### Completed 2026-12-07 — P1 batch (end-user trust & correctness)
 - [x] **1. Real file attachment upload**: GeneratePanel no longer seeds a fake `terraform-vpc.tf` row. Attach button opens a real file picker (accept list mirrors the server MIME allow-list), uploads via `POST /projects/:id/attachments`, shows real filename/byte size, sends real `attachmentIds` with the generation request, and removes attachments via `DELETE /attachments/:id` (optimistic, restores on 409 reference-policy rejection). New `api.listAttachments` client helper. Verified live: upload 201, list, delete 204.
 - [x] **2. Rename/delete for projects & diagrams**: dashboard project cards and recent-diagram rows now have rename/delete actions (window.prompt/confirm) wired through new store mutations `renameProject`/`renameDiagram` to the existing PATCH endpoints; delete uses the existing DELETE endpoints. Removed the phantom `/diagrams/demo` fallback from ProjectCard and `createDiagramSafe`. Verified live: PATCH project 200, PATCH diagram 200.
@@ -36,7 +43,8 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
 - [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
 - [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
-- [ ] P2 backlog (from the 2026-12-07 UX inspection): generation progress/cancel UI, project chooser on "New diagram", JsonSourcePane docKey resync on undo, multi-select/delete-node, Present mode
+- [ ] P3 backlog (from the 2026-12-07 UX inspection): multi-select/delete-node on canvas, Present mode (fullscreen canvas), chat tab (still "not implemented yet")
+- [ ] Observation 2026-12-07: a cancelled *running* job still completes — `cancelJob` sets status "cancelled" but `runJob` overwrites it to "completed" when the Ollama call finishes; the abort does not interrupt the local model fast enough to matter. Job status shown to the user can flip cancelled→completed. Investigate gating the completed transition on the abort flag.
 
 ## Decisions log
 - 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.

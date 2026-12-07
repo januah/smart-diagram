@@ -35,19 +35,22 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
   const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
   const dirtyRef = useRef(false);
 
-  // Re-sync the editor buffer when the underlying document changes identity
-  // (diagram switch, revision save) but not while the user is typing.
-  const docKey = useMemo(() => (doc ? `${doc.diagram.id}:${doc.schemaVersion}:${doc.nodes.length}:${doc.edges.length}` : ''), [doc]);
+  // Undo/redo replaces the document object identity even when the node/edge
+  // counts stay equal (e.g. only positions or labels changed), so the resync
+  // key must track identity, not counts. JSON.stringify gives a stable key for
+  // deep-equal documents and changes as soon as any field differs. Once the
+  // user has typed, their buffer wins until they save (dirtyRef clears).
+  const docKey = useMemo(() => (doc ? JSON.stringify(doc) : ''), [doc]);
   useEffect(() => {
     if (!doc) {
       setText('');
       setValidation(null);
+      dirtyRef.current = false;
       return;
     }
     if (dirtyRef.current) return; // keep the user's in-progress edit
     setText(JSON.stringify(doc, null, 2));
     setValidation(validateDiagramDocument(doc));
-    dirtyRef.current = false;
   }, [doc, docKey]);
 
   // Validate as the user types (debounced via a microtask-free timer).

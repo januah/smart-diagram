@@ -3,13 +3,56 @@ import { FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
-import type { GenerationJobDetail } from '@smart-diagram/shared';
+import type { GenerationJobDetail, GenerationJobStage } from '@smart-diagram/shared';
 
 /** Human-readable byte size for the attachment chip. */
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Ordered stage timeline for the progress panel. Terminal stages are excluded
+ *  from the visible timeline; they render as the status line instead. */
+const STAGE_ORDER: GenerationJobStage[] = [
+  'queued',
+  'probing_model',
+  'prompting',
+  'awaiting_response',
+  'validating',
+  'repairing',
+];
+
+const STAGE_LABELS: Record<GenerationJobStage, string> = {
+  queued: 'Queued',
+  probing_model: 'Probing model',
+  prompting: 'Prompting',
+  awaiting_response: 'Awaiting response',
+  validating: 'Validating output',
+  repairing: 'Repairing (1 attempt)',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+};
+
+/** Live job state for the progress panel: stage, elapsed time, terminal status. */
+interface JobProgress {
+  jobId: string;
+  stage: GenerationJobStage;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  error?: string;
+  startedAt: number;
+}
+
+/** Elapsed time since a start timestamp, formatted as m:ss or h:mm:ss. */
+function formatElapsed(startedAt: number): string {
+  const secs = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
 }
 
 /** Left panel: prompt-based generation UI. Generate starts a real job via the
@@ -23,10 +66,11 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
-  const [jobStatus, setJobStatus] = useState<string>('idle · queue empty');
+  const [job, setJob] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
 
   // Keep the selected model in sync when the store learns the active model.
   useEffect(() => {
@@ -55,12 +99,31 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   // Close any live SSE stream on unmount.
   useEffect(() => () => closeStream.current?.(), []);
 
-  const onJob = useCallback((job: GenerationJobDetail) => {
-    setJobStatus(`${job.stage}${job.error ? ` · ${job.error}` : ''}`);
-    if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+  // Tick the elapsed timer while a job is in flight; cleared on terminal state.
+  useEffect(() => {
+    if (!jobRunning) return;
+    const timer = setInterval(() => setJob((prev) => (prev ? { ...prev } : prev)), 1000);
+    return () => clearInterval(timer);
+  }, [jobRunning]);
+
+  const onJob = useCallback((jobDetail: GenerationJobDetail) => {
+    setJob((prev) => ({
+      jobId: jobDetail.jobId,
+      stage: jobDetail.stage,
+      status: jobDetail.status,
+      ...(jobDetail.error ? { error: jobDetail.error } : {}),
+      startedAt: prev?.jobId === jobDetail.jobId ? prev.startedAt : Date.now(),
+    }));
+    if (
+      jobDetail.status === 'completed' ||
+      jobDetail.status === 'failed' ||
+      jobDetail.status === 'cancelled'
+    ) {
       closeStream.current?.();
       closeStream.current = null;
-      if (job.status === 'failed') setError(job.error ?? job.diagnostics?.message ?? 'Generation failed');
+      if (jobDetail.status === 'failed') {
+        setError(jobDetail.error ?? jobDetail.diagnostics?.message ?? 'Generation failed');
+      }
     }
   }, []);
 
@@ -104,22 +167,32 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
       return;
     }
     setError(null);
-    setJobStatus('queued');
+    setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
-      const job = await api.startGeneration(diagramId, {
+      const started = await api.startGeneration(diagramId, {
         prompt,
         ...(model ? { model } : {}),
         ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.id) } : {}),
       });
-      setJobStatus(`${job.status}`);
+      setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
       closeStream.current?.();
-      closeStream.current = api.streamJobEvents(job.jobId, {
+      closeStream.current = api.streamJobEvents(started.jobId, {
         onJob,
-        onError: () => setJobStatus('stream lost — reconnecting'),
+        onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
       });
     } catch (err) {
-      setJobStatus('idle · queue empty');
+      setJob(null);
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const cancelGeneration = async () => {
+    if (!job?.jobId) return;
+    try {
+      await api.cancelJob(job.jobId);
+    } catch {
+      // Cancel is idempotent (404/409 when the job already finished); the next
+      // SSE event or a refresh will settle the UI.
     }
   };
 
@@ -229,10 +302,35 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
           </div>
 
           <div className="p-4 border-t border-slate-200">
+            {jobRunning && job && (
+              <div className="mb-3" role="status" aria-live="polite">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-medium text-slate-600">
+                    {STAGE_LABELS[job.stage] ?? job.stage}
+                  </span>
+                  <button
+                    onClick={() => void cancelGeneration()}
+                    className="text-[11px] text-red-600 hover:underline"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 rounded-full transition-all"
+                    style={{ width: `${((STAGE_ORDER.indexOf(job.stage) + 1) / STAGE_ORDER.length) * 100}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {formatElapsed(job.startedAt)} elapsed
+                  {job.error ? ` · ${job.error}` : ''}
+                </p>
+              </div>
+            )}
             <button
               onClick={() => void startGeneration()}
               className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
-              disabled={jobStatus.startsWith('running') || jobStatus.startsWith('queued')}
+              disabled={jobRunning}
             >
               <Sparkles className="w-4 h-4" /> Generate
             </button>
@@ -242,7 +340,11 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
               </div>
             )}
             <div className="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
-              <span>Job: {jobStatus}</span>
+              <span>
+                {job
+                  ? `Job: ${STAGE_LABELS[job.stage] ?? job.stage}${job.error ? ` · ${job.error}` : ''}`
+                  : 'idle · queue empty'}
+              </span>
               <span>num_ctx 32768</span>
             </div>
           </div>
