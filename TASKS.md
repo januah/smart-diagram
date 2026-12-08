@@ -4,6 +4,22 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-08 — Mermaid import/export (FR-16, P2 scope)
+- [x] **1. `packages/shared/src/mermaid.ts`**: `documentToMermaid` + `mermaidToDocument` for the flowchart subset (headers, node shapes incl. the database cylinder, labeled/dashed/undirected edges, nested subgraphs → groups). Hand-rolled parser, no mermaid dependency (keeps the app offline). Every dropped construct produces an explicit loss warning (FR-16); non-flowchart syntax is refused with a clear error. Exported from `packages/shared/src/index.ts`.
+- [x] **4 bugs found by the new tests and fixed**:
+  - `nodeShape` returned `[("` for the database shape but the caller closed it with `]`, producing invalid `db[("]DB]` text. Replaced with `nodeBrackets` returning a matched `{open, close}` pair.
+  - Export escaped quotes as `#quot;`; Mermaid's actual convention is the HTML entity `&quot;`. Export now uses `escapeLabel`/`unescapeLabel` (entities), matching what Mermaid itself emits and parses.
+  - Edge labels were emitted *after* the target (`client --> |"x"|` with no target). Mermaid puts the label between arrow and target: `client --> |"x"| api`.
+  - `subgraph ... end` closers were indented one level too shallow.
+  - Import regexes could not parse real-world syntax: unquoted labels containing brackets, single-quoted labels, quoted labels containing brackets, and edges whose endpoints were never declared. Edge capture-group indices had also shifted when alternatives were added.
+  - **Implicit nodes**: the parser added edge endpoints to the same set used to detect "declared" nodes, so the backfill loop never fired. Now `declaredNodeIds` tracks only explicit definition lines, so an endpoint that appears solely in an edge becomes a real node + warning.
+- [x] **2. ExportMenu**: "Mermaid (.mmd)" item. Semantic serialisation from the live document (not pixels), so it needs `getDocument`; loss warnings surface inline instead of being silently dropped.
+- [x] **3. `ImportMermaidDialog`**: paste → live parse preview (node/edge/group counts + every loss warning) → "Apply as new revision". Wired into EditorPage via a new toolbar Import button; applying goes through `updateDocument`, so an import is undoable like any other edit.
+- [x] **5. Verify**: typecheck + lint clean; **73/73 tests pass** (9 new). Live smoke test against the running stack: parsed 3 nodes/2 edges/2 groups, `classDef` warned, POST revisions 201, read-back valid, invalid document rejected 400 `validation_failed`. Seed data reset afterwards.
+
+### Remaining P2 backlog
+- [ ] Browser/visual verification of the import dialog and Mermaid export in a real browser (only the API path was smoke-tested).
+
 ### Completed 2026-12-08 — npm audit remediation
 - [x] **0 vulnerabilities** (was 8: 2 critical, 2 high, 4 moderate). Upgraded: vitest 2.1.5→5.1.2 (clears tinypool critical RCE, @vitest/mocker path traversal + injection), vite 5.4.11→7.3.8 (clears esbuild dev-server advisory), react-router-dom 6.28→7.18.7 (clears 4 high: open redirect, constructor injection, ReDoS), @types/node 20→22 (vitest 5 peer requirement). Clean reinstall of node_modules + lockfile.
 - [x] **Vitest 5 config migration**: `poolOptions.forks.singleFork` was removed in vitest 4+; replaced with top-level `maxWorkers: 1` in vitest.config.ts (the deprecation warning was the clue — files were running concurrently against the shared test DB).
@@ -53,7 +69,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ### Pending
 - [x] ~~npm audit (4 vulns, 2 high)~~ — RESOLVED 2026-12-08: 0 vulnerabilities (vitest 5, vite 7, react-router-dom 7, @types/node 22)
-- [ ] browser/visual verification of the mockup
+- [ ] browser/visual verification of the mockup (incl. the new Mermaid import dialog + .mmd export in a real browser)
 - [x] ~~`npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects~~ — RESOLVED 2026-12-07 via `seed:reset`
 - [x] ~~Editor breadcrumb hardcodes "Payment Platform"~~ — RESOLVED 2026-12-07 (now reads real project name)
 - [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
@@ -73,6 +89,9 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - 2026-12-07 — undo/redo stack ordering: `undo` stack is oldest-first (tail = most recent previous state, popped first); `redo` stack is newest-first (head = most recently undone, popped first). `recordEdit` appends the *previous* document and clears redo. A document that was never a "previous" state (e.g. the one current when the first undo ran) cannot be restored by redo — that residual undo entry is correct, not a leak.
 - 2026-12-07 — pin clearing: `onNodeMoved` receives NaN coordinates on node double-click (DiagramCanvas) to signal "remove this pin"; EditorPage guards with `Number.isFinite` before pushing. Re-layout clears all pins via a document edit (a new revision), so it is undoable.
 - 2026-12-07 — attachment upload accept list must mirror the server MIME allow-list (`apps/api/src/storage/attachmentFiles.ts` ALLOWED_MIME); if the server list changes, update the `<input accept>` in GeneratePanel too.
+- 2026-12-08 — Mermaid label escaping: use HTML entities (`&quot;`), not `#quot;`. `#quot;` is Mermaid's *HTML-entity-in-text* form for a different context and does not round-trip through the flowchart tokenizer the way the entities do. Both directions live in `packages/shared/src/mermaid.ts` (`escapeLabel`/`unescapeLabel`) and must stay symmetric.
+- 2026-12-08 — Mermaid import: track *explicitly declared* node ids in their own set. Sharing one set with edge endpoints makes the implicit-node backfill dead code (every endpoint is already "known"), so bare `a --> b` silently produced zero nodes.
+- 2026-12-08 — `@smart-diagram/shared` resolves to `dist/`, so tests exercise the compiled output. After editing `packages/shared/src/**`, run `npm run build -w packages/shared` before `npm test` or you test the previous build.
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.

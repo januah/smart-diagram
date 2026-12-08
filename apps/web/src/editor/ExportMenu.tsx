@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FileImage, FileText, Image } from 'lucide-react';
+import { documentToMermaid, type DiagramDocument } from '@smart-diagram/shared';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
 import * as api from '../api/client';
 
@@ -11,6 +12,9 @@ interface ExportMenuProps {
    *  client-side renderer. The client-side path remains the fallback for
    *  diagrams that are not in the API (e.g. the demo route). */
   diagramId?: string;
+  /** The live canonical document, when known. Required for the Mermaid export,
+   *  which serialises semantics rather than pixels (PRD FR-16). */
+  getDocument?: () => DiagramDocument | null;
 }
 
 /**
@@ -19,7 +23,7 @@ interface ExportMenuProps {
  * format); falls back to the client-side canvas export when the diagram has no
  * API row, so the demo route still exports something.
  */
-export function ExportMenu({ getSvg, filename, diagramId }: ExportMenuProps) {
+export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,12 +74,32 @@ export function ExportMenu({ getSvg, filename, diagramId }: ExportMenuProps) {
     await api.downloadExport(diagramId, { format, scale });
   };
 
+  /** Mermaid text export is a semantic serialisation, not a pixel one, so it
+   *  always comes from the live document (FR-16). Loss warnings are surfaced
+   *  inline rather than silently dropped. */
+  const exportMermaid = (): void => {
+    const doc = getDocument?.();
+    if (!doc) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+    const { text, warnings } = documentToMermaid(doc);
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${filename}.mmd`;
+    a.click();
+    URL.revokeObjectURL(url);
+    if (warnings.length > 0) {
+      setError(`Mermaid export dropped ${warnings.length} semantic field(s) — see the import/export note in the docs.`);
+    }
+  };
+
   const items: { label: string; icon: typeof FileImage; action: () => void | Promise<void> }[] = [
     { label: 'SVG (vector)', icon: FileText, action: () => exportVia('svg', 1, () => exportSvg(getSvg()!, filename)) },
     { label: 'PNG · 1x', icon: Image, action: () => exportVia('png', 1, () => exportPng(getSvg()!, filename, 1)) },
     { label: 'PNG · 2x', icon: Image, action: () => exportVia('png', 2, () => exportPng(getSvg()!, filename, 2)) },
     { label: 'PNG · 3x', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
     { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 2, () => exportPdf(getSvg()!, filename)) },
+    { label: 'Mermaid (.mmd)', icon: FileText, action: exportMermaid },
   ];
 
   return (

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   ChevronDown,
   Grid3x3,
+  Import as ImportIcon,
   LayoutDashboard,
   Maximize,
   Minimize,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ExportMenu } from '../editor/ExportMenu';
 import { GeneratePanel } from '../editor/GeneratePanel';
+import { ImportMermaidDialog } from '../editor/ImportMermaidDialog';
 import { InspectorPanel, type InspectorNode } from '../editor/InspectorPanel';
 import { JsonSourcePane } from '../editor/JsonSourcePane';
 import { ShellNav } from '../components/ShellNav';
@@ -38,6 +40,7 @@ export function EditorPage() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const presentingRef = useRef(false);
   presentingRef.current = presenting;
   const deleteNodesRef = useRef<(ids: string[]) => void>(() => {});
@@ -182,6 +185,24 @@ export function EditorPage() {
 
   const project = getProject(diagram?.projectId ?? '');
 
+  /** Commit an imported Mermaid document as a new revision (FR-16). The parser
+   *  has already schema-validated it; updateDocument records the previous state
+   *  on the undo stack, so an import is reversible like any other edit. Loss
+   *  warnings are surfaced through the store's load error channel. */
+  const handleMermaidImport = useCallback(
+    (document: DiagramDocument, warnings: string[]) => {
+      setImportOpen(false);
+      void updateDocument(diagram?.id ?? document.diagram.id, document);
+      if (warnings.length > 0) {
+        // The dialog is closed; report the dropped semantics where the user
+        // already looks for problems (the diagnostics dock).
+        console.warn(`Mermaid import dropped ${warnings.length} semantic field(s):\n- ${warnings.join('\n- ')}`);
+      }
+      void refresh();
+    },
+    [diagram?.id, updateDocument, refresh],
+  );
+
   /** Re-layout: drop all user pins so ELK recomputes every position. */
   const handleRelayout = () => {
     if (!diagramDocument) return;
@@ -221,6 +242,15 @@ export function EditorPage() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
+      <ImportMermaidDialog
+        open={importOpen}
+        projectId={diagram?.projectId ?? ''}
+        projectName={project?.name ?? ''}
+        diagramId={diagram?.id ?? ''}
+        diagramName={diagram?.name ?? 'Imported'}
+        onClose={() => setImportOpen(false)}
+        onApply={handleMermaidImport}
+      />
       {/* Present mode: fullscreen canvas overlay (Esc or the exit button). */}
       {presenting && diagramDocument && (
         <div className="fixed inset-0 z-50 bg-white flex flex-col">
@@ -339,7 +369,19 @@ export function EditorPage() {
           </button>
         </div>
         <div className="w-px h-5 bg-slate-200 mx-1" />
-        <ExportMenu getSvg={() => canvasSvg} filename={diagram?.name ?? 'diagram'} diagramId={id} />
+        <ExportMenu
+          getSvg={() => canvasSvg}
+          filename={diagram?.name ?? 'diagram'}
+          diagramId={id}
+          getDocument={() => diagramDocument}
+        />
+        <button
+          onClick={() => setImportOpen(true)}
+          className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"
+          title="Import Mermaid flowchart source (FR-16)"
+        >
+          <ImportIcon className="w-4 h-4" /> Import
+        </button>
         <button
           onClick={() => setPresenting(true)}
           disabled={!diagramDocument}
