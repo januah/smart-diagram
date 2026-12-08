@@ -20,19 +20,22 @@ function envStr(key: string, fallback: string): string {
   return v === undefined || v === "" ? fallback : v;
 }
 
-export function testDbConfig(): { host: string; port: number; user: string; password: string; dbName: string } {
+export function testDbConfig(dbNameOverride?: string): { host: string; port: number; user: string; password: string; dbName: string } {
   return {
     host: envStr("DB_HOST", "localhost"),
     port: Number.parseInt(envStr("DB_PORT", "2345"), 10),
     user: envStr("DB_USER", "postgres"),
     password: envStr("DB_PASSWORD", "postgres"),
-    dbName: envStr("DB_TEST_NAME", "smart_diagram_test"),
+    dbName: dbNameOverride ?? envStr("DB_TEST_NAME", "smart_diagram_test"),
   };
 }
 
-/** Create the test database if missing, then run migrations against it. */
-export async function bootstrapTestDb(): Promise<TestDb> {
-  const cfg = testDbConfig();
+/** Create the test database if missing, then run migrations against it.
+ *  Pass a per-suite dbName so concurrent/interleaved suites do not truncate
+ *  each other's data (vitest 5 changed file interleaving; a shared database
+ *  caused cross-suite pollution after the vitest 2->5 upgrade). */
+export async function bootstrapTestDb(dbNameOverride?: string): Promise<TestDb> {
+  const cfg = testDbConfig(dbNameOverride);
 
   // Ensure the test database exists (connect to template1 as maintenance db).
   const maint = new Pool({

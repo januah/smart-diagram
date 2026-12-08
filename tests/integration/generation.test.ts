@@ -16,7 +16,7 @@ describe("generation apply route error mapping (PRD §8)", () => {
   let db: TestDb;
 
   beforeAll(async () => {
-    db = await bootstrapTestDb();
+    db = await bootstrapTestDb("smart_diagram_test_generation");
     await cleanDatabase(db.pool);
     app = createTestApp();
     // Routers register their own full paths (see apps/api/src/paths.ts), so

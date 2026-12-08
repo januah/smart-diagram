@@ -9,7 +9,7 @@ describe("projects API (PRD §8)", () => {
   let db: TestDb;
 
   beforeAll(async () => {
-    db = await bootstrapTestDb();
+    db = await bootstrapTestDb("smart_diagram_test_projects");
     app = createTestApp();
   });
 

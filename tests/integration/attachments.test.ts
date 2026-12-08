@@ -29,7 +29,7 @@ describe("attachments API (PRD §8/§9)", () => {
   let projectId: string;
 
   beforeAll(async () => {
-    db = await bootstrapTestDb();
+    db = await bootstrapTestDb("smart_diagram_test_attachments");
     await cleanDatabase(db.pool);
     app = createTestApp();
     const res = await request(app).post("/api/projects").send({ name: "Attachment project" }).expect(201);

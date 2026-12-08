@@ -16,7 +16,7 @@ describe("layout pins round-trip (PRD FR-04)", () => {
   let db: TestDb;
 
   beforeAll(async () => {
-    db = await bootstrapTestDb();
+    db = await bootstrapTestDb("smart_diagram_test_pins");
     await cleanDatabase(db.pool);
     app = createTestApp();
   });

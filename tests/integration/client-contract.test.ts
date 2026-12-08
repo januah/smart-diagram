@@ -14,7 +14,7 @@ describe("PRD §8 client contract (web API_BASE = /api/v1)", () => {
   let db: TestDb;
 
   beforeAll(async () => {
-    db = await bootstrapTestDb();
+    db = await bootstrapTestDb("smart_diagram_test_client_contract");
     await cleanDatabase(db.pool);
     app = createTestApp();
   });

@@ -4,6 +4,11 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: UI wired to the live API via StoreContext
 
+### Completed 2026-12-08 — npm audit remediation
+- [x] **0 vulnerabilities** (was 8: 2 critical, 2 high, 4 moderate). Upgraded: vitest 2.1.5→5.1.2 (clears tinypool critical RCE, @vitest/mocker path traversal + injection), vite 5.4.11→7.3.8 (clears esbuild dev-server advisory), react-router-dom 6.28→7.18.7 (clears 4 high: open redirect, constructor injection, ReDoS), @types/node 20→22 (vitest 5 peer requirement). Clean reinstall of node_modules + lockfile.
+- [x] **Vitest 5 config migration**: `poolOptions.forks.singleFork` was removed in vitest 4+; replaced with top-level `maxWorkers: 1` in vitest.config.ts (the deprecation warning was the clue — files were running concurrently against the shared test DB).
+- [x] **Test DB isolation**: each integration suite now bootstraps its own database (`smart_diagram_test_<suite>`) via `bootstrapTestDb(dbNameOverride)` — removes the cross-suite truncation race entirely. 64/64 tests pass; typecheck, lint, API + web production builds all green.
+
 ### Completed 2026-12-08 — known-issue fixes
 - [x] **A. Cancelled-job race FIXED** (`apps/api/src/ollama/jobs.ts`): two guards — `setStage` now treats terminal status as sticky (a cancelled job is never overwritten back to "running" by intermediate stage updates), and the completion path gates the document attachment + status write on `wasCancelled()`. A cancelled job now stays cancelled and carries no document. Regression test `tests/unit/jobs-cancel-race.test.ts` mocks the Ollama client and fails without the fix (verified by stashing).
 - [x] **B. Validation error-code divergence FIXED**: `diagrams.ts` revisions route now returns `"validation_failed"` (was `"validation"`), matching `generation.ts` and the integration test. Added a regression test pinning both save-boundary routes to the same code.
@@ -47,7 +52,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **Undo/redo for canvas edits (FR-04)**: per-diagram document history in `apps/web/src/store/documentHistory.ts` (pure, tested); StoreContext exposes undoDocument/redoDocument/canUndo/canRedo; EditorPage toolbar buttons + Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z shortcuts (ignored while typing in inputs). Each edit pushes the previous document onto the undo stack and clears redo; stacks bounded at MAX_HISTORY=50.
 
 ### Pending
-- [ ] npm audit (4 vulns, 2 high) — revisit after export deps decision
+- [x] ~~npm audit (4 vulns, 2 high)~~ — RESOLVED 2026-12-08: 0 vulnerabilities (vitest 5, vite 7, react-router-dom 7, @types/node 22)
 - [ ] browser/visual verification of the mockup
 - [x] ~~`npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects~~ — RESOLVED 2026-12-07 via `seed:reset`
 - [x] ~~Editor breadcrumb hardcodes "Payment Platform"~~ — RESOLVED 2026-12-07 (now reads real project name)
