@@ -14,6 +14,7 @@ import { ollamaRouter } from "./routes/ollama.js";
 import { generationRouter } from "./routes/generation.js";
 import { attachmentsRouter } from "./routes/attachments.js";
 import { exportRouter } from "./routes/export.js";
+import { backupRouter } from "./routes/backup.js";
 import { DiagramNotFoundError, runMigrations } from "./db/index.js";
 import { API_PREFIX } from "./paths.js";
 
@@ -83,6 +84,7 @@ for (const router of [
   generationRouter,
   attachmentsRouter,
   exportRouter,
+  backupRouter,
 ]) {
   app.use(asyncRouter(router));
 }

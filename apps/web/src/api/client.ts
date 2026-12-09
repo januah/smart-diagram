@@ -24,6 +24,8 @@
 import type {
   AppSettings,
   AttachmentSummary,
+  BackupEnvelope,
+  ClearReport,
   DiagramDocument,
   DiagramSummary,
   GenerationJob,
@@ -31,6 +33,7 @@ import type {
   OllamaModelDetail,
   ProjectDetail,
   ProjectSummary,
+  RestoreReport,
   RevisionSummary,
 } from '@smart-diagram/shared';
 
@@ -45,6 +48,9 @@ export type {
   OllamaStatus,
   AppSettings,
 } from '@smart-diagram/shared';
+// Backup types are imported as values above (so this module can use them) and
+// re-exported here for consumers.
+export type { BackupEnvelope, RestoreReport, ClearReport };
 
 export const API_BASE = '/api/v1';
 
@@ -435,6 +441,37 @@ export async function downloadExport(
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// --- Backup / restore / clear (PRD §8: "export/import backup and clear/delete controls") ---
+
+/** GET /backup — download the backup envelope as a JSON file. */
+export async function downloadBackup(): Promise<void> {
+  const res = await fetch(`${API_BASE}/backup`);
+  if (!res.ok) {
+    throw new ApiError(res.status, `GET /backup failed: ${res.status}`);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `smart-diagram-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** POST /backup/restore — import a backup envelope. Idempotent: rows that
+ *  already exist are skipped, and the server validates every revision document
+ *  before writing anything. */
+export const restoreBackup = (envelope: unknown): Promise<RestoreReport> =>
+  request('/backup/restore', { method: 'POST', body: JSON.stringify(envelope) });
+
+/** DELETE /backup/data — clear all user data. The server refuses without the
+ *  exact confirmation phrase. */
+export const clearAllData = (): Promise<ClearReport> =>
+  request('/backup/data', {
+    method: 'DELETE',
+    body: JSON.stringify({ confirm: 'DELETE ALL DATA' }),
+  });
 
 // --- DEPRECATED / removed paths (no longer in PRD §8) ---
 //

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import * as api from '../api/client';
@@ -36,6 +36,9 @@ export function SettingsPage() {
   const [testResult, setTestResult] = useState<'ok' | 'fail' | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [backupState, setBackupState] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Pull the live settings once models load.
   useEffect(() => {
@@ -88,6 +91,66 @@ export function SettingsPage() {
   };
 
   const ollamaUp = models.length > 0;
+
+  /** Download the backup envelope (GET /backup). The browser handles the
+   *  file download; the server sets the content-disposition filename. */
+  const handleBackup = async () => {
+    setBackupState('working');
+    setBackupMessage(null);
+    try {
+      await api.downloadBackup();
+      setBackupState('done');
+      setBackupMessage('Backup downloaded.');
+    } catch (err) {
+      setBackupState('error');
+      setBackupMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** Restore from a previously downloaded envelope. The server validates every
+   *  revision document and skips rows that already exist, so a restore is
+   *  idempotent and cannot corrupt history. */
+  const handleRestoreFile = async (file: File) => {
+    setBackupState('working');
+    setBackupMessage(null);
+    try {
+      const text = await file.text();
+      const envelope: unknown = JSON.parse(text);
+      const report = await api.restoreBackup(envelope);
+      setBackupState('done');
+      setBackupMessage(
+        `Restored: ${report.projectsInserted} project(s), ${report.diagramsInserted} diagram(s), ` +
+          `${report.revisionsInserted} revision(s), ${report.attachmentsInserted} attachment(s). ` +
+          `${report.skippedExisting.length} row(s) already existed and were skipped.`,
+      );
+    } catch (err) {
+      setBackupState('error');
+      setBackupMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** Clear all user data (DELETE /backup/data). Destructive and irreversible —
+   *  the server also requires the exact confirmation phrase in the body. */
+  const handleClear = async () => {
+    const ok = window.confirm(
+      'Delete ALL projects, diagrams, revisions and attachment metadata?\n\nThis cannot be undone. A backup downloaded moments ago is the only way back.',
+    );
+    if (!ok) return;
+    setBackupState('working');
+    setBackupMessage(null);
+    try {
+      const report = await api.clearAllData();
+      setBackupState('done');
+      setBackupMessage(
+        `Cleared: ${report.projectsDeleted} project(s), ${report.diagramsDeleted} diagram(s), ` +
+          `${report.revisionsDeleted} revision(s), ${report.attachmentsDeleted} attachment(s).`,
+      );
+      void refresh();
+    } catch (err) {
+      setBackupState('error');
+      setBackupMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -259,16 +322,51 @@ export function SettingsPage() {
                 </Field>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
-                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Back up now</button>
-                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5">
+                <button
+                  onClick={() => void handleBackup()}
+                  disabled={backupState === 'working'}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Back up now
+                </button>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={backupState === 'working'}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1.5"
+                >
                   <Upload className="w-4 h-4" /> Restore from backup…
                 </button>
-                <button className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1.5">
+                <button
+                  onClick={() => void handleClear()}
+                  disabled={backupState === 'working'}
+                  className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 flex items-center gap-1.5"
+                >
                   <Trash2 className="w-4 h-4" /> Clear all data…
                 </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = ''; // allow re-picking the same file
+                    if (file) void handleRestoreFile(file);
+                  }}
+                />
               </div>
+              {backupMessage && (
+                <p
+                  className={`text-xs ${backupState === 'error' ? 'text-red-600' : 'text-emerald-600'}`}
+                  role={backupState === 'error' ? 'alert' : undefined}
+                >
+                  {backupMessage}
+                </p>
+              )}
               <p className="text-[11px] text-slate-400">
-                SQLite backup includes attachment directory + manifest. At-rest encryption relies on OS disk encryption.
+                Backup exports the full dataset (projects, diagrams, revision history, attachment manifest) as a
+                single JSON envelope. Attachment blobs stay on disk under data/attachments and are not embedded.
+                At-rest encryption relies on OS disk encryption.
               </p>
             </div>
           </section>

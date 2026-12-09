@@ -3,3 +3,4 @@ export * from "./types.js";
 export * from "./seed-data.js";
 export * from "./validate.js";
 export * from "./mermaid.js";
+export * from "./backup.js";

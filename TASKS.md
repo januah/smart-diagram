@@ -17,8 +17,16 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **3. `ImportMermaidDialog`**: paste → live parse preview (node/edge/group counts + every loss warning) → "Apply as new revision". Wired into EditorPage via a new toolbar Import button; applying goes through `updateDocument`, so an import is undoable like any other edit.
 - [x] **5. Verify**: typecheck + lint clean; **73/73 tests pass** (9 new). Live smoke test against the running stack: parsed 3 nodes/2 edges/2 groups, `classDef` warned, POST revisions 201, read-back valid, invalid document rejected 400 `validation_failed`. Seed data reset afterwards.
 
+### Completed 2026-12-08 — Storage & backup buttons (PRD §8: export/import backup and clear/delete controls)
+- [x] **`packages/shared/src/backup.ts`**: backup envelope format (`BackupEnvelope`, `BackupRevision`, `BackupDiagram`, `BackupAttachment`, `RestoreReport`, `ClearReport`), versioned and forward-compatible. Exported from the package index.
+- [x] **`apps/api/src/storage/backupService.ts`**: `createBackup()` snapshots projects/diagrams/revisions/attachments in one transaction; `restoreBackup()` is idempotent (`ON CONFLICT DO NOTHING`, same ids + timestamps) and schema-validates every revision document before writing anything; `clearAllData()` counts then deletes. The skip list is bounded to 50 ids so a large backup cannot balloon the response.
+- [x] **`apps/api/src/routes/backup.ts`**: GET `/backup` (download envelope), POST `/backup/restore` (400 `invalid_backup` on a bad envelope), DELETE `/backup/data` (400 `confirmation_required` unless the body carries `{ confirm: "DELETE ALL DATA" }`). Registered in server.ts and tests/helpers/app.ts. Blob directories are removed on clear by reading project ids *before* the delete.
+- [x] **Web**: `client.ts` gained `downloadBackup`/`restoreBackup`/`clearAllData`; SettingsPage's three storage buttons are now live (Back up now → file download; Restore → file picker → import report; Clear all data → window.confirm + server-side phrase check).
+- [x] **`tests/integration/backup.test.ts`**: 6 tests (envelope shape, idempotent restore, malformed envelope 400, schema-invalid document 400, clear requires confirmation, clear empties the DB).
+- [x] **Verify**: typecheck + lint clean; **79/79 tests pass**. Live smoke test: GET /backup 200 → restore skipped all 9 existing rows → clear without confirmation 400 → clear with phrase deleted 3/3/3 → restore re-inserted all 3 projects with original ids/timestamps → revision history intact.
+
 ### Remaining P2 backlog
-- [ ] Browser/visual verification of the import dialog and Mermaid export in a real browser (only the API path was smoke-tested).
+- [ ] Browser/visual verification of the import dialog, Mermaid export, and the new storage buttons in a real browser (only the API path was smoke-tested).
 
 ### Completed 2026-12-08 — npm audit remediation
 - [x] **0 vulnerabilities** (was 8: 2 critical, 2 high, 4 moderate). Upgraded: vitest 2.1.5→5.1.2 (clears tinypool critical RCE, @vitest/mocker path traversal + injection), vite 5.4.11→7.3.8 (clears esbuild dev-server advisory), react-router-dom 6.28→7.18.7 (clears 4 high: open redirect, constructor injection, ReDoS), @types/node 20→22 (vitest 5 peer requirement). Clean reinstall of node_modules + lockfile.
@@ -68,16 +76,47 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - [x] **Undo/redo for canvas edits (FR-04)**: per-diagram document history in `apps/web/src/store/documentHistory.ts` (pure, tested); StoreContext exposes undoDocument/redoDocument/canUndo/canRedo; EditorPage toolbar buttons + Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z shortcuts (ignored while typing in inputs). Each edit pushes the previous document onto the undo stack and clears redo; stacks bounded at MAX_HISTORY=50.
 
 ### Pending
+Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Verified green: typecheck, lint, 79/79 tests.
+
+### A. Housekeeping / verification
+- [ ] Commit the backup & storage work (was uncommitted as of 2026-12-09: backup envelope, backupService, /backup routes, SettingsPage wiring, 6 integration tests)
+- [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested
+- [ ] SQLite-vs-Postgres divergence: PRD §5.1 says SQLite, implementation uses PostgreSQL (`apps/api/src/db/config.ts`). Decide: amend PRD or add SQLite.
+
+### B. P1 features not started
+- [ ] **FR-11 ERD/sequence/BPMN (AC-06)** — completely absent. Type names pass validation in `generation.ts`/`renderSvg.ts` but no schema variants, renderers, or templates exist. Largest untouched P1 block.
+- [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
+- [ ] FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)
+- [ ] FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search
+- [ ] FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04
+
+### C. P0 residual gaps
+- [ ] FR-04 partial: no minimap, no node resize on canvas (pan/zoom/fit/select/multi-select/drag/delete/undo/redo done)
+- [ ] FR-05 partial: Inspector "Shape"/"Color" controls dropped (no document backing); re-add only when schema carries style
+- [ ] FR-01 partial: duplicate/archive actions not verified against the API surface
+
+### D. Model quality / gating (PRD §6.1)
+- [ ] Implement per-model capability probe (minimal schema round-trip) before enabling refine/generate for a model; tinyllama:latest produces invalid JSON on refine prompts (parse error at token 187), repair did not recover. Failure path itself works (diagnostics surfaced, no crash).
+
+### E. Acceptance tests not yet executed / deliverables
+- [ ] AC-01: 20 curated prompts, ≥18/20 valid after ≤1 repair, no dangling references
+- [ ] AC-09: offline test (external network blocked)
+- [ ] AC-10: 100-node/150-edge pan/zoom perf (layout <3s, ~30 FPS)
+- [ ] AC-11: generation benchmarks (10–20 nodes <120s; 50–100 nodes <300s; p50/p95, RAM)
+- [ ] AC-12: security test suite (unsafe SVG, path traversal, oversized upload, malicious attachment instructions, unauthorized network)
+- [ ] AC-13: accessibility audit (keyboard nav, focus, contrast, non-color-only boundaries)
+- [ ] PRD §11 deliverables: Windows PowerShell setup scripts, documented API, model benchmark results
+- [ ] FR-17 (P2): PDF/DOCX/XLSX text extraction; optional vision handling — not started
+- [ ] FR-18 (P3): local API + MCP integration — not started
+
+### Resolved (history)
 - [x] ~~npm audit (4 vulns, 2 high)~~ — RESOLVED 2026-12-08: 0 vulnerabilities (vitest 5, vite 7, react-router-dom 7, @types/node 22)
-- [ ] browser/visual verification of the mockup (incl. the new Mermaid import dialog + .mmd export in a real browser)
-- [x] ~~`npm run seed` writes fixture ids (p-payments, d-vpc) but the dev DB already held ~13 stray smoke-test projects~~ — RESOLVED 2026-12-07 via `seed:reset`
+- [x] ~~`npm run seed` stray smoke-test projects~~ — RESOLVED 2026-12-07 via `seed:reset`
 - [x] ~~Editor breadcrumb hardcodes "Payment Platform"~~ — RESOLVED 2026-12-07 (now reads real project name)
-- [ ] Inspector "Shape" and "Color" controls were dropped (they edited fixture state with no document backing); re-add only when the document schema carries style
-- [ ] Storage & backup buttons (Back up / Restore / Clear all data) are unimplemented; SQLite-vs-Postgres divergence unresolved
-- [x] ~~Port 5173 on this machine is occupied by another project's dev server (D:\Excalidraw); Vite falls back silently~~ — RESOLVED 2026-12-07 via `strictPort: true`
-- [ ] P3 backlog remaining (from the 2026-12-07 UX inspection): none — multi-select/delete, Present mode, and the chat/refine tab are all done
-- [x] ~~Observation 2026-12-07: a cancelled *running* job still completes~~ — FIXED 2026-12-08: `setStage` terminal-status stickiness + gated completion path in `jobs.ts`; regression test `tests/unit/jobs-cancel-race.test.ts`.
-- [ ] Observation 2026-12-07: tinyllama:latest produces invalid JSON on refine prompts (parse error at token 187) — the repair attempt did not recover. Confirms PRD §6.1 model gating is needed before enabling refine for small models; the failure path itself works (diagnostics surfaced, no crash).
+- [x] ~~Storage & backup buttons unimplemented~~ — IMPLEMENTED 2026-12-08: backup envelope, API routes, SettingsPage wiring, 6 integration tests
+- [x] ~~Port 5173 collision (D:\Excalidraw)~~ — RESOLVED 2026-12-07 via `strictPort: true`
+- [x] ~~Cancelled *running* job still completes~~ — FIXED 2026-12-08: terminal-status stickiness + gated completion in `jobs.ts`; regression test `tests/unit/jobs-cancel-race.test.ts`
+- [x] ~~P3 backlog (multi-select/delete, Present mode, chat refine)~~ — DONE 2026-12-07
 
 ## Decisions log
 - 2026-12-06 — ELK pins: ELK's bundled algorithms ignore per-node fixed positions (`elk.fixedPosition` and node x/y are both ignored by `layered`; verified empirically). User pins are applied as a post-layout override in useElkLayout.applyPins, which also re-anchors edge endpoints. Do not try to feed pins to ELK as layout options.
@@ -92,6 +131,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 - 2026-12-08 — Mermaid label escaping: use HTML entities (`&quot;`), not `#quot;`. `#quot;` is Mermaid's *HTML-entity-in-text* form for a different context and does not round-trip through the flowchart tokenizer the way the entities do. Both directions live in `packages/shared/src/mermaid.ts` (`escapeLabel`/`unescapeLabel`) and must stay symmetric.
 - 2026-12-08 — Mermaid import: track *explicitly declared* node ids in their own set. Sharing one set with edge endpoints makes the implicit-node backfill dead code (every endpoint is already "known"), so bare `a --> b` silently produced zero nodes.
 - 2026-12-08 — `@smart-diagram/shared` resolves to `dist/`, so tests exercise the compiled output. After editing `packages/shared/src/**`, run `npm run build -w packages/shared` before `npm test` or you test the previous build.
+- 2026-12-08 — web `client.ts` type re-exports: a type name listed only in an `export type { ... } from` block is NOT in scope for the module's own value expressions (TS2304 "Cannot find name" under the bundler resolver). Import such types in the value `import type` block and re-export them separately.
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.
