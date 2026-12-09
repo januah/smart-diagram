@@ -32,6 +32,8 @@ export interface EnqueueInput {
   kind: "generate" | "refine";
   prompt: string;
   diagramType?: string;
+  /** Explicit per-request model choice counts as user approval and bypasses
+   *  the probe gate (PRD §6.1: fallback only with user approval). */
   model?: string;
   baseRevisionId?: string;
   instruction?: string;
@@ -202,6 +204,28 @@ async function runJob(jobId: string): Promise<void> {
 
   setStage(internal, "probing_model", "running");
   const probe = await probeModel(model, settings.ollamaUrl);
+
+  // Model gating (PRD §6.1): a model whose capability probe produced
+  // schema-invalid structured output is rejected before burning an inference
+  // run — unless the request explicitly selected the model (user approval) or
+  // the gate is disabled in settings.
+  if (
+    settings.enforceProbeGate &&
+    probe.probed &&
+    !probe.structuredOutputOk &&
+    payload.model === undefined
+  ) {
+    fail(
+      internal,
+      "model_failed_probe",
+      `model "${model}" failed the structured-output capability probe (${probe.error ?? "invalid output"}); ` +
+        "select a model explicitly for this request, or set enforceProbeGate=false via PATCH /api/v1/settings",
+      undefined,
+    );
+    releaseCount();
+    return;
+  }
+
   internal.detail.metrics = { model, attempts: 0 };
 
   const messages = [
@@ -328,8 +352,9 @@ async function runJob(jobId: string): Promise<void> {
   releaseCount();
   emit(jobId);
 
-  // Probe result informs future model gating (PRD §6.1); not enforced yet.
-  if (!probe.structuredOutputOk) {
+  // Job completed despite a failed probe: the gate was off or the user overrode
+  // the model explicitly — keep the signal for diagnostics.
+  if (probe.probed && !probe.structuredOutputOk) {
     console.warn(`[jobs] model ${model} failed capability probe but was used for job ${jobId}`);
   }
 

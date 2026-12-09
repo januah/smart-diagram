@@ -79,7 +79,7 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Verified green: typecheck, lint, 79/79 tests.
 
 ### A. Housekeeping / verification
-- [ ] Commit the backup & storage work (was uncommitted as of 2026-12-09: backup envelope, backupService, /backup routes, SettingsPage wiring, 6 integration tests)
+- [x] ~~Commit the backup & storage work~~ — COMMITTED 2026-12-09 (b5ed8fe)
 - [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested
 - [ ] SQLite-vs-Postgres divergence: PRD §5.1 says SQLite, implementation uses PostgreSQL (`apps/api/src/db/config.ts`). Decide: amend PRD or add SQLite.
 
@@ -96,7 +96,8 @@ Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Ve
 - [ ] FR-01 partial: duplicate/archive actions not verified against the API surface
 
 ### D. Model quality / gating (PRD §6.1)
-- [ ] Implement per-model capability probe (minimal schema round-trip) before enabling refine/generate for a model; tinyllama:latest produces invalid JSON on refine prompts (parse error at token 187), repair did not recover. Failure path itself works (diagnostics surfaced, no crash).
+- [x] Implement per-model capability probe gating — DONE 2026-12-09: `enforceProbeGate` setting (env `ENFORCE_PROBE_GATE`, default true; PATCH-able); worker fails fast with diagnostics code `model_failed_probe` when the active model failed its probe, unless the request explicitly selects a model (user-approval override, per PRD). Settings toggle in Generation section. 3 regression tests (`tests/unit/probe-gate.test.ts`). Probe itself already existed (`apps/api/src/ollama/probe.ts`).
+- [ ] tinyllama:latest still produces invalid JSON on refine prompts — gating now surfaces this as `model_failed_probe` instead of burning inference, but a *passing-but-weak* model can still fail real prompts. Model comparison/benchmark harness (AC-11) remains open.
 
 ### E. Acceptance tests not yet executed / deliverables
 - [ ] AC-01: 20 curated prompts, ≥18/20 valid after ≤1 repair, no dangling references

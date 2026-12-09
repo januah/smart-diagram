@@ -25,4 +25,8 @@ export const env = {
   maxTerminalJobs: intFromEnv("MAX_TERMINAL_JOBS", 100),
   /** How long a finished job record is retained, ms (default 30 min). */
   terminalJobTtlMs: intFromEnv("TERMINAL_JOB_TTL_MS", 30 * 60 * 1000),
+  /** Model gating (PRD §6.1): reject requests whose model failed the capability
+   *  probe, unless the request explicitly selects a model (user override). */
+  enforceProbeGate:
+    (process.env.ENFORCE_PROBE_GATE?.trim().toLowerCase() || "true") !== "false",
 };

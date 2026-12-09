@@ -21,6 +21,7 @@ function defaultSettings(): AppSettings {
     maxUploadMb: env.maxUploadMb,
     activeModel: env.activeModel !== "" ? env.activeModel : null,
     concurrency: env.generationConcurrency,
+    enforceProbeGate: env.enforceProbeGate,
   };
 }
 
@@ -97,6 +98,14 @@ export function patchSettings(patch: Record<string, unknown>): { settings?: AppS
       next.concurrency = v;
     } else {
       errors.push("concurrency must be an integer between 1 and 8");
+    }
+  }
+  if ("enforceProbeGate" in patch) {
+    const v = patch.enforceProbeGate;
+    if (typeof v === "boolean") {
+      next.enforceProbeGate = v;
+    } else {
+      errors.push("enforceProbeGate must be a boolean");
     }
   }
 

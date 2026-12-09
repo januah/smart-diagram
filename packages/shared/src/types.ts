@@ -142,6 +142,13 @@ export interface AppSettings {
   maxUploadMb: number;
   activeModel: string | null;
   concurrency: number;
+  /**
+   * Model gating (PRD §6.1): when true, a generation/refine request whose model
+   * has been probed and failed structured-output validation is rejected instead
+   * of burning an inference run. Default true; explicit per-request `model`
+   * selection is always an override (PRD: fallback only with user approval).
+   */
+  enforceProbeGate: boolean;
 }
 
 export interface OllamaModelDetail {

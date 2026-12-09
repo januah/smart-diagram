@@ -30,6 +30,7 @@ export function SettingsPage() {
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [maxUploadMb, setMaxUploadMb] = useState(10);
+  const [enforceProbeGate, setEnforceProbeGate] = useState(true);
   const [grid, setGrid] = useState(true);
   const [logMetrics, setLogMetrics] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -49,6 +50,7 @@ export function SettingsPage() {
         if (cancelled) return;
         setOllamaUrl(s.ollamaUrl);
         setMaxUploadMb(s.maxUploadMb);
+        setEnforceProbeGate(s.enforceProbeGate);
         if (s.activeModel) setDefaultModel(s.activeModel);
       })
       .catch(() => undefined);
@@ -64,6 +66,7 @@ export function SettingsPage() {
       await api.patchSettings({
         ollamaUrl,
         maxUploadMb,
+        enforceProbeGate,
         ...(defaultModel ? { activeModel: defaultModel } : {}),
       });
       setSaveState('saved');
@@ -277,6 +280,20 @@ export function SettingsPage() {
               <label className="flex items-end pb-1 gap-2 cursor-pointer">
                 <input type="checkbox" defaultChecked className="accent-blue-600" /> One inference job at a time (queue the rest)
               </label>
+              <Field
+                label="Enforce probe gate"
+                hint="PRD §6.1: reject generation requests whose active model failed the structured-output capability probe. Explicitly selecting a model for a request always overrides the gate."
+              >
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enforceProbeGate}
+                    onChange={(e) => setEnforceProbeGate(e.target.checked)}
+                    className="accent-blue-600"
+                  />
+                  Gate requests on the capability probe
+                </label>
+              </Field>
             </div>
           </section>
 
