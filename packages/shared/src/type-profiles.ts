@@ -1,0 +1,156 @@
+/**
+ * Type-specific semantic profiles for the canonical document (PRD FR-11, §7).
+ *
+ * The canonical DiagramDocument stays the single envelope for every diagram
+ * type; each type adds meaning through its `variant` field and a small set of
+ * typed, additive rules (FR-11 / risk "Type adapters lose semantics"):
+ *
+ *  - erd:      nodes = entities (label = entity name); edges carry
+ *              cardinality via `variant.cardinality` ("1:1" | "1:N" | "N:M").
+ *  - sequence: nodes = participants; edge order encodes message order
+ *              (layout.direction "TB" = vertical lifelines, message arrows
+ *              left→right in document order); edge.variant.sequenceKind
+ *              classifies fragments ("request" | "reply" | "create" | "delete").
+ *  - bpmn:     nodes carry `variant.elementType`
+ *              ("startEvent" | "endEvent" | "task" | "gateway" | "lane");
+ *              groups of kind "lane" are pools/lanes.
+ *
+ * Rules are additive: they must never drop or contradict base-document
+ * semantics (PRD: adapters must not silently drop semantics). Every rule is
+ * checkable against the base schema, so a profile-valid document is also a
+ * valid DiagramDocument.
+ */
+
+import type { DiagramDocument } from "./diagram-schema.js";
+import type { ValidationResult } from "./types.js";
+
+export const CARDINALITIES = ["1:1", "1:N", "N:M"] as const;
+export type Cardinality = (typeof CARDINALITIES)[number];
+
+export const SEQUENCE_KINDS = ["request", "reply", "create", "delete"] as const;
+export type SequenceKind = (typeof SEQUENCE_KINDS)[number];
+
+export const BPMN_ELEMENT_TYPES = [
+  "startEvent",
+  "endEvent",
+  "task",
+  "gateway",
+  "lane",
+] as const;
+export type BpmnElementType = (typeof BPMN_ELEMENT_TYPES)[number];
+
+export type TypeVariant =
+  | { cardinality: Cardinality }
+  | { sequenceKind: SequenceKind }
+  | { elementType: BpmnElementType }
+  | Record<string, unknown>;
+
+/**
+ * Narrow a node/edge `variant` to a known profile field. Returns undefined when
+ * the field is absent or has the wrong type — renderers must treat an unknown
+ * or missing variant as "no extra semantics", never as an error.
+ */
+export function readCardinality(variant: unknown): Cardinality | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).cardinality;
+    if (typeof v === "string" && (CARDINALITIES as readonly string[]).includes(v)) {
+      return v as Cardinality;
+    }
+  }
+  return undefined;
+}
+
+export function readSequenceKind(variant: unknown): SequenceKind | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).sequenceKind;
+    if (typeof v === "string" && (SEQUENCE_KINDS as readonly string[]).includes(v)) {
+      return v as SequenceKind;
+    }
+  }
+  return undefined;
+}
+
+export function readElementType(variant: unknown): BpmnElementType | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).elementType;
+    if (typeof v === "string" && (BPMN_ELEMENT_TYPES as readonly string[]).includes(v)) {
+      return v as BpmnElementType;
+    }
+  }
+  return undefined;
+}
+
+export interface TypeSemanticCheck {
+  valid: boolean;
+  errors: ValidationResult["errors"];
+}
+
+/**
+ * Semantic (not schema) checks for type variants. Schema-validity is a separate,
+ * prior gate; these checks encode the FR-11 invariants per diagram type:
+ *
+ *  - erd: every edge must carry a cardinality; unknown cardinalities are
+ *    rejected (silent semantic loss is not allowed — PRD FR-16 principle).
+ *  - sequence: every message edge must classify its sequenceKind; the layout
+ *    direction hint must be a vertical orientation ("TB"/"TD"/"DOWN") so the
+ *    renderer can draw lifelines.
+ *  - bpmn: every node must declare an elementType; at least one startEvent and
+ *    one endEvent must exist (a flow without endpoints has no valid semantics).
+ */
+export function checkTypeSemantics(document: DiagramDocument): TypeSemanticCheck {
+  const errors: ValidationResult["errors"] = [];
+  const type = document.diagram?.type;
+
+  if (type === "erd") {
+    document.edges.forEach((edge, i) => {
+      if (!readCardinality(edge.variant)) {
+        errors.push({
+          path: `/edges/${edge.id ?? i}/variant`,
+          code: "erd_cardinality_required",
+          message: "ERD relationships must declare variant.cardinality (1:1 | 1:N | N:M)",
+        });
+      }
+    });
+  }
+
+  if (type === "sequence") {
+    document.edges.forEach((edge, i) => {
+      if (!readSequenceKind(edge.variant)) {
+        errors.push({
+          path: `/edges/${edge.id ?? i}/variant`,
+          code: "sequence_kind_required",
+          message: "Sequence messages must declare variant.sequenceKind (request | reply | create | delete)",
+        });
+      }
+    });
+    const dir = (document.layout?.direction ?? "TB").toUpperCase();
+    if (!["TB", "TD", "DOWN", "U", "UP"].includes(dir)) {
+      errors.push({
+        path: "/layout/direction",
+        code: "sequence_direction",
+        message: "Sequence diagrams lay out participants horizontally and messages downward; use layout.direction TB (or TD/DOWN)",
+      });
+    }
+  }
+
+  if (type === "bpmn") {
+    const elementTypes = document.nodes.map((n) => readElementType(n.variant));
+    document.nodes.forEach((node, i) => {
+      if (!elementTypes[i]) {
+        errors.push({
+          path: `/nodes/${node.id ?? i}/variant`,
+          code: "bpmn_element_type_required",
+          message: "BPMN nodes must declare variant.elementType (startEvent | endEvent | task | gateway | lane)",
+        });
+      }
+    });
+    if (!elementTypes.includes("startEvent")) {
+      errors.push({ path: "/nodes", code: "bpmn_start_event_required", message: "BPMN diagram has no startEvent node" });
+    }
+    if (!elementTypes.includes("endEvent")) {
+      errors.push({ path: "/nodes", code: "bpmn_end_event_required", message: "BPMN diagram has no endEvent node" });
+    }
+  }
+
+  return { valid: errors.length === 0, errors };
+}

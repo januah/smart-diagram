@@ -81,6 +81,12 @@ export interface DocumentNode {
   shape?: string;
   color?: string;
   notes?: string;
+  /**
+   * Type-specific semantics (FR-11): ERD entity metadata, BPMN element type,
+   * etc. Free-form by design; readers must tolerate unknown shapes. See
+   * type-profiles.ts for the typed accessors and semantic checks.
+   */
+  variant?: Record<string, unknown>;
 }
 
 export interface DocumentEdge {
@@ -92,6 +98,8 @@ export interface DocumentEdge {
   style?: "solid" | "dashed" | "dotted";
   /** Directedness of the connection semantics. */
   directed?: boolean;
+  /** Type-specific semantics (FR-11), e.g. ERD cardinality or sequence kind. */
+  variant?: Record<string, unknown>;
 }
 
 export interface LayoutPin {
@@ -205,6 +213,7 @@ export const diagramDocumentSchema = {
           shape: { type: "string" },
           color: { type: "string" },
           notes: { type: "string" },
+          variant: { type: "object", additionalProperties: true },
         },
       },
     },
@@ -222,6 +231,7 @@ export const diagramDocumentSchema = {
           kind: { type: "string" },
           style: { type: "string", enum: ["solid", "dashed", "dotted"] },
           directed: { type: "boolean" },
+          variant: { type: "object", additionalProperties: true },
         },
       },
     },

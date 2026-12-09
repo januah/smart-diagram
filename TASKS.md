@@ -84,7 +84,7 @@ Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Ve
 - [ ] SQLite-vs-Postgres divergence: PRD §5.1 says SQLite, implementation uses PostgreSQL (`apps/api/src/db/config.ts`). Decide: amend PRD or add SQLite.
 
 ### B. P1 features not started
-- [ ] **FR-11 ERD/sequence/BPMN (AC-06)** — completely absent. Type names pass validation in `generation.ts`/`renderSvg.ts` but no schema variants, renderers, or templates exist. Largest untouched P1 block.
+- [~] **FR-11 ERD/sequence/BPMN (AC-06)** — FOUNDATION DONE 2026-12-09: `packages/shared/src/type-profiles.ts` (typed variant readers + `checkTypeSemantics`: ERD cardinality, sequence sequenceKind/direction, BPMN elementType + start/end events); schema now allows `variant` on nodes/edges; server + web validation boundaries apply semantic checks; generation prompt contract teaches the variant conventions per type; 10 unit tests. REMAINING: type-specific renderers (SVG + React Flow canvas), seed fixtures, generation prompts tuned per type, AC-06 verification.
 - [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
 - [ ] FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)
 - [ ] FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search

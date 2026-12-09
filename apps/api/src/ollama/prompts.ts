@@ -35,6 +35,13 @@ const CONTRACT = [
   "5. Every id must be stable, unique and NOT derived from a mutable display name (ids are semantic keys).",
   "6. Group membership via node.groupId must reference an existing group id; edge source/target must reference existing node ids.",
   "7. Use the enum values exactly: node.kind, group.kind, diagram.type as defined in the schema.",
+  "8. Type-specific semantics (diagram.type) MUST be encoded via the `variant` object:",
+  "   - erd: every edge carries \"variant\": {\"cardinality\": \"1:1\" | \"1:N\" | \"N:M\"}; entity names are node labels.",
+  "   - sequence: participants are nodes; every message edge carries \"variant\": {\"sequenceKind\": \"request\" | \"reply\" | \"create\" | \"delete\"};",
+  "     document order of edges is message order; set layout.direction to \"TB\".",
+  "   - bpmn: every node carries \"variant\": {\"elementType\": \"startEvent\" | \"endEvent\" | \"task\" | \"gateway\" | \"lane\"};",
+  "     include at least one startEvent and one endEvent; pools/lanes are groups with kind \"lane\".",
+  "   Unknown diagram.type values fall back to architecture semantics; do not invent new variant fields.",
 ].join("\n");
 
 export interface GeneratePromptInput {
