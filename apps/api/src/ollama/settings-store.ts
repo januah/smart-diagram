@@ -3,6 +3,9 @@
  *
  * Small JSON file under apps/api/data/settings.json, created on demand.
  * data/ is gitignored at runtime. Allowed keys only; patches are validated.
+ *
+ * The path can be redirected with SETTINGS_FILE so the test suite never writes
+ * to the live settings file (probe-gate.test.ts patches activeModel).
  */
 
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
@@ -13,7 +16,7 @@ import { env } from "../env.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = join(here, "..", "..", "data");
-const SETTINGS_FILE = join(DATA_DIR, "settings.json");
+const SETTINGS_FILE = process.env.SETTINGS_FILE?.trim() || join(DATA_DIR, "settings.json");
 
 function defaultSettings(): AppSettings {
   return {

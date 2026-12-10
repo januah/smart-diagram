@@ -10,5 +10,11 @@ export default defineConfig({
     maxWorkers: 1,
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    env: {
+      // The settings store persists to a JSON file; keep the test suite off the
+      // developer's live settings.json instead of leaving probe-gate values
+      // (e.g. activeModel "gated-model") behind in the running API.
+      SETTINGS_FILE: "tests/.tmp-settings.json",
+    },
   },
 });

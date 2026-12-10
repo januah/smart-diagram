@@ -66,10 +66,24 @@ function normalizeAttachmentIds(value: unknown): string[] {
   return ids;
 }
 
+/**
+ * Reject a job whose target diagram does not exist. Without this the job is
+ * accepted (202) and then fails deep inside the worker with a diagnostics error
+ * that blames the model rather than the missing resource, and PRD §8 specifies
+ * 404 for a missing diagram.
+ */
+async function requireDiagram(diagramId: string, res: Response): Promise<boolean> {
+  const { getDiagram } = await import("../db/diagramsRepo.js");
+  const diagram = await getDiagram(diagramId);
+  if (diagram) return true;
+  err(res, 404, "not_found", `diagram ${diagramId} not found`);
+  return false;
+}
+
 // --- POST /api/diagrams/:id/generate -------------------------------------
 // Mounted at /api/diagrams by server.ts, but also reachable via the legacy
 // /api/generation/* alias (see aliasRouter below).
-function handleGenerate(req: Request, res: Response): void {
+async function handleGenerate(req: Request, res: Response): Promise<void> {
   const diagramId = req.params.id!;
   const body = (req.body ?? {}) as { prompt?: unknown; diagramType?: unknown; model?: unknown; attachmentIds?: unknown };
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
@@ -77,6 +91,7 @@ function handleGenerate(req: Request, res: Response): void {
     err(res, 400, "invalid_request", "prompt is required");
     return;
   }
+  if (!(await requireDiagram(diagramId, res))) return;
   const diagramType = isDiagramType(body.diagramType) ? body.diagramType : "architecture";
   const model = typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : undefined;
   const attachmentIds = normalizeAttachmentIds(body.attachmentIds);
@@ -93,7 +108,7 @@ function handleGenerate(req: Request, res: Response): void {
 }
 
 // --- POST /api/diagrams/:id/refine ---------------------------------------
-function handleRefine(req: Request, res: Response): void {
+async function handleRefine(req: Request, res: Response): Promise<void> {
   const diagramId = req.params.id!;
   const body = (req.body ?? {}) as {
     instruction?: unknown;
@@ -108,6 +123,7 @@ function handleRefine(req: Request, res: Response): void {
     err(res, 400, "invalid_request", "instruction is required");
     return;
   }
+  if (!(await requireDiagram(diagramId, res))) return;
   const baseRevisionId =
     typeof body.baseRevisionId === "string" && body.baseRevisionId.trim() !== "" ? body.baseRevisionId.trim() : undefined;
   const selectedIds = Array.isArray(body.selectedIds)
@@ -242,8 +258,12 @@ function handleCancel(req: Request, res: Response): void {
 }
 
 // --- PRD shapes (full paths; see paths.ts) ---------------------------------
-both("post", "/diagrams/:id/generate", handleGenerate);
-both("post", "/diagrams/:id/refine", handleRefine);
+both("post", "/diagrams/:id/generate", (req, res, next) => {
+  handleGenerate(req, res).catch(next);
+});
+both("post", "/diagrams/:id/refine", (req, res, next) => {
+  handleRefine(req, res).catch(next);
+});
 both("post", "/diagrams/:id/apply", (req, res, next) => {
   handleApply(req, res).catch(next);
 });

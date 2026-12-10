@@ -152,14 +152,16 @@ function NodeHandles({ selected }: { selected: boolean }) {
   );
 }
 
-/** FR-13 drill-down badge, shown only on nodes that resolve to another diagram. */
+/** FR-13 drill-down badge, shown only on nodes that resolve to another diagram.
+ *  Carries `data-linked-from` (not `data-node-id`) so the node id attribute
+ *  stays unique in the DOM — tests and callers can select a node by id. */
 function LinkBadge({ nodeId, linkedTo, onDrillDown }: { nodeId?: string; linkedTo?: string; onDrillDown?: LeafData['onDrillDown'] }) {
   if (!nodeId || !linkedTo || !onDrillDown) return null;
   return (
     <button
       type="button"
       className="sd-drill"
-      data-node-id={nodeId}
+      data-linked-from={nodeId}
       data-linked-to={linkedTo}
       title={`Open the linked diagram (${linkedTo})`}
       onClick={(e) => {
@@ -347,6 +349,7 @@ function ErdEntityNode({ data }: NodeProps) {
       <NodeHandles selected={d.selected} />
       <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
       <div
+        data-part="erd-header"
         style={{
           background: TOKEN.vpcFill,
           color: '#1F2937',

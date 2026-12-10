@@ -71,7 +71,9 @@ async function run() {
 
   const erd = await page.evaluate(() => {
     const entities = [...document.querySelectorAll('[data-type="erd-entity"]')];
-    const headers = entities.map((el) => el.querySelector("div")?.textContent ?? "");
+    // Query by the stable part hook, not by child index: leaf nodes also render
+    // React Flow connection handles as their first children.
+    const headers = entities.map((el) => el.querySelector('[data-part="erd-header"]')?.textContent ?? "");
     const body = document.body.textContent ?? "";
     return {
       entityCount: entities.length,

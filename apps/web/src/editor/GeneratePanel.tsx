@@ -168,11 +168,18 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
       setError('Open a diagram first — generation needs a target diagram.');
       return;
     }
+    // The server rejects an empty prompt with 400 invalid_request; catch it here
+    // so the panel explains what is missing instead of surfacing a raw status.
+    const trimmed = prompt.trim();
+    if (!trimmed) {
+      setError('Describe the diagram first — the prompt cannot be empty.');
+      return;
+    }
     setError(null);
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
       const started = await api.startGeneration(diagramId, {
-        prompt,
+        prompt: trimmed,
         ...(model ? { model } : {}),
         ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.id) } : {}),
       });
@@ -384,6 +391,7 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
               onClick={() => void startGeneration()}
               className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning}
+              title={prompt.trim() ? 'Start a generation job' : 'Enter a prompt first'}
             >
               <Sparkles className="w-4 h-4" /> Generate
             </button>

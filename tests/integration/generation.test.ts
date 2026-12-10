@@ -102,3 +102,66 @@ describe("generation apply route error mapping (PRD §8)", () => {
     expect(res.body.error.code).toBe("stale_revision");
   });
 });
+
+/**
+ * POST /generate and /refine must reject a job whose target diagram does not
+ * exist. Without that guard the job is accepted (202) and fails later inside the
+ * worker with a diagnostics code that blames the model, which sends the user
+ * after the wrong cause (PRD §8: 404 for a missing resource).
+ */
+describe("generation job target validation (PRD §8)", () => {
+  let app: Express;
+  let db: TestDb;
+  const missing = "00000000-0000-0000-0000-000000000000";
+
+  beforeAll(async () => {
+    db = await bootstrapTestDb("smart_diagram_test_generation_targets");
+    await cleanDatabase(db.pool);
+    app = createTestApp();
+    app.use(generationRouter);
+  });
+
+  afterAll(async () => {
+    await teardownTestDb(db.pool);
+  });
+
+  it("returns 404 for generate on an unknown diagram", async () => {
+    const res = await request(app)
+      .post(`/api/v1/diagrams/${missing}/generate`)
+      .send({ prompt: "draw an architecture" })
+      .expect(404);
+    expect(res.body.error.code).toBe("not_found");
+  });
+
+  it("returns 404 for refine on an unknown diagram", async () => {
+    const res = await request(app)
+      .post(`/api/v1/diagrams/${missing}/refine`)
+      .send({ instruction: "rename the database node" })
+      .expect(404);
+    expect(res.body.error.code).toBe("not_found");
+  });
+
+  it("still returns 400 for an empty prompt before checking the diagram", async () => {
+    // Input validation is the cheaper check and runs first; both are errors, but
+    // the prompt case is a client bug worth naming precisely.
+    const res = await request(app)
+      .post(`/api/v1/diagrams/${missing}/generate`)
+      .send({ prompt: "   " })
+      .expect(400);
+    expect(res.body.error.code).toBe("invalid_request");
+  });
+
+  it("accepts a job for a diagram that exists", async () => {
+    const project = await request(app).post("/api/projects").send({ name: "Target project" }).expect(201);
+    const diagram = await request(app)
+      .post(`/api/projects/${project.body.id}/diagrams`)
+      .send({ name: "d", type: "architecture" })
+      .expect(201);
+    const res = await request(app)
+      .post(`/api/v1/diagrams/${diagram.body.id}/generate`)
+      .send({ prompt: "draw an architecture" })
+      .expect(202);
+    expect(res.body.jobId).toBeTruthy();
+    expect(res.body.diagramId).toBe(diagram.body.id);
+  });
+});
