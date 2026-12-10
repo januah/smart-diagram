@@ -98,7 +98,7 @@ function flatten(elkNode: ElkNode, parentId: string | undefined, out: LayoutResu
       width: elkNode.width ?? 0,
       height: elkNode.height ?? 0,
     };
-    if (elkNode.children && elkNode.children.length && elkNode.id !== 'root') {
+    if (elkNode.children && elkNode.children.length > 0 && elkNode.id !== 'root') {
       // Compound node: a group frame.
       out.groups.push({ id: elkNode.id, parentId, ...box });
     } else if (elkNode.id !== 'root') {
@@ -138,7 +138,9 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (!document || document.nodes.length === 0) {
+    // A collapsed group yields a new document object (visibility-only change);
+    // treat an empty-content document as "nothing to lay out".
+    if (!document || (document.nodes.length === 0 && document.groups.length === 0)) {
       setResult(EMPTY);
       return;
     }

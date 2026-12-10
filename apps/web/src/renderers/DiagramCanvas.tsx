@@ -22,6 +22,8 @@ import {
   ReactFlowProvider,
   Background,
   useReactFlow,
+  Handle,
+  Position,
   type EdgeProps,
   type EdgeTypes,
   type Node,
@@ -68,6 +70,17 @@ export interface DiagramCanvasProps {
   onSelectionChange?: (nodeIds: string[]) => void;
   /** Called when a leaf node is dragged to a new position (flow coords). */
   onNodeMoved?: (nodeId: string, x: number, y: number) => void;
+  /** FR-13: resolve a node's linked-diagram reference to a real diagram id.
+   *  Nodes whose reference resolves get a drill-down affordance. */
+  resolveLink?: (variant: unknown) => string | undefined;
+  /** FR-13: called when a linked node is activated (Enter or the ↳ button). */
+  onDrillDown?: (nodeId: string, linkedDiagramId: string) => void;
+  /** FR-13: group ids the user collapsed (rendered as summary frames). */
+  collapsedGroups?: readonly string[];
+  /** FR-13: hidden-descendant count per collapsed group, for the summary chip. */
+  collapsedCounts?: Record<string, number>;
+  /** FR-13: called when a group frame's collapse toggle is clicked. */
+  onToggleGroupCollapsed?: (groupId: string) => void;
   /** Show/hide the dotted background grid (toolbar toggle). */
   showGrid?: boolean;
   className?: string;
@@ -105,9 +118,71 @@ function groupStyle(kind: string): GroupStyle {
 /* ------------------------------------------------------------------ */
 
 interface LeafData {
+  /** Document node id; carried on data so the badge and DOM can reference it. */
+  id?: string;
   label: string;
   subtitle?: string;
   selected: boolean;
+  /** FR-13: a resolved drill-down target id, when this node links elsewhere. */
+  linkedTo?: string;
+  onDrillDown?: (nodeId: string, linkedDiagramId: string) => void;
+}
+
+/**
+ * Connection anchors for leaf nodes. Without handles React Flow cannot attach
+ * an edge ("Couldn't create edge for source handle id: null"), so edges were
+ * declared but never drawn on the canvas — these make the routing visible.
+ * They are rendered at low opacity and highlighted with the node.
+ */
+function NodeHandles({ selected }: { selected: boolean }) {
+  const style = {
+    opacity: selected ? 0.9 : 0.35,
+    width: 6,
+    height: 6,
+    background: selected ? TOKEN.selected : TOKEN.connector,
+    border: 'none',
+  };
+  return (
+    <>
+      <Handle id="l-in" type="target" position={Position.Left} style={style} />
+      <Handle id="l-out" type="source" position={Position.Right} style={style} />
+      <Handle id="t-in" type="target" position={Position.Top} style={style} />
+      <Handle id="b-in" type="target" position={Position.Bottom} style={style} />
+    </>
+  );
+}
+
+/** FR-13 drill-down badge, shown only on nodes that resolve to another diagram. */
+function LinkBadge({ nodeId, linkedTo, onDrillDown }: { nodeId?: string; linkedTo?: string; onDrillDown?: LeafData['onDrillDown'] }) {
+  if (!nodeId || !linkedTo || !onDrillDown) return null;
+  return (
+    <button
+      type="button"
+      className="sd-drill"
+      data-node-id={nodeId}
+      data-linked-to={linkedTo}
+      title={`Open the linked diagram (${linkedTo})`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onDrillDown(nodeId, linkedTo);
+      }}
+      style={{
+        position: 'absolute',
+        top: 2,
+        right: 2,
+        lineHeight: 1,
+        fontSize: 11,
+        padding: '1px 4px',
+        borderRadius: 4,
+        border: '1px solid #BFDBFE',
+        background: '#EFF6FF',
+        color: TOKEN.selected,
+        cursor: 'pointer',
+      }}
+    >
+      ↳
+    </button>
+  );
 }
 
 function ServiceCardNode({ data }: NodeProps) {
@@ -129,9 +204,11 @@ function ServiceCardNode({ data }: NodeProps) {
     lineHeight: 1.3,
     boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}33` : 'none',
     overflow: 'hidden',
+    position: 'relative',
   };
   return (
-    <div style={style} title={d.label}>
+    <div style={style} title={d.label} data-node-id={d.id}>
+      <NodeHandles selected={d.selected} />
       <div style={{ fontWeight: 600, color: '#1F2937', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
         {d.label}
       </div>
@@ -140,12 +217,17 @@ function ServiceCardNode({ data }: NodeProps) {
           {d.subtitle}
         </div>
       )}
+      <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
     </div>
   );
 }
 
 interface GroupData {
   label: string;
+  groupId?: string;
+  /** Hidden descendant count — the collapsed group renders as a summary chip. */
+  hiddenCount?: number;
+  onToggle?: (groupId: string) => void;
 }
 
 function GroupFrameNode({ data }: NodeProps) {
@@ -162,9 +244,70 @@ function GroupFrameNode({ data }: NodeProps) {
     color: '#374151',
     overflow: 'hidden',
   };
+  const collapsed = d.hiddenCount !== undefined && d.hiddenCount > 0;
   return (
-    <div style={style} data-group-label={d.label}>
-      {d.label}
+    <div
+      style={style}
+      data-group-label={d.label}
+      data-group-id={d.groupId}
+      data-collapsed={collapsed ? 'true' : 'false'}
+    >
+      {collapsed ? (
+        // Collapsed summary: the frame carries no children, so the label doubles
+        // as the expand control (FR-13 expand/collapse).
+        <button
+          type="button"
+          className="sd-expand-group"
+          data-group-id={d.groupId}
+          title={`Expand ${d.label} (${d.hiddenCount} hidden)`}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (d.groupId) d.onToggle?.(d.groupId);
+          }}
+          style={{
+            font: 'inherit',
+            color: 'inherit',
+            background: '#FFFFFFCC',
+            border: `1px dashed ${TOKEN.regionBorder}`,
+            borderRadius: 6,
+            padding: '2px 8px',
+            cursor: 'pointer',
+          }}
+        >
+          ⊞ {d.label} · {d.hiddenCount} hidden
+        </button>
+      ) : (
+        <span className="flex items-center gap-1.5">
+          {/* Collapse control for expanded groups; only rendered when the canvas
+              was given a toggle handler, so decorative frames stay inert. */}
+          {d.groupId && d.onToggle && (
+            <button
+              type="button"
+              className="sd-collapse-group"
+              data-group-id={d.groupId}
+              title={`Collapse ${d.label}`}
+              aria-label={`Collapse ${d.label}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                d.onToggle?.(d.groupId!);
+              }}
+              style={{
+                font: 'inherit',
+                color: '#6B7280',
+                background: '#FFFFFFCC',
+                border: '1px solid #D8DEE8',
+                borderRadius: 4,
+                lineHeight: 1,
+                padding: '1px 5px',
+                cursor: 'pointer',
+              }}
+            >
+              ⊟
+            </button>
+          )}
+          {d.label}
+        </span>
+      )}
     </div>
   );
 }
@@ -175,6 +318,7 @@ function GroupFrameNode({ data }: NodeProps) {
 
 interface TypedData extends LeafData {
   variant?: Record<string, unknown>;
+  id?: string;
 }
 
 /** ERD entity table: title bar + field rows with PK/FK markers. */
@@ -196,9 +340,12 @@ function ErdEntityNode({ data }: NodeProps) {
     display: 'flex',
     flexDirection: 'column',
     background: TOKEN.nodeFill,
+    position: 'relative',
   };
   return (
-    <div style={wrapper} title={d.label} data-type="erd-entity">
+    <div style={wrapper} title={d.label} data-type="erd-entity" data-node-id={d.id}>
+      <NodeHandles selected={d.selected} />
+      <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
       <div
         style={{
           background: TOKEN.vpcFill,
@@ -250,10 +397,12 @@ function BpmnEventNode({ data }: NodeProps) {
   };
   return (
     <div
-      style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
       title={d.label}
       data-type="bpmn-event"
+      data-node-id={d.id}
     >
+      <NodeHandles selected={d.selected} />
       <span
         style={{
           fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
@@ -294,7 +443,8 @@ function BpmnGatewayNode({ data }: NodeProps) {
     justifyContent: 'center',
   };
   return (
-    <div style={wrapper} title={d.label} data-type="bpmn-gateway">
+    <div style={{ ...wrapper, position: 'relative' }} title={d.label} data-type="bpmn-gateway" data-node-id={d.id}>
+      <NodeHandles selected={d.selected} />
       <div style={diamond}>
         <span
           style={{
@@ -333,11 +483,13 @@ function buildOrthogonalPath(points: { x: number; y: number }[]): string {
 }
 
 function OrthogonalEdge(props: EdgeProps) {
-  const { id, data, style: edgeStyle, selected, markerEnd } = props;
+  const { id, source, target, data, style: edgeStyle, selected, markerEnd } = props;
   const points = (data as { points?: { x: number; y: number }[] } | undefined)?.points ?? [];
+  // FR-13 path highlighting: an edge incident to the current selection is drawn
+  // in the selection token so the user sees which paths the node participates in.
   const stroke = selected ? TOKEN.selected : TOKEN.connector;
   return (
-    <g data-id={id}>
+    <g data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
       <path
         d={buildOrthogonalPath(points)}
         fill="none"
@@ -355,7 +507,20 @@ function OrthogonalEdge(props: EdgeProps) {
 /* ------------------------------------------------------------------ */
 
 /** Inner component so it can sit inside <ReactFlowProvider> and use the hook. */
-function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNodeMoved, showGrid = true, className }: DiagramCanvasProps) {
+function CanvasInner({
+  document,
+  layout,
+  onSelectNode,
+  onSelectionChange,
+  onNodeMoved,
+  resolveLink,
+  onDrillDown,
+  collapsedGroups,
+  collapsedCounts,
+  onToggleGroupCollapsed,
+  showGrid = true,
+  className,
+}: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
   const { fitView, zoomTo } = useReactFlow();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -373,24 +538,39 @@ function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNode
   );
   const edgeTypes = useMemo<EdgeTypes>(() => ({ orthogonal: OrthogonalEdge }), []);
 
+  const collapsedSet = useMemo(() => new Set(collapsedGroups ?? []), [collapsedGroups]);
+
   const rfNodes = useMemo<Node[]>(() => {
-    const groupNodes: Node[] = groups.map((g: PositionedGroup) => {
-      const docGroup = document?.groups.find((gr) => gr.id === g.id);
-      const style = groupStyle(docGroup?.kind ?? 'custom');
+    // Group frames come from the *document*, not from the ELK result: ELK reports
+    // no geometry for a compound that has no children, which is exactly the
+    // collapsed-group case, so deriving them from the layout would silently drop
+    // the summary frame. A collapsed group gets a minimal fixed-size frame.
+    const groupNodes: Node[] = (document?.groups ?? []).map((docGroup) => {
+      const laid = groups.find((g: PositionedGroup) => g.id === docGroup.id);
+      const style = groupStyle(docGroup.kind);
+      const isCollapsed = collapsedSet.has(docGroup.id);
+      const width = laid?.width ?? (isCollapsed ? 220 : 0);
+      const height = laid?.height ?? (isCollapsed ? 48 : 0);
+      const position = laid ? { x: laid.x, y: laid.y } : { x: 0, y: 0 };
       return {
-        id: g.id,
+        id: docGroup.id,
         type: 'groupFrame',
-        position: { x: g.x, y: g.y },
-        width: g.width,
-        height: g.height,
-        parentId: g.parentId,
+        position,
+        width,
+        height,
+        parentId: docGroup.parentId,
         expandParent: false,
         selectable: false,
         draggable: false,
-        data: { label: g.id },
+        data: {
+          label: docGroup.label,
+          groupId: docGroup.id,
+          hiddenCount: isCollapsed ? collapsedCounts?.[docGroup.id] ?? 0 : 0,
+          onToggle: onToggleGroupCollapsed,
+        },
         style: {
-          width: g.width,
-          height: g.height,
+          width,
+          height,
           background: style.fill,
           border: `1.5px ${style.dashed ? 'dashed' : 'solid'} ${style.border}`,
         },
@@ -417,24 +597,39 @@ function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNode
         parentId: n.parentId,
         expandParent: false,
         draggable: true,
-        data: { label: docNode?.label ?? n.id, subtitle: docNode?.subtitle, selected: isSelected, variant: docNode?.variant },
+        data: {
+          id: n.id,
+          label: docNode?.label ?? n.id,
+          subtitle: docNode?.subtitle,
+          selected: isSelected,
+          variant: docNode?.variant,
+          linkedTo: resolveLink?.(docNode?.variant),
+          onDrillDown,
+        },
         style: { width: n.width, height: n.height },
         selected: isSelected,
       };
     });
 
     return [...groupNodes, ...leafNodes];
-  }, [document, groups, nodes, selectedIds]);
+  }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown]);
 
   const rfEdges = useMemo(() => {
-    return edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      type: 'orthogonal',
-      data: { points: e.points },
-    }));
-  }, [edges]);
+    return edges.map((e) => {
+      // Path highlighting is selection-derived, not document state: no revision
+      // is written just because the user selected something.
+      const incident = selectedIds.has(e.source) || selectedIds.has(e.target);
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        type: 'orthogonal',
+        data: { points: e.points },
+        selected: incident,
+        style: incident ? { stroke: TOKEN.selected, strokeWidth: 2 } : undefined,
+      };
+    });
+  }, [edges, selectedIds]);
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {

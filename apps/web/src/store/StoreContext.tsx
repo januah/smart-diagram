@@ -13,6 +13,7 @@ import type {
   DiagramSummary,
   ProjectSummary,
 } from '@smart-diagram/shared';
+import { collapseDocument } from '@smart-diagram/shared';
 import type { ModelUiState } from './types';
 import { fakeDiagrams, fakeModels, fakeProjects } from './fakeData';
 import * as api from '../api/client';
@@ -70,6 +71,14 @@ interface StoreValue {
   canUndo: (diagramId: string) => boolean;
   canRedo: (diagramId: string) => boolean;
   defaultModel: ModelUiState | undefined;
+  /** FR-13: ids of groups the user collapsed in a given diagram (per diagram,
+   *  so switching diagrams does not inherit collapse state). */
+  collapsedGroups: (diagramId: string) => string[];
+  /** FR-13: toggle a group's collapse state. View-only — never persisted as a
+   *  revision, because the collapsed set is a viewing preference, not semantics. */
+  toggleGroupCollapsed: (diagramId: string, groupId: string) => void;
+  /** FR-13: the visible document for the canvas (collapsed groups hidden). */
+  viewDocument: (diagramId: string) => DiagramDocument | undefined;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -85,6 +94,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<ModelUiState[]>(fakeModels);
   const [documents, setDocuments] = useState<Record<string, DiagramDocument>>({});
   const [history, setHistory] = useState<Record<string, DocumentHistory>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, string[]>>({});
   const [load, setLoad] = useState<StoreLoadState>({ loading: true, error: null });
   const mounted = useRef(true);
 
@@ -241,6 +251,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const canUndo = useCallback((diagramId: string) => canUndoHistory(history, diagramId), [history]);
   const canRedo = useCallback((diagramId: string) => canRedoHistory(history, diagramId), [history]);
 
+  const toggleGroupCollapsed = useCallback((diagramId: string, groupId: string) => {
+    setCollapsed((prev) => {
+      const current = prev[diagramId] ?? [];
+      const next = current.includes(groupId)
+        ? current.filter((id) => id !== groupId)
+        : [...current, groupId];
+      return { ...prev, [diagramId]: next };
+    });
+  }, []);
+
+  const collapsedGroups = useCallback((diagramId: string): string[] => collapsed[diagramId] ?? [], [collapsed]);
+
+  const viewDocument = useCallback(
+    (diagramId: string): DiagramDocument | undefined => {
+      const doc = documents[diagramId];
+      if (!doc) return undefined;
+      const hide = collapsed[diagramId];
+      return hide && hide.length > 0 ? collapseDocument(doc, hide) : doc;
+    },
+    [documents, collapsed],
+  );
+
   const value = useMemo<StoreValue>(
     () => ({
       projects,
@@ -263,8 +295,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       canUndo,
       canRedo,
       defaultModel: models.find((m) => m.isDefault),
+      collapsedGroups,
+      toggleGroupCollapsed,
+      viewDocument,
     }),
-    [projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo],
+    [projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

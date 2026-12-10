@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ChevronDown,
+  ChevronRight,
   Grid3x3,
   Import as ImportIcon,
   LayoutDashboard,
@@ -22,15 +23,45 @@ import { ShellNav } from '../components/ShellNav';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
+import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
+import { recordVisit, type TrailEntry } from '../store/drillTrail';
 import type { DiagramDocument } from '@smart-diagram/shared';
 
 /** Editor screen (PRD §4.1): top bar, left prompt panel, center canvas, right
- *  inspector, bottom JSON dock. Side panels collapse on narrow viewports. */
+ *  inspector, bottom JSON dock. Side panels collapse on narrow viewports.
+ *
+ * FR-13: the canvas renders a *view* of the document (collapsed groups hidden),
+ * while every edit writes the full stored document, so undo/history stays on
+ * semantics. Sub-diagram drill-down (AC-07) pushes a router entry and records a
+ * breadcrumb trail, so the user can always navigate back to the original view. */
+
+/** Session-scoped drill-down trail (survives route changes, not a reload). */
+let drillTrail: TrailEntry[] = [];
+
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
-  const { getDiagram, getDocument, updateDocument, refresh, undoDocument, redoDocument, canUndo, canRedo, getProject, load } = useStore();
+  const navigate = useNavigate();
+  const {
+    getDiagram,
+    getDocument,
+    updateDocument,
+    refresh,
+    undoDocument,
+    redoDocument,
+    canUndo,
+    canRedo,
+    getProject,
+    load,
+    diagrams,
+    collapsedGroups,
+    toggleGroupCollapsed,
+    viewDocument,
+  } = useStore();
   const diagram = getDiagram(id ?? '');
-  const diagramDocument = getDocument(id ?? '') ?? null;
+  const storedDocument = getDocument(id ?? '') ?? null;
+  // Collapse state hides descendant content on the canvas only; edits below all
+  // operate on the stored document so nothing is lost when a group expands.
+  const diagramDocument = viewDocument(id ?? '') ?? storedDocument;
   const layout = useElkLayout(diagramDocument);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
@@ -153,11 +184,12 @@ export function EditorPage() {
 
   /** Resolve the selected node into inspector-shaped data. */
   const inspectorNode = useMemo<InspectorNode | null>(() => {
-    if (!selectedNodeId || !diagramDocument) return null;
-    const node = diagramDocument.nodes.find((n) => n.id === selectedNodeId);
+    if (!selectedNodeId || !storedDocument) return null;
+    const node = storedDocument.nodes.find((n) => n.id === selectedNodeId);
     if (!node) return null;
-    const group = diagramDocument.groups.find((g) => g.id === node.groupId);
-    const pin = diagramDocument.layout.pins.find((p) => p.nodeId === node.id);
+    const group = storedDocument.groups.find((g) => g.id === node.groupId);
+    const pin = storedDocument.layout.pins.find((p) => p.nodeId === node.id);
+    const linkedId = resolveLinkedDiagram(node.variant, diagrams);
     return {
       id: node.id,
       label: node.label,
@@ -167,12 +199,85 @@ export function EditorPage() {
       groupLabel: group?.label,
       pinned: pin !== undefined,
       position: pin ? { x: pin.x!, y: pin.y! } : null,
+      linkedDiagramId: linkedId,
+      linkedDiagramName: linkedId ? getDiagram(linkedId)?.name : undefined,
+      brokenLink: Boolean(readLinkedDiagramRef(node.variant)) && !linkedId,
     };
-  }, [selectedNodeId, diagramDocument]);
+  }, [selectedNodeId, storedDocument, diagrams, getDiagram]);
 
   const groupOptions = useMemo(
-    () => (diagramDocument?.groups ?? []).map((g) => ({ id: g.id, label: g.label })),
-    [diagramDocument],
+    () => (storedDocument?.groups ?? []).map((g) => ({ id: g.id, label: g.label })),
+    [storedDocument],
+  );
+
+  /** AC-07 breadcrumb trail: the diagrams visited through drill-down, oldest
+   *  first, current one last. Kept in a module-level list so a full page reload
+   *  does not resurrect a stale trail and the browser stack is not the only way
+   *  back to the original view. */
+  const trail = useMemo(() => {
+    if (!diagram) return [];
+    drillTrail = recordVisit(drillTrail, diagram.id, diagram.name);
+    return drillTrail.slice(0, -1);
+  }, [diagram]);
+
+  /** FR-13: a group's collapsed frame reports how much content it hides. */
+  const collapsedCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    const list = collapsedGroups(diagram?.id ?? '');
+    if (!storedDocument || list.length === 0) return counts;
+    const groupById = new Map(storedDocument.groups.map((g) => [g.id, g]));
+    for (const collapsedId of list) {
+      // Directly hidden content: nodes and groups whose nearest ancestor group
+      // chain passes through the collapsed group.
+      let hiddenNodes = 0;
+      for (const n of storedDocument.nodes) {
+        let cursor = n.groupId;
+        const seen = new Set<string>();
+        while (cursor && !seen.has(cursor)) {
+          seen.add(cursor);
+          if (cursor === collapsedId) {
+            hiddenNodes++;
+            break;
+          }
+          cursor = groupById.get(cursor)?.parentId;
+        }
+      }
+      let hiddenGroups = 0;
+      for (const g of storedDocument.groups) {
+        if (g.id === collapsedId) continue;
+        let cursor = g.parentId;
+        const seen = new Set<string>();
+        while (cursor && !seen.has(cursor)) {
+          seen.add(cursor);
+          if (cursor === collapsedId) {
+            hiddenGroups++;
+            break;
+          }
+          cursor = groupById.get(cursor)?.parentId;
+        }
+      }
+      counts[collapsedId] = hiddenNodes + hiddenGroups;
+    }
+    return counts;
+  }, [storedDocument, collapsedGroups, diagram?.id]);
+
+  /** FR-13 link resolution: a node's declared reference is matched against the
+   *  diagrams the store knows about (by id, then by name). */
+  const resolveLink = useCallback(
+    (variant: unknown) => resolveLinkedDiagram(variant, diagrams),
+    [diagrams],
+  );
+
+  /** FR-13 drill-down: navigate to the linked diagram (AC-07). The router push
+   *  gives Back/forward history for free, so the breadcrumb trail matches. */
+  const handleDrillDown = useCallback(
+    (_nodeId: string, linkedDiagramId: string) => {
+      if (linkedDiagramId === diagram?.id) return;
+      setSelectedNodeId(null);
+      setSelectedNodeIds([]);
+      navigate(`/diagrams/${encodeURIComponent(linkedDiagramId)}`);
+    },
+    [diagram?.id, navigate],
   );
 
   const emitZoom = (factor: number) => {
@@ -287,12 +392,40 @@ export function EditorPage() {
         <Link to="/" className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700 mr-1" title="Dashboard">
           <Waypoints className="w-4 h-4 text-blue-600" />
         </Link>
-        <nav className="text-sm text-slate-500 flex items-center gap-1 min-w-0">
+        {/* AC-07: the trail reflects drill-down history. Each crumb navigates
+            back to that diagram, so the user can always return to the original. */}
+        <nav className="text-sm text-slate-500 flex items-center gap-1 min-w-0" aria-label="Diagram trail">
           <Link to="/" className="hover:text-slate-700 truncate">
             {project?.name ?? 'Dashboard'}
           </Link>
           <span className="text-slate-300">/</span>
-          <span className="text-slate-800 font-medium truncate">{diagram?.name ?? 'Untitled diagram'}</span>
+          {trail.length === 0 && (
+            <span className="text-slate-800 font-medium truncate">{diagram?.name ?? 'Untitled diagram'}</span>
+          )}
+          {trail.map((entry, i) => {
+            const isCurrent = i === trail.length - 1;
+            return (
+              <span key={entry.id} className="flex items-center gap-1 min-w-0">
+                {isCurrent ? (
+                  <span className="text-slate-800 font-medium truncate" data-testid="crumb-current">
+                    {entry.name}
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="hover:text-slate-700 hover:underline truncate max-w-[10rem]"
+                      title={`Back to ${entry.name}`}
+                      onClick={() => navigate(`/diagrams/${encodeURIComponent(entry.id)}`)}
+                    >
+                      {entry.name}
+                    </button>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
+                  </>
+                )}
+              </span>
+            );
+          })}
         </nav>
         <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 shrink-0">
           {diagram?.type ?? 'architecture'}
@@ -424,6 +557,11 @@ export function EditorPage() {
                   onSelectNode={setSelectedNodeId}
                   onSelectionChange={setSelectedNodeIds}
                   onNodeMoved={handleNodeMoved}
+                  resolveLink={resolveLink}
+                  onDrillDown={handleDrillDown}
+                  collapsedGroups={collapsedGroups(diagram?.id ?? '')}
+                  collapsedCounts={collapsedCounts}
+                  onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
                 />
               ) : (
                 <ReferenceCanvas />
@@ -475,6 +613,7 @@ export function EditorPage() {
               groups={groupOptions}
               onEdit={handleNodeEdit}
               document={diagramDocument}
+              onOpenLinked={handleDrillDown}
             />
           </div>
         )}

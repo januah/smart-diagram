@@ -116,7 +116,16 @@ export const seedDocuments: Record<string, DiagramDocument> = {
       { id: "alb", label: "ALB", subtitle: "Application LB", kind: "service", groupId: "subnet-public" },
       { id: "nat", label: "NAT GW", subtitle: "egress", kind: "service", groupId: "subnet-public" },
       { id: "endpoints", label: "VPC Endpoints", subtitle: "S3 · Secrets Mgr", kind: "service", groupId: "subnet-public" },
-      { id: "api", label: "Payments API", subtitle: "ECS · Fargate", kind: "service", groupId: "subnet-app" },
+      {
+        id: "api",
+        label: "Payments API",
+        subtitle: "ECS · Fargate",
+        kind: "service",
+        groupId: "subnet-app",
+        // FR-13 drill-down target: resolveLinkedDiagram matches by name when the
+        // model does not emit a resolvable id.
+        variant: { linkedDiagram: "d-order-flow" },
+      },
       { id: "risk", label: "Risk Scoring", subtitle: "SageMaker", kind: "service", groupId: "subnet-app" },
       { id: "ledger", label: "Ledger DB", subtitle: "Aurora", kind: "database", groupId: "subnet-data" },
       { id: "vault", label: "Card Vault", subtitle: "KMS · HSM", kind: "storage", groupId: "subnet-data" },

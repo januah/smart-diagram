@@ -125,6 +125,116 @@ export interface TypeSemanticCheck {
   errors: ValidationResult["errors"];
 }
 
+/* ------------------------------------------------------------------ */
+/* FR-13 interactive semantics                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Read a node's linked sub-diagram reference (FR-13 drill-down). The link lives
+ * in `variant.linkedDiagramId`; models also emit the human-readable form
+ * (`variant.linkedDiagram`), so both spellings are accepted. Nodes with neither
+ * are not drill-down targets.
+ */
+export function readLinkedDiagramRef(variant: unknown): string | undefined {
+  if (variant && typeof variant === "object") {
+    const v = variant as Record<string, unknown>;
+    for (const key of ["linkedDiagramId", "linkedDiagram"]) {
+      const value = v[key];
+      if (typeof value === "string" && value.trim() !== "") return value.trim();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve a node's linked-diagram reference to a real diagram id (FR-13
+ * drill-down). A model cannot be trusted to emit an id that exists, so the
+ * reference is matched against known ids and, failing that, case-insensitively
+ * against known names. Returns undefined when nothing matches — the caller then
+ * surfaces a broken-link warning instead of navigating somewhere dead.
+ */
+export function resolveLinkedDiagram(
+  variant: unknown,
+  diagrams: readonly { id: string; name?: string }[],
+): string | undefined {
+  const ref = readLinkedDiagramRef(variant);
+  if (!ref) return undefined;
+  const byId = diagrams.find((d) => d.id === ref);
+  if (byId) return byId.id;
+  const needle = ref.toLowerCase();
+  return diagrams.find((d) => d.name?.toLowerCase() === needle)?.id;
+}
+
+/**
+ * Read the collapsed-group state for a document (FR-13 expand/collapse).
+ * Stored on `view.state.collapsedGroups` as an array of group ids; readers
+ * tolerate missing/malformed state as "nothing collapsed".
+ */
+export function readCollapsedGroups(view: unknown): string[] {
+  if (!view || typeof view !== "object") return [];
+  const state = (view as { state?: unknown }).state;
+  if (!state || typeof state !== "object") return [];
+  const raw = (state as Record<string, unknown>).collapsedGroups;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id): id is string => typeof id === "string" && id.trim() !== "");
+}
+
+/**
+ * Derive the *visible* document for the canvas from the stored document (FR-13
+ * expand/collapse). A collapsed group hides its subtree: the group itself stays
+ * visible as a summary frame, while descendant groups and nodes are removed and
+ * edges touching hidden elements are dropped. Collapsing an ancestor collapses
+ * its descendants. The stored document is never mutated — this returns a new
+ * object, so undo/history keeps working on the full document.
+ *
+ * When `collapsed` is empty the input is returned unchanged (identity).
+ */
+export function collapseDocument(
+  document: DiagramDocument,
+  collapsed: readonly string[],
+): DiagramDocument {
+  const collapsedSet = new Set(collapsed.filter((id) => typeof id === "string" && id !== ""));
+  if (collapsedSet.size === 0) return document;
+
+  const groupById = new Map(document.groups.map((g) => [g.id, g]));
+
+  // A group is hidden when it or any ancestor is collapsed.
+  const hiddenGroups = new Set<string>();
+  for (const g of document.groups) {
+    let cursor: string | undefined = g.id;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      if (collapsedSet.has(cursor)) {
+        hiddenGroups.add(g.id);
+        break;
+      }
+      cursor = groupById.get(cursor)?.parentId;
+    }
+  }
+
+  // A node is hidden when its group (or any ancestor group) is hidden.
+  const nodeHidden = (node: { groupId?: string }): boolean => {
+    let cursor: string | undefined = node.groupId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      if (hiddenGroups.has(cursor)) return true;
+      cursor = groupById.get(cursor)?.parentId;
+    }
+    return false;
+  };
+
+  const visibleGroups = document.groups.filter((g) => !hiddenGroups.has(g.id));
+  const visibleNodes = document.nodes.filter((n) => !nodeHidden(n));
+  const visibleNodeIds = new Set(visibleNodes.map((n) => n.id));
+  const visibleEdges = document.edges.filter(
+    (e) => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target),
+  );
+
+  return { ...document, groups: visibleGroups, nodes: visibleNodes, edges: visibleEdges };
+}
+
 /**
  * Semantic (not schema) checks for type variants. Schema-validity is a separate,
  * prior gate; these checks encode the FR-11 invariants per diagram type:

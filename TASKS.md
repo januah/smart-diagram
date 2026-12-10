@@ -100,6 +100,15 @@ Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Ve
 - **Note**: Vite binds `::1` (IPv6 localhost) on this machine — the e2e script defaults `WEB_URL` to `http://localhost:5173` for that reason.
 - **Known issue (pre-existing, not introduced by FR-11)**: React Flow warns "Couldn't create edge for source handle id: null" because custom node components render no `<Handle>`s; edges are declared but not drawn on the web canvas. The server SVG renderer draws edges correctly. Worth a follow-up when FR-13 interactive work starts.
 
+### In progress 2026-12-10 — FR-13 interactive diagrams + canvas edge fix
+PRD line 55: "click nodes for metadata (exists), navigate linked subdiagrams via breadcrumbs (AC-07), expand/collapse, highlight paths."
+- [ ] **1. Handle fix**: add target/source `<Handle>`s to ServiceCardNode/ErdEntityNode/BpmnEventNode/BpmnGatewayNode so canvas edges draw (fixes the "source handle id: null" warnings).
+- [ ] **2. Sub-diagram links**: shared reader `readLinkedDiagramId(variant)`; seed a demo link (d-vpc node → d-order-flow); InspectorPanel "Open linked diagram" button.
+- [ ] **3. Breadcrumb trail (AC-07)**: StoreContext keeps a drill trail; EditorPage top bar renders clickable crumbs that navigate back and truncate (AC-07: return to original view).
+- [ ] **4. Expand/collapse groups**: derived-document approach — `collapseDocument(doc, collapsedIds)` hides descendant nodes, converts collapsed groups to summary chips, remaps/drops edges; GroupFrameNode gets a collapse toggle, chips click to expand.
+- [ ] **5. Path highlighting**: selected node's connected edges get selection-blue styling on the canvas.
+- [ ] **6. Tests**: unit (reader + collapse derive), e2e browser spec (edges draw, drill-down breadcrumb returns, collapse toggle), full gate, seed:reset, commit.
+
 ### A. Housekeeping / verification
 - [x] ~~Commit the backup & storage work~~ — COMMITTED 2026-12-09 (b5ed8fe)
 - [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested

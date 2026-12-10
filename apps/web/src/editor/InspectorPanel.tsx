@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, ExternalLink, MousePointerClick } from 'lucide-react';
 import type { DiagramDocument } from '@smart-diagram/shared';
 
 export interface InspectorNode {
@@ -12,6 +12,12 @@ export interface InspectorNode {
   /** Whether the node has a user-pinned position (layout pin). */
   pinned: boolean;
   position: { x: number; y: number } | null;
+  /** FR-13: resolved id of the linked sub-diagram, when the node has one. */
+  linkedDiagramId?: string;
+  /** FR-13: display name of the linked diagram (resolved against the store). */
+  linkedDiagramName?: string;
+  /** FR-13: true when the node declares a link that cannot be resolved. */
+  brokenLink?: boolean;
 }
 
 export interface InspectorGroupOption {
@@ -28,6 +34,8 @@ export interface InspectorPanelProps {
   onEdit: (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null }) => void;
   /** The live document, for warnings/assumptions (may be null). */
   document: DiagramDocument | null;
+  /** FR-13: open the linked sub-diagram (drill-down). */
+  onOpenLinked?: (nodeId: string, linkedDiagramId: string) => void;
 }
 
 /**
@@ -35,7 +43,7 @@ export interface InspectorPanelProps {
  * (PRD §4.1, FR-05). Fields write through to the live document via onEdit,
  * which saves a new revision (PRD FR-09).
  */
-export function InspectorPanel({ node, groups, onEdit, document: doc }: InspectorPanelProps) {
+export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLinked }: InspectorPanelProps) {
   const [tab, setTab] = useState<'inspector' | 'layers'>('inspector');
   // Local edit buffers keyed by node id so typing doesn't fight the store.
   const [label, setLabel] = useState(node?.label ?? '');
@@ -131,6 +139,31 @@ export function InspectorPanel({ node, groups, onEdit, document: doc }: Inspecto
                   ))}
                 </select>
               </div>
+
+              {/* FR-13 sub-diagram drill-down (AC-07 navigation). */}
+              {node.linkedDiagramId && onOpenLinked && (
+                <div className="border border-blue-200 bg-blue-50 rounded-lg p-3 text-xs space-y-1.5">
+                  <div className="font-medium text-blue-800 flex items-center gap-1.5">
+                    <ExternalLink className="w-3.5 h-3.5" /> Linked diagram
+                  </div>
+                  <p className="text-blue-700 truncate">
+                    {node.linkedDiagramName ?? node.linkedDiagramId}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLinked(node.id, node.linkedDiagramId!)}
+                    className="rounded-md bg-blue-600 text-white px-2.5 py-1 hover:bg-blue-700"
+                  >
+                    Open linked diagram
+                  </button>
+                </div>
+              )}
+              {node.brokenLink && (
+                <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-800">
+                  This node declares a link to a diagram that does not exist. The
+                  link is kept in the document but cannot be opened.
+                </div>
+              )}
 
               {warnings.length > 0 && (
                 <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs space-y-1.5">
