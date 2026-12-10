@@ -39,6 +39,17 @@ export const BPMN_ELEMENT_TYPES = [
 ] as const;
 export type BpmnElementType = (typeof BPMN_ELEMENT_TYPES)[number];
 
+export const GATEWAY_DIRECTIONS = ["xor", "and", "or", "eventBased", "complex"] as const;
+export type GatewayDirection = (typeof GATEWAY_DIRECTIONS)[number];
+
+/** One ERD entity field/column (FR-11: renderers show fields, keys, cardinality). */
+export interface EntityField {
+  name: string;
+  type?: string;
+  /** "primary" | "foreign" | undefined (plain column). */
+  key?: "primary" | "foreign";
+}
+
 export type TypeVariant =
   | { cardinality: Cardinality }
   | { sequenceKind: SequenceKind }
@@ -78,6 +89,35 @@ export function readElementType(variant: unknown): BpmnElementType | undefined {
     }
   }
   return undefined;
+}
+
+export function readGatewayDirection(variant: unknown): GatewayDirection | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).gatewayDirection;
+    if (typeof v === "string" && (GATEWAY_DIRECTIONS as readonly string[]).includes(v)) {
+      return v as GatewayDirection;
+    }
+  }
+  return undefined;
+}
+
+/** Read an ERD entity's column list. Non-arrays and malformed entries are
+ *  dropped; renderers must never crash on missing/foreign variant shapes. */
+export function readFields(variant: unknown): EntityField[] {
+  if (!variant || typeof variant !== "object") return [];
+  const raw = (variant as Record<string, unknown>).fields;
+  if (!Array.isArray(raw)) return [];
+  const fields: EntityField[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+    if (typeof e.name !== "string" || e.name === "") continue;
+    const field: EntityField = { name: e.name };
+    if (typeof e.type === "string") field.type = e.type;
+    if (e.key === "primary" || e.key === "foreign") field.key = e.key;
+    fields.push(field);
+  }
+  return fields;
 }
 
 export interface TypeSemanticCheck {

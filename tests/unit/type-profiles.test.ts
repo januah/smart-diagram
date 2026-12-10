@@ -3,6 +3,8 @@ import {
   checkTypeSemantics,
   readCardinality,
   readElementType,
+  readFields,
+  readGatewayDirection,
   readSequenceKind,
 } from "@smart-diagram/shared";
 import type { DiagramDocument } from "@smart-diagram/shared";
@@ -36,6 +38,41 @@ describe("variant readers", () => {
     expect(readSequenceKind({ sequenceKind: "nope" })).toBeUndefined();
     expect(readElementType({ elementType: "gateway" })).toBe("gateway");
     expect(readElementType({})).toBeUndefined();
+  });
+
+  it("readGatewayDirection accepts only known values", () => {
+    expect(readGatewayDirection({ gatewayDirection: "xor" })).toBe("xor");
+    expect(readGatewayDirection({ gatewayDirection: "complex" })).toBe("complex");
+    expect(readGatewayDirection({ gatewayDirection: "spaghetti" })).toBeUndefined();
+    expect(readGatewayDirection(undefined)).toBeUndefined();
+  });
+});
+
+describe("readFields — ERD entity columns", () => {
+  it("extracts well-formed fields and drops malformed entries", () => {
+    const fields = readFields({
+      fields: [
+        { name: "id", type: "uuid", key: "primary" },
+        { name: "customer_id", type: "uuid", key: "foreign" },
+        { name: "status", type: "text" },
+        { name: 42 },
+        "not an object",
+        { type: "text" },
+      ],
+    });
+    expect(fields).toEqual([
+      { name: "id", type: "uuid", key: "primary" },
+      { name: "customer_id", type: "uuid", key: "foreign" },
+      { name: "status", type: "text" },
+    ]);
+  });
+
+  it("returns [] for absent/malformed variants", () => {
+    expect(readFields(undefined)).toEqual([]);
+    expect(readFields(null)).toEqual([]);
+    expect(readFields("nope")).toEqual([]);
+    expect(readFields({})).toEqual([]);
+    expect(readFields({ fields: "not an array" })).toEqual([]);
   });
 });
 

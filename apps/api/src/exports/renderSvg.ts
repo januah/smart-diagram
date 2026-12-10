@@ -12,7 +12,16 @@
 
 import { createRequire } from "node:module";
 import type { ElkNode } from "elkjs";
-import type { DiagramDocument, DiagramType } from "@smart-diagram/shared";
+import {
+  readCardinality,
+  readElementType,
+  readFields,
+  readGatewayDirection,
+  readSequenceKind,
+  type Cardinality,
+  type DiagramDocument,
+  type DiagramType,
+} from "@smart-diagram/shared";
 
 /** elkjs's default export is the constructable ELK class, but its typings ship
  *  the constructor as a module default under NodeNext without esModuleInterop,
@@ -53,11 +62,61 @@ const GROUP_HEADER = 28;
 const GROUP_PADDING = 20;
 const LAYOUT_TIMEOUT_MS = 30_000;
 
+/** ERD geometry: entity tables are sized by their field list (FR-11). */
+const ERD_ROW_H = 22;
+const ERD_HEADER_H = 30;
+const ERD_PAD = 12;
+const ERD_MIN_W = 150;
+
+/** Sequence geometry: participants on a horizontal band, messages downward. */
+const SEQ_LIFE_W = 150;
+const SEQ_TOP = 96;
+const SEQ_BOTTOM_PAD = 56;
+const SEQ_ROW_H = 34;
+const SEQ_LIFELINE_LEN = 380;
+
+/** BPMN geometry. */
+const BPMN_EVENT_R = 22;
+
+/** Cardinality crow's-foot glyph drawn at the target end of an ERD edge. */
+function cardinalityGlyph(cardinality: Cardinality, x: number, y: number): string {
+  const g = TOKENS.textSecondary;
+  if (cardinality === "1:1") {
+    return (
+      `<g stroke="${g}" stroke-width="1.5">` +
+      `<line x1="${x}" y1="${y - 5}" x2="${x}" y2="${y + 5}"/>` +
+      `<line x1="${x + 5}" y1="${y - 5}" x2="${x + 5}" y2="${y + 5}"/></g>`
+    );
+  }
+  if (cardinality === "1:N") {
+    return (
+      `<g stroke="${g}" stroke-width="1.5">` +
+      `<line x1="${x}" y1="${y - 5}" x2="${x}" y2="${y + 5}"/>` +
+      `<path d="M ${x + 2} ${y} L ${x + 8} ${y - 5} M ${x + 2} ${y} L ${x + 8} ${y} M ${x + 2} ${y} L ${x + 8} ${y + 5}" fill="none"/></g>`
+    );
+  }
+  // N:M — crow's foot on both ends of the short stub.
+  return (
+    `<g stroke="${g}" stroke-width="1.5">` +
+    `<path d="M ${x - 8} ${y} L ${x - 2} ${y - 5} M ${x - 8} ${y} L ${x - 2} ${y} M ${x - 8} ${y} L ${x - 2} ${y + 5}" fill="none"/>` +
+    `<path d="M ${x + 8} ${y} L ${x + 2} ${y - 5} M ${x + 8} ${y} L ${x + 2} ${y} M ${x + 8} ${y} L ${x + 2} ${y + 5}" fill="none"/></g>`
+  );
+}
+
 export class RenderError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "RenderError";
   }
+}
+
+/** Open a standalone SVG document shell; callers push content and close it. */
+export function svgOpen(width: number, height: number): string[] {
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${Math.round(height)}" viewBox="0 0 ${Math.round(width)} ${Math.round(height)}" font-family="${FONT}">`,
+    `<rect width="100%" height="100%" fill="${TOKENS.canvasBg}"/>`,
+  ];
 }
 
 /** Map a document layout direction hint to an ELK direction. */
@@ -77,7 +136,7 @@ function directionOption(direction?: string): string {
   }
 }
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -102,8 +161,9 @@ function groupStyle(kind: string): { fill: string; border: string; dashed: boole
 }
 
 /** Build the ELK input graph from the canonical document (mirrors the web
- *  renderer's buildElkInput so server and browser geometry agree). */
-function buildElkGraph(document: DiagramDocument): ElkNode {
+ *  renderer's buildElkInput so server and browser geometry agree).
+ *  `sizeNode` overrides per-node dimensions (ERD entity tables). */
+function buildElkGraph(document: DiagramDocument, sizeNode?: (node: DiagramDocument["nodes"][number]) => { width: number; height: number }): ElkNode {
   const groupById = new Map(document.groups.map((g) => [g.id, g]));
 
   const rootGroups = document.groups.filter((g) => !g.parentId || !groupById.has(g.parentId));
@@ -111,11 +171,12 @@ function buildElkGraph(document: DiagramDocument): ElkNode {
   const nodesByGroup = new Map<string, ElkNode[]>();
   const rootNodes: ElkNode[] = [];
   for (const node of document.nodes) {
+    const size = sizeNode ? sizeNode(node) : { width: NODE_W, height: NODE_H };
     const elkNode: ElkNode = {
       id: node.id,
-      width: NODE_W,
-      height: NODE_H,
-      labels: [{ id: `${node.id}-label`, text: node.label, width: NODE_W, height: NODE_H }],
+      width: size.width,
+      height: size.height,
+      labels: [{ id: `${node.id}-label`, text: node.label, width: size.width, height: size.height }],
       layoutOptions: {
         "org.eclipse.elk.padding": `[top=${GROUP_HEADER},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
       },
@@ -242,12 +303,8 @@ function wrapLabel(label: string, maxWidth: number, fontSize: number): string[] 
   return lines.slice(0, 3);
 }
 
-/**
- * Render the document to a standalone SVG string. Throws RenderError when the
- * document has no nodes or ELK fails — callers map that to 422/500, never a
- * fake empty file.
- */
-export async function renderDocumentToSvg(document: DiagramDocument): Promise<string> {
+/** Shared normalization so every renderer sees the same shape. */
+function normalizeDocument(document: DiagramDocument): DiagramDocument {
   if (!document.nodes || document.nodes.length === 0) {
     throw new RenderError("document has no nodes to render");
   }
@@ -256,7 +313,36 @@ export async function renderDocumentToSvg(document: DiagramDocument): Promise<st
   if (!document.layout || !Array.isArray(document.layout.pins)) {
     document.layout = { pins: [], direction: document.layout?.direction };
   }
+  return document;
+}
 
+/**
+ * Render the document to a standalone SVG string. Throws RenderError when the
+ * document has no nodes or ELK fails — callers map that to 422/500, never a
+ * fake empty file.
+ *
+ * Dispatch (FR-11): erd / sequence / bpmn get type-specific renderers; every
+ * other type (architecture, flowchart, custom, unknown) uses the generic
+ * layered renderer. Unknown/missing variants degrade to the base rendering —
+ * type semantics are additive, never a hard requirement for drawing.
+ */
+export async function renderDocumentToSvg(document: DiagramDocument): Promise<string> {
+  normalizeDocument(document);
+  switch (document.diagram?.type) {
+    case "erd":
+      return renderErdDocument(document);
+    case "sequence":
+      return renderSequenceDocument(document);
+    case "bpmn":
+      return renderBpmnDocument(document);
+    default:
+      return renderGenericDocument(document);
+  }
+}
+
+/** Generic layered renderer (architecture/flowchart/custom and the ERD-less
+ *  fallback path). Uses ELK for geometry exactly as before. */
+async function renderGenericDocument(document: DiagramDocument): Promise<string> {
   const graph = buildElkGraph(document);
   const elk = new Elk();
 
@@ -286,11 +372,7 @@ export async function renderDocumentToSvg(document: DiagramDocument): Promise<st
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
 
   const parts: string[] = [];
-  parts.push(
-    `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${Math.round(height)}" viewBox="0 0 ${Math.round(width)} ${Math.round(height)}" font-family="${FONT}">`,
-  );
-  parts.push(`<rect width="100%" height="100%" fill="${TOKENS.canvasBg}"/>`);
+  parts.push(...svgOpen(width, height));
 
   // Arrowhead marker for edges.
   parts.push(
@@ -360,6 +442,318 @@ export async function renderDocumentToSvg(document: DiagramDocument): Promise<st
 
   parts.push("</svg>");
   return parts.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* ERD renderer (FR-11 / AC-06): entity tables with fields, keys and  */
+/* crow's-foot cardinality on relationship edges.                     */
+/* ------------------------------------------------------------------ */
+
+function erdNodeSize(node: DiagramDocument["nodes"][number]): { width: number; height: number } {
+  const fields = readFields(node.variant);
+  const width = Math.max(ERD_MIN_W, 170);
+  const height = ERD_HEADER_H + Math.max(fields.length, 1) * ERD_ROW_H + ERD_PAD;
+  return { width, height };
+}
+
+function renderErdEntity(
+  parts: string[],
+  node: DiagramDocument["nodes"][number],
+  x: number,
+  y: number,
+): void {
+  const { width } = erdNodeSize(node);
+  const fields = readFields(node.variant);
+  // The primary key merges into the header row; every other field is a row.
+  // Without variant fields the entity name stands in for the single row.
+  const primaryKey = fields.find((f) => f.key === "primary");
+  const rows = primaryKey ? fields.filter((f) => f !== primaryKey) : fields;
+  const headerText = primaryKey ? `PK ${primaryKey.name} — ${node.label}` : node.label;
+
+  parts.push(
+    `<rect x="${x}" y="${y}" width="${width}" height="${ERD_HEADER_H}" rx="8" fill="${TOKENS.vpcFill}" stroke="${TOKENS.vpcBorder}" stroke-width="1"/>`,
+    `<rect x="${x}" y="${y + ERD_HEADER_H}" width="${width}" height="${Math.max(rows.length, 0) * ERD_ROW_H + ERD_PAD}" fill="${TOKENS.nodeFill}" stroke="${TOKENS.nodeBorder}" stroke-width="1"/>`,
+    `<text x="${x + 12}" y="${y + 20}" font-size="12" font-weight="700" fill="${TOKENS.textPrimary}">${escapeXml(headerText)}</text>`,
+  );
+  rows.forEach((field, i) => {
+    const ry = y + ERD_HEADER_H + i * ERD_ROW_H;
+    const isFk = field.key === "foreign";
+    const marker = isFk ? "FK " : "";
+    const typeText = field.type ?? "";
+    parts.push(
+      `<text x="${x + 12}" y="${ry + 15}" font-size="11" fill="${isFk ? TOKENS.textPrimary : TOKENS.textSecondary}"${isFk ? ' font-weight="600"' : ""}>${escapeXml(marker + field.name)}</text>`,
+    );
+    if (typeText) {
+      parts.push(
+        `<text x="${x + width - 12}" y="${ry + 15}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="end">${escapeXml(typeText)}</text>`,
+      );
+    }
+  });
+}
+
+async function renderErdDocument(document: DiagramDocument): Promise<string> {
+  const graph = buildElkGraph(document, erdNodeSize);
+  const laidOut = await runElkLayout(graph);
+  const { nodes, edges } = collect(laidOut);
+  const width = Math.max(laidOut.width ?? 0, 1) + 2 * GROUP_PADDING;
+  const height = Math.max(laidOut.height ?? 0, 1) + 2 * GROUP_PADDING;
+  const offsetX = GROUP_PADDING - (laidOut.x ?? 0);
+  const offsetY = GROUP_PADDING - (laidOut.y ?? 0);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+
+  const parts: string[] = [];
+  parts.push(...svgOpen(width, height));
+  parts.push(
+    `<defs><marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+      `<path d="M0,0 L10,5 L0,10 z" fill="${TOKENS.connector}"/></marker></defs>`,
+  );
+
+  // Entity tables.
+  for (const node of document.nodes) {
+    const pos = nodeById.get(node.id);
+    if (!pos) continue;
+    renderErdEntity(parts, node, pos.x + offsetX, pos.y + offsetY);
+  }
+
+  // Relationship edges with crow's-foot cardinality glyphs at the target end.
+  for (const edge of document.edges) {
+    const pts = edges.find((e) => e.id === edge.id)?.points;
+    if (!pts || pts.length === 0) continue;
+    const shifted = pts.map((p) => ({ x: p.x + offsetX, y: p.y + offsetY }));
+    const path = orthogonalPath(shifted);
+    parts.push(`<path d="${path}" fill="none" stroke="${TOKENS.connector}" stroke-width="1.5" marker-end="url(#sd-arrow)"/>`);
+    const cardinality = readCardinality(edge.variant) ?? readCardinalityFromLabel(edge.label);
+    if (cardinality) {
+      const end = shifted[shifted.length - 1]!;
+      parts.push(cardinalityGlyph(cardinality, end.x, end.y - 10));
+    }
+    const mid = shifted[Math.floor(shifted.length / 2)];
+    if (mid && edge.label) {
+      parts.push(
+        `<text x="${mid.x + 4}" y="${mid.y - 4}" font-size="10" fill="${TOKENS.textSecondary}">${escapeXml(edge.label)}</text>`,
+      );
+    }
+  }
+
+  parts.push("</svg>");
+  return parts.join("\n");
+}
+
+/** Accept a cardinality spelled in the edge label ("1:N") when the variant is
+ *  absent — legacy/fixture documents carry it only as a label. */
+function readCardinalityFromLabel(label?: string): Cardinality | undefined {
+  if (!label) return undefined;
+  const trimmed = label.trim();
+  if (trimmed === "1:1" || trimmed === "1:N" || trimmed === "N:M") return trimmed as Cardinality;
+  return undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sequence renderer (FR-11 / AC-06): participant lifelines with       */
+/* numbered message arrows in document order. No ELK — deterministic  */
+/* column layout by participant order.                                 */
+/* ------------------------------------------------------------------ */
+
+function renderSequenceDocument(document: DiagramDocument): string {
+  const participants = document.nodes;
+  const count = Math.max(participants.length, 1);
+  const width = count * SEQ_LIFE_W + 2 * GROUP_PADDING;
+  const height = SEQ_TOP + Math.max(participants.length ? SEQ_LIFELINE_LEN : 0, SEQ_BOTTOM_PAD * 2);
+  const centerX = (p: number): number => GROUP_PADDING + p * SEQ_LIFE_W + SEQ_LIFE_W / 2;
+
+  const parts: string[] = [];
+  parts.push(...svgOpen(width, height));
+  parts.push(
+    `<defs><marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+      `<path d="M0,0 L10,5 L0,10 z" fill="${TOKENS.connector}"/></marker></defs>`,
+  );
+
+  // Participant boxes + dashed lifelines.
+  participants.forEach((p, i) => {
+    const cx = centerX(i);
+    parts.push(
+      `<rect x="${cx - 60}" y="${GROUP_PADDING}" width="120" height="${SEQ_TOP - GROUP_PADDING - 24}" rx="8" fill="${TOKENS.nodeFill}" stroke="${TOKENS.nodeBorder}"/>`,
+      `<text x="${cx}" y="${GROUP_PADDING + 26}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(p.label)}</text>`,
+    );
+    if (p.subtitle) {
+      parts.push(
+        `<text x="${cx}" y="${GROUP_PADDING + 44}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(p.subtitle)}</text>`,
+      );
+    }
+    parts.push(
+      `<line x1="${cx}" y1="${SEQ_TOP}" x2="${cx}" y2="${height - SEQ_BOTTOM_PAD}" stroke="${TOKENS.connector}" stroke-width="1" stroke-dasharray="4 4"/>`,
+    );
+  });
+
+  // Message arrows in document order (AC-06: ordering is semantic).
+  const byId = new Map(participants.map((p, i) => [p.id, i]));
+  document.edges.forEach((edge, order) => {
+    const si = byId.get(edge.source);
+    const ti = byId.get(edge.target);
+    if (si === undefined || ti === undefined) return;
+    const y = SEQ_TOP + 24 + order * SEQ_ROW_H;
+    if (y > height - SEQ_BOTTOM_PAD) return; // guard: more messages than lifeline room
+    const x1 = centerX(si);
+    const x2 = centerX(ti);
+    const kind = readSequenceKind(edge.variant);
+    const dashed = kind === "reply" || edge.style === "dashed";
+    const stroke = kind === "create" ? TOKENS.regionBorder : kind === "delete" ? TOKENS.sgBorder : TOKENS.connector;
+    parts.push(
+      `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${stroke}" stroke-width="1.5"${dashed ? ' stroke-dasharray="5 3"' : ""} marker-end="url(#sd-arrow)"/>`,
+    );
+    const label = edge.label ?? `${order + 1}. ${kind ?? "message"}`;
+    const midX = (x1 + x2) / 2;
+    parts.push(
+      `<text x="${midX}" y="${y - 5}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(label)}</text>`,
+    );
+  });
+
+  parts.push("</svg>");
+  return parts.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* BPMN renderer (FR-11 / AC-06): lanes as vertical bands, events as  */
+/* circles, tasks rounded, gateways diamonds, ELK flow between them.  */
+/* ------------------------------------------------------------------ */
+
+function bpmnNodeSize(node: DiagramDocument["nodes"][number]): { width: number; height: number } {
+  const elementType = readElementType(node.variant);
+  switch (elementType) {
+    case "startEvent":
+    case "endEvent":
+      return { width: BPMN_EVENT_R * 2 + 8, height: BPMN_EVENT_R * 2 + 8 };
+    case "gateway":
+      return { width: 56, height: 56 };
+    default:
+      return { width: 140, height: 56 };
+  }
+}
+
+function renderBpmnDocument(document: DiagramDocument): Promise<string> {
+  const graph = buildElkGraph(document, bpmnNodeSize);
+  return runElkLayout(graph).then((laidOut) => {
+    const { nodes } = collect(laidOut);
+    const width = Math.max(laidOut.width ?? 0, 1) + 2 * GROUP_PADDING;
+    const height = Math.max(laidOut.height ?? 0, 1) + 2 * GROUP_PADDING;
+    const offsetX = GROUP_PADDING - (laidOut.x ?? 0);
+    const offsetY = GROUP_PADDING - (laidOut.y ?? 0);
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+
+    const parts: string[] = [];
+    parts.push(...svgOpen(width, height));
+    parts.push(
+      `<defs><marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+        `<path d="M0,0 L10,5 L0,10 z" fill="${TOKENS.connector}"/></marker></defs>`,
+    );
+
+    // Lane frames first (bands behind their contents).
+    for (const group of document.groups) {
+      const pos = nodeById.get(group.id);
+      if (!pos) continue;
+      parts.push(
+        `<rect x="${pos.x + offsetX}" y="${pos.y + offsetY}" width="${pos.width}" height="${pos.height}" rx="6" fill="none" stroke="${TOKENS.sgBorder}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
+        `<text x="${pos.x + offsetX + 10}" y="${pos.y + offsetY + 17}" font-size="11" font-weight="600" fill="${TOKENS.textSecondary}">${escapeXml(group.label)}</text>`,
+      );
+    }
+
+    // Edges (under nodes).
+    const edges = collect(laidOut).edges;
+    for (const edge of document.edges) {
+      const pts = edges.find((e) => e.id === edge.id)?.points;
+      if (!pts || pts.length === 0) continue;
+      const path = orthogonalPath(pts.map((p) => ({ x: p.x + offsetX, y: p.y + offsetY })));
+      parts.push(`<path d="${path}" fill="none" stroke="${TOKENS.connector}" stroke-width="1.5" marker-end="url(#sd-arrow)"/>`);
+      if (edge.label) {
+        const mid = pts[Math.floor(pts.length / 2)];
+        if (mid) {
+          parts.push(
+            `<text x="${mid.x + offsetX + 4}" y="${mid.y + offsetY - 4}" font-size="10" fill="${TOKENS.textSecondary}">${escapeXml(edge.label)}</text>`,
+          );
+        }
+      }
+    }
+
+    // Flow elements by elementType.
+    for (const node of document.nodes) {
+      const pos = nodeById.get(node.id);
+      if (!pos) continue;
+      const x = pos.x + offsetX;
+      const y = pos.y + offsetY;
+      const elementType = readElementType(node.variant);
+      const cx = x + pos.width / 2;
+      const cy = y + pos.height / 2;
+      switch (elementType) {
+        case "startEvent":
+          parts.push(
+            `<circle cx="${cx}" cy="${cy}" r="${BPMN_EVENT_R}" fill="${TOKENS.regionFill}" stroke="${TOKENS.regionBorder}" stroke-width="2"/>`,
+          );
+          break;
+        case "endEvent":
+          parts.push(
+            `<circle cx="${cx}" cy="${cy}" r="${BPMN_EVENT_R}" fill="${TOKENS.nodeFill}" stroke="${TOKENS.sgBorder}" stroke-width="3"/>`,
+          );
+          break;
+        case "gateway": {
+          const r = 28;
+          const dir = readGatewayDirection(node.variant);
+          const mark =
+            dir === "xor" ? "✕" : dir === "and" ? "+" : dir === "or" ? "○" : dir === "eventBased" ? "⚡" : "◇";
+          parts.push(
+            `<path d="M ${cx} ${cy - r} L ${cx + r} ${cy} L ${cx} ${cy + r} L ${cx - r} ${cy} Z" fill="${TOKENS.vpcFill}" stroke="${TOKENS.vpcBorder}" stroke-width="1.5"/>` +
+              `<text x="${cx}" y="${cy + 4}" font-size="12" font-weight="700" fill="${TOKENS.vpcBorder}" text-anchor="middle">${mark}</text>`,
+          );
+          break;
+        }
+        default: {
+          // task / lane / unknown → rounded task box
+          parts.push(
+            `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="10" fill="${TOKENS.nodeFill}" stroke="${TOKENS.nodeBorder}" stroke-width="1"/>`,
+          );
+          const lines = wrapLabel(node.label, pos.width - 20, 12);
+          const lineHeight = 14;
+          const startY = y + pos.height / 2 - ((lines.length - 1) * lineHeight) / 2 + 4;
+          lines.forEach((line, i) => {
+            parts.push(
+              `<text x="${cx}" y="${startY + i * lineHeight}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(line)}</text>`,
+            );
+          });
+          break;
+        }
+      }
+      if (node.subtitle && elementType !== "startEvent" && elementType !== "endEvent") {
+        parts.push(
+          `<text x="${cx}" y="${y + pos.height + 12}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`,
+        );
+      }
+    }
+
+    parts.push("</svg>");
+    return parts.join("\n");
+  });
+}
+
+/** Run ELK with the standard timeout guard; throws RenderError on failure. */
+async function runElkLayout(graph: ElkNode): Promise<ElkNode> {
+  const elk = new Elk();
+  const layoutPromise = elk.layout(graph, { layoutOptions: graph.layoutOptions });
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    const timer = setTimeout(() => reject(new RenderError("ELK layout timed out")), LAYOUT_TIMEOUT_MS);
+    timer.unref?.();
+    layoutPromise.finally(() => clearTimeout(timer));
+  });
+  try {
+    return (await Promise.race([layoutPromise, timeoutPromise])) as ElkNode;
+  } catch (err) {
+    throw new RenderError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function collect(laidOut: ElkNode): { nodes: Positioned[]; edges: PositionedEdge[] } {
+  const nodes: Positioned[] = [];
+  const edges: PositionedEdge[] = [];
+  flatten(laidOut, nodes, edges);
+  return { nodes, edges };
 }
 
 /** Content type for the rendered SVG. */

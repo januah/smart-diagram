@@ -78,6 +78,19 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 ### Pending
 Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Verified green: typecheck, lint, 79/79 tests.
 
+### Completed 2026-12-10 — FR-11 type-specific renderers (AC-06 foundation)
+- [x] **1. Shared readers** (`packages/shared/src/type-profiles.ts`): added `readFields` (ERD entity columns with PK/FK keys), `readGatewayDirection` (xor/and/or/eventBased/complex), `GATEWAY_DIRECTIONS`, `EntityField` type. All readers tolerate missing/malformed variants. 5 new tests in `tests/unit/type-profiles.test.ts`.
+- [x] **2. Server SVG renderer dispatch** (`apps/api/src/exports/renderSvg.ts`): `renderDocumentToSvg` now dispatches per `diagram.type`:
+  - **ERD**: entity-table renderer — header row carries `PK <field> — <entity>`, field rows show FK markers + types; each relationship edge gets a crow's-foot glyph (1:1 bars, 1:N foot, N:M double foot) at the target end; falls back to reading cardinality from the edge label when the variant is absent.
+  - **Sequence**: deterministic column layout (no ELK) — participant boxes on a horizontal band, dashed lifelines, numbered message arrows in document order, replies dashed, create/delete coloured (teal/pink).
+  - **BPMN**: ELK flow with per-type geometry — events as circles (start thin teal / end thick pink), gateways as diamonds with direction marker (✕ + ○ ⚡ ◇), tasks as rounded boxes, lane groups as dashed bands.
+- [x] **3. Rasterizer extended** (`apps/api/src/exports/rasterize.ts`): `<line>` and `<circle>` support added — the FR-11 renderers emit both and the pure-JS PNG writer was silently dropping them. New `tests/unit/rasterize.test.ts` (3 tests).
+- [x] **4. Web canvas parity** (`apps/web/src/renderers/`): `buildElkInput.ts` exports `nodeSizeFor` (per-type node sizing mirroring the server); DiagramCanvas gained `ErdEntityNode` (title bar + PK/FK rows), `BpmnEventNode` (circle), `BpmnGatewayNode` (diamond), selected via document type + node variant.
+- [x] **5. Seed fixtures** (`packages/shared/src/seed-data.ts`): new project `p-checkout` with `d-checkout-seq` (sequence, 4 participants, 5 typed messages) and `d-approval-bpmn` (BPMN, start/end events, xor gateway, lane); ERD fixture upgraded with `variant.fields` + `variant.cardinality`. Seed script unchanged (iterates generically). `seed:reset` applied.
+- [x] **6. Prompt contract** (`apps/api/src/ollama/prompts.ts`): teaches ERD `variant.fields` column lists and BPMN `gatewayDirection`.
+- [x] **7. Verify**: typecheck + lint clean; **105/105 tests pass** (10 new: 7 renderer + 3 rasterizer). Live smoke test: SVG export 200 for all three types with expected semantics in the markup (PK/FK markers, crow's-foot glyphs, dashed lifelines, circles/diamonds); PNG export verified pixel-wise (BPMN teal/pink/purple, sequence lifeline band populated); PNG+PDF 200.
+- **Remaining for FR-11/AC-06**: full AC-06 sign-off needs the 20-prompt curated corpus (AC-01) — renderer semantics are fixture-verified, not model-verified yet.
+
 ### A. Housekeeping / verification
 - [x] ~~Commit the backup & storage work~~ — COMMITTED 2026-12-09 (b5ed8fe)
 - [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested

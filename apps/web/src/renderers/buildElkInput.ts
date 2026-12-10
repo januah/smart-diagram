@@ -7,6 +7,7 @@
  * Layout options follow PRD §4.3: layered direction, orthogonal edges,
  * nested-group support, reserved header space for group labels.
  */
+import { readElementType, readFields } from '@smart-diagram/shared';
 import type { DiagramDocument } from '@smart-diagram/shared';
 import type { ElkNode, LayoutOptions } from 'elkjs/lib/elk.bundled.js';
 
@@ -42,6 +43,24 @@ const NODE_HEIGHT = 56;
 const GROUP_HEADER = 28;
 const GROUP_PADDING = 20;
 
+/** FR-11: per-type node sizing so ERD tables/gateways/events keep meaningful
+ *  geometry. Mirrors apps/api/src/exports/renderSvg.ts — keep in sync. */
+export function nodeSizeFor(document: DiagramDocument, node: DiagramDocument['nodes'][number]): { width: number; height: number } {
+  const type = document.diagram?.type;
+  if (type === 'erd') {
+    const fields = readFields(node.variant);
+    const rows = Math.max(fields.length, 1);
+    return { width: 170, height: 30 + rows * 22 + 12 };
+  }
+  if (type === 'bpmn') {
+    const elementType = readElementType(node.variant);
+    if (elementType === 'startEvent' || elementType === 'endEvent') return { width: 52, height: 52 };
+    if (elementType === 'gateway') return { width: 56, height: 56 };
+    return { width: 140, height: 56 };
+  }
+  return { width: NODE_WIDTH, height: NODE_HEIGHT };
+}
+
 export function buildElkInput(document: DiagramDocument): ElkInput {
   const groupById = new Map(document.groups.map((g) => [g.id, g]));
 
@@ -57,11 +76,12 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
   const nodesByGroup = new Map<string, ElkNode[]>();
   const rootNodes: ElkNode[] = [];
   for (const node of document.nodes) {
+    const size = nodeSizeFor(document, node);
     const elkNode: ElkNode = {
       id: node.id,
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-      labels: [{ id: `${node.id}-label`, text: node.label, width: NODE_WIDTH, height: NODE_HEIGHT }],
+      width: size.width,
+      height: size.height,
+      labels: [{ id: `${node.id}-label`, text: node.label, width: size.width, height: size.height }],
       layoutOptions: {
         'org.eclipse.elk.padding': `[top=${GROUP_HEADER},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
       },

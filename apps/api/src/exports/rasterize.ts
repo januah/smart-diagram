@@ -6,8 +6,9 @@
  *
  * Supported SVG subset (exactly what renderSvg.ts emits): <rect> (filled,
  * stroked, optional dash), <path> (M/L strokes, optional arrow marker),
- * <text> (anchor start/middle, font-size, weight, fill). Text is drawn with a
- * built-in 5x7 pixel font scaled to the requested font-size.
+ * <line> (straight stroked segments, optional dash), <circle> (filled/stroked
+ * circles), <text> (anchor start/middle, font-size, weight, fill). Text is
+ * drawn with a built-in 5x7 pixel font scaled to the requested font-size.
  */
 
 import { PNG } from "pngjs";
@@ -161,6 +162,12 @@ export function svgToPng(svg: string, options: RasterOptions): Buffer {
       case "path":
         drawPath(png, tag, scale);
         break;
+      case "line":
+        drawLine(png, tag, scale);
+        break;
+      case "circle":
+        drawCircle(png, tag, scale);
+        break;
       case "text":
         drawText(png, tag, scale);
         break;
@@ -263,6 +270,68 @@ function thickLine(
         const ddx = px - cx;
         const ddy = py - cy;
         if (ddx * ddx + ddy * ddy <= r2) setPixel(png, px, py, color);
+      }
+    }
+  }
+}
+
+function drawLine(png: PNG, tag: Tag, scale: number): void {
+  const stroke = parseColor(attr(tag, "stroke"));
+  if (stroke.a === 0) return;
+  const strokeWidth = num(tag, "stroke-width", 1) * scale;
+  thickLine(
+    png,
+    num(tag, "x1") * scale,
+    num(tag, "y1") * scale,
+    num(tag, "x2") * scale,
+    num(tag, "y2") * scale,
+    stroke,
+    strokeWidth,
+    dashed(tag),
+  );
+}
+
+function drawCircle(png: PNG, tag: Tag, scale: number): void {
+  const cx = num(tag, "cx") * scale;
+  const cy = num(tag, "cy") * scale;
+  const r = num(tag, "r") * scale;
+  if (r <= 0) return;
+  const fill = parseColor(attr(tag, "fill"));
+  const stroke = parseColor(attr(tag, "stroke"));
+  const strokeWidth = num(tag, "stroke-width", 1) * scale;
+
+  if (fill.a > 0) {
+    const r2 = r * r;
+    const py0 = Math.floor(cy - r);
+    const py1 = Math.ceil(cy + r);
+    const px0 = Math.floor(cx - r);
+    const px1 = Math.ceil(cx + r);
+    for (let py = py0; py <= py1; py++) {
+      for (let px = px0; px <= px1; px++) {
+        const ddx = px - cx;
+        const ddy = py - cy;
+        if (ddx * ddx + ddy * ddy <= r2) setPixel(png, px, py, fill);
+      }
+    }
+  }
+  if (stroke.a > 0 && strokeWidth > 0) {
+    // Draw the ring by testing every pixel whose distance is within half a
+    // stroke width of the radius.
+    const half = strokeWidth / 2;
+    const outer = r + half;
+    const inner = Math.max(0, r - half);
+    const outer2 = outer * outer;
+    const inner2 = inner * inner;
+    const py0 = Math.floor(cy - outer);
+    const py1 = Math.ceil(cy + outer);
+    const px0 = Math.floor(cx - outer);
+    const px1 = Math.ceil(cx + outer);
+    for (let py = py0; py <= py1; py++) {
+      for (let px = px0; px <= px1; px++) {
+        const ddx = px - cx;
+        const ddy = py - cy;
+        const d2 = ddx * ddx + ddy * ddy;
+        if (d2 <= outer2 && d2 >= inner2) setPixel(png, px, py, stroke);
       }
     }
   }

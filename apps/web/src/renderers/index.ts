@@ -7,5 +7,5 @@ export type {
   PositionedGroup,
   PositionedNode,
 } from './useElkLayout';
-export { buildElkInput } from './buildElkInput';
+export { buildElkInput, nodeSizeFor } from './buildElkInput';
 export type { ElkInput } from './buildElkInput';

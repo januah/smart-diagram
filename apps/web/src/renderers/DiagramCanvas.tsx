@@ -30,6 +30,11 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { DiagramDocument } from '@smart-diagram/shared';
+import {
+  readElementType,
+  readFields,
+  readGatewayDirection,
+} from '@smart-diagram/shared';
 import type { LayoutResult, PositionedGroup, PositionedNode } from './useElkLayout';
 
 /* ------------------------------------------------------------------ */
@@ -165,6 +170,149 @@ function GroupFrameNode({ data }: NodeProps) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Type-specific node renderers (FR-11)                               */
+/* ------------------------------------------------------------------ */
+
+interface TypedData extends LeafData {
+  variant?: Record<string, unknown>;
+}
+
+/** ERD entity table: title bar + field rows with PK/FK markers. */
+function ErdEntityNode({ data }: NodeProps) {
+  const d = data as unknown as TypedData;
+  const fields = readFields(d.variant);
+  // The primary key merges into the header; remaining fields are rows.
+  const primaryKey = fields.find((f) => f.key === 'primary');
+  const rows = primaryKey ? fields.filter((f) => f !== primaryKey) : fields;
+  const headerText = primaryKey ? `PK ${primaryKey.name} — ${d.label}` : d.label;
+  const wrapper: CSSProperties = {
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
+    fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
+    border: `1px solid ${d.selected ? TOKEN.selected : TOKEN.nodeBorder}`,
+    borderRadius: 8,
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    background: TOKEN.nodeFill,
+  };
+  return (
+    <div style={wrapper} title={d.label} data-type="erd-entity">
+      <div
+        style={{
+          background: TOKEN.vpcFill,
+          color: '#1F2937',
+          fontWeight: 700,
+          fontSize: 12,
+          padding: '6px 10px',
+          borderBottom: `1px solid ${TOKEN.nodeBorder}`,
+        }}
+      >
+        {headerText}
+      </div>
+      <div style={{ overflow: 'hidden', padding: '2px 0' }}>
+        {rows.slice(1).map((f) => (
+          <div
+            key={f.name}
+            style={{
+              fontSize: 11,
+              padding: '2px 10px',
+              color: f.key === 'primary' ? '#1F2937' : '#6B7280',
+              fontWeight: f.key === 'primary' ? 600 : 400,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {f.key === 'primary' ? 'PK ' : f.key === 'foreign' ? 'FK ' : ''}
+            {f.name}
+            {f.type ? `  ${f.type}` : ''}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** BPMN event: circle. Start = thin teal, end = thick pink. */
+function BpmnEventNode({ data }: NodeProps) {
+  const d = data as unknown as TypedData;
+  const isEnd = readElementType(d.variant) === 'endEvent';
+  const style: CSSProperties = {
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
+    borderRadius: '50%',
+    background: isEnd ? TOKEN.nodeFill : TOKEN.regionFill,
+    border: isEnd ? `3px solid ${TOKEN.sgBorder}` : `2px solid ${TOKEN.regionBorder}`,
+    boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}33` : 'none',
+  };
+  return (
+    <div
+      style={{ ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      title={d.label}
+      data-type="bpmn-event"
+    >
+      <span
+        style={{
+          fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
+          fontSize: 9,
+          fontWeight: 600,
+          color: '#374151',
+          textAlign: 'center',
+          padding: '0 4px',
+          overflow: 'hidden',
+        }}
+      >
+        {d.label}
+      </span>
+    </div>
+  );
+}
+
+/** BPMN gateway: diamond with direction marker. */
+function BpmnGatewayNode({ data }: NodeProps) {
+  const d = data as unknown as TypedData;
+  const dir = readGatewayDirection(d.variant);
+  const mark = dir === 'xor' ? '✕' : dir === 'and' ? '+' : dir === 'or' ? '○' : dir === 'eventBased' ? '⚡' : '◇';
+  const wrapper: CSSProperties = {
+    width: '100%',
+    height: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  };
+  const diamond: CSSProperties = {
+    width: '70%',
+    height: '70%',
+    transform: 'rotate(45deg)',
+    background: TOKEN.vpcFill,
+    border: `1.5px solid ${d.selected ? TOKEN.selected : TOKEN.vpcBorder}`,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  };
+  return (
+    <div style={wrapper} title={d.label} data-type="bpmn-gateway">
+      <div style={diamond}>
+        <span
+          style={{
+            transform: 'rotate(-45deg)',
+            fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
+            fontSize: 12,
+            fontWeight: 700,
+            color: TOKEN.vpcBorder,
+          }}
+        >
+          {mark}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Custom orthogonal edge component                                             */
 /* ------------------------------------------------------------------ */
 
@@ -214,7 +362,13 @@ function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNode
   const lastMove = useRef<{ id: string; x: number; y: number } | null>(null);
 
   const nodeTypes = useMemo<NodeTypes>(
-    () => ({ serviceCard: ServiceCardNode, groupFrame: GroupFrameNode }),
+    () => ({
+      serviceCard: ServiceCardNode,
+      groupFrame: GroupFrameNode,
+      erdEntity: ErdEntityNode,
+      bpmnEvent: BpmnEventNode,
+      bpmnGateway: BpmnGatewayNode,
+    }),
     [],
   );
   const edgeTypes = useMemo<EdgeTypes>(() => ({ orthogonal: OrthogonalEdge }), []);
@@ -246,16 +400,24 @@ function CanvasInner({ document, layout, onSelectNode, onSelectionChange, onNode
     const leafNodes: Node[] = nodes.map((n: PositionedNode) => {
       const docNode = document?.nodes.find((nd) => nd.id === n.id);
       const isSelected = selectedIds.has(n.id);
+      // FR-11: pick the node component from the document's type semantics,
+      // falling back to the generic service card.
+      const elementType = readElementType(docNode?.variant);
+      const isErd = document?.diagram?.type === 'erd';
+      let nodeType = 'serviceCard';
+      if (isErd) nodeType = 'erdEntity';
+      else if (elementType === 'startEvent' || elementType === 'endEvent') nodeType = 'bpmnEvent';
+      else if (elementType === 'gateway') nodeType = 'bpmnGateway';
       return {
         id: n.id,
-        type: 'serviceCard',
+        type: nodeType,
         position: { x: n.x, y: n.y },
         width: n.width,
         height: n.height,
         parentId: n.parentId,
         expandParent: false,
         draggable: true,
-        data: { label: docNode?.label ?? n.id, subtitle: docNode?.subtitle, selected: isSelected },
+        data: { label: docNode?.label ?? n.id, subtitle: docNode?.subtitle, selected: isSelected, variant: docNode?.variant },
         style: { width: n.width, height: n.height },
         selected: isSelected,
       };

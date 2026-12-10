@@ -37,10 +37,13 @@ const CONTRACT = [
   "7. Use the enum values exactly: node.kind, group.kind, diagram.type as defined in the schema.",
   "8. Type-specific semantics (diagram.type) MUST be encoded via the `variant` object:",
   "   - erd: every edge carries \"variant\": {\"cardinality\": \"1:1\" | \"1:N\" | \"N:M\"}; entity names are node labels.",
+  "     Entity column lists go on the entity node: \"variant\": {\"fields\": [{\"name\": \"id\", \"type\": \"uuid\", \"key\": \"primary\"}, ...]};",
+  "     key is \"primary\" | \"foreign\" for key columns, omitted for plain columns. Only include fields the user described or that follow from described relationships.",
   "   - sequence: participants are nodes; every message edge carries \"variant\": {\"sequenceKind\": \"request\" | \"reply\" | \"create\" | \"delete\"};",
   "     document order of edges is message order; set layout.direction to \"TB\".",
   "   - bpmn: every node carries \"variant\": {\"elementType\": \"startEvent\" | \"endEvent\" | \"task\" | \"gateway\" | \"lane\"};",
   "     include at least one startEvent and one endEvent; pools/lanes are groups with kind \"lane\".",
+  "     gateway nodes may add \"variant\": {\"gatewayDirection\": \"xor\" | \"and\" | \"or\" | \"eventBased\" | \"complex\"} to mark the branching semantics.",
   "   Unknown diagram.type values fall back to architecture semantics; do not invent new variant fields.",
 ].join("\n");
 
