@@ -7,7 +7,10 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '/api': 'http://localhost:3001',
+      // Hard-coded loopback: another local app (Excalidraw) squats on
+      // `localhost` via IPv6 ::1 on Windows, so a host-resolved target is
+      // ambiguous. 127.0.0.1 pins the real API.
+      '/api': 'http://127.0.0.1:3001',
     },
   },
 });

@@ -81,8 +81,14 @@ async function run() {
   await apiNode.click();
   await page.waitForTimeout(300);
 
+  // React Flow marks a selected edge by appending the `selected` *class* to the
+  // wrapper <g>; our custom edge component also mirrors it on an inner
+  // <g data-selected>. Either form counts.
   const highlight = await page.evaluate(() => {
-    const selected = [...document.querySelectorAll(".react-flow__edge[data-selected='true']")];
+    const selected = [
+      ...document.querySelectorAll(".react-flow__edge.selected"),
+      ...document.querySelectorAll(".react-flow__edge g[data-selected='true']"),
+    ];
     const strokes = selected.map((g) => getComputedStyle(g.querySelector("path")).stroke);
     return { selectedCount: selected.length, strokes };
   });
@@ -102,27 +108,29 @@ async function run() {
 
   /* ---------- 4. Drill-down + breadcrumb (AC-07) ---------- */
   console.log("Drill-down to the linked sub-diagram");
-  await page.locator(".sd-drill[data-node-id='api']").first().click();
+  // The drill badge carries data-linked-from (node id), not data-node-id.
+  await page.locator(".sd-drill[data-linked-from='api']").first().click();
   await page.waitForTimeout(900);
   const afterDrill = await page.evaluate(() => ({
     url: location.pathname,
     crumbs: [...document.querySelectorAll('nav[aria-label="Diagram trail"] button')].map((b) => b.textContent),
-    body: document.body.textContent ?? "",
+    current: [...document.querySelectorAll('nav[aria-label="Diagram trail"] button[data-current="true"]')].map((b) => b.textContent),
   }));
   check("drill-down navigated to the linked diagram", afterDrill.url.includes("d-order-flow"), afterDrill.url);
-  check("breadcrumb trail keeps a crumb for the original diagram", afterDrill.crumbs.length >= 1, afterDrill.crumbs.join(" | "));
-  check("breadcrumb crumb names the original diagram", afterDrill.crumbs.some((c) => c.includes("Payments VPC")), afterDrill.crumbs.join(" | "));
+  check("breadcrumb trail keeps a crumb for the original diagram", afterDrill.crumbs.some((c) => c.includes("Payments VPC")), afterDrill.crumbs.join(" | "));
+  check("the current crumb names the drilled-into diagram", afterDrill.current.length === 1 && afterDrill.current[0].length > 0, afterDrill.current.join(" | "));
   await page.screenshot({ path: "tests/e2e/screenshots/fr13-drilldown.png" });
 
-  // AC-07: return to the original view via the breadcrumb.
-  await page.locator('nav[aria-label="Diagram trail"] button').first().click();
+  // AC-07: return to the original view via the breadcrumb crumb.
+  await page.locator('nav[aria-label="Diagram trail"] button:not([data-current="true"])').first().click();
   await page.waitForTimeout(900);
   const afterBack = await page.evaluate(() => ({
     url: location.pathname,
     crumbs: [...document.querySelectorAll('nav[aria-label="Diagram trail"] button')].map((b) => b.textContent),
+    current: [...document.querySelectorAll('nav[aria-label="Diagram trail"] button[data-current="true"]')].map((b) => b.textContent),
   }));
   check("breadcrumb returns to the original diagram", afterBack.url.includes("d-vpc"), afterBack.url);
-  check("trail is truncated back to the original view", afterBack.crumbs.length === 0, afterBack.crumbs.join(" | "));
+  check("trail is truncated back to the original view", afterBack.crumbs.length === 1 && afterBack.current.length === 1, afterBack.crumbs.join(" | "));
 
   /* ---------- 5. Collapse / expand a group ---------- */
   console.log("Collapse / expand group");

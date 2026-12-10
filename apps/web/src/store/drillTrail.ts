@@ -25,3 +25,14 @@ export function recordVisit(trail: readonly TrailEntry[], id: string, name: stri
   return next.length > MAX_TRAIL ? next.slice(next.length - MAX_TRAIL) : next;
 }
 
+/**
+ * AC-07 "return to the original view": navigating back to a diagram that is
+ * already a crumb truncates the trail at that entry. Everything after it was
+ * drill-down history from a branch the user just left, so it is no longer an
+ * ancestor path. Returns the trail unchanged when the id is not in it.
+ */
+export function truncateTrail(trail: readonly TrailEntry[], id: string): TrailEntry[] {
+  const idx = trail.findIndex((entry) => entry.id === id);
+  return idx >= 0 ? trail.slice(0, idx + 1) : [...trail];
+}
+

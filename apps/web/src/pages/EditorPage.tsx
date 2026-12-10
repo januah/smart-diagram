@@ -24,7 +24,7 @@ import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
 import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
-import { recordVisit, type TrailEntry } from '../store/drillTrail';
+import { recordVisit, truncateTrail, type TrailEntry } from '../store/drillTrail';
 import type { DiagramDocument } from '@smart-diagram/shared';
 
 /** Editor screen (PRD §4.1): top bar, left prompt panel, center canvas, right
@@ -213,11 +213,18 @@ export function EditorPage() {
   /** AC-07 breadcrumb trail: the diagrams visited through drill-down, oldest
    *  first, current one last. Kept in a module-level list so a full page reload
    *  does not resurrect a stale trail and the browser stack is not the only way
-   *  back to the original view. */
+   *  back to the original view. Navigating back to an existing crumb truncates
+   *  the trail at it (the diagrams after it are a left-behind branch, not
+   *  ancestors); opening a fresh diagram appends it. */
   const trail = useMemo(() => {
     if (!diagram) return [];
-    drillTrail = recordVisit(drillTrail, diagram.id, diagram.name);
-    return drillTrail.slice(0, -1);
+    const isCurrentCrumb = drillTrail.some((entry) => entry.id === diagram.id);
+    if (isCurrentCrumb) {
+      drillTrail = truncateTrail(drillTrail, diagram.id);
+    } else {
+      drillTrail = recordVisit(drillTrail, diagram.id, diagram.name);
+    }
+    return drillTrail;
   }, [diagram]);
 
   /** FR-13: a group's collapsed frame reports how much content it hides. */
@@ -399,33 +406,26 @@ export function EditorPage() {
             {project?.name ?? 'Dashboard'}
           </Link>
           <span className="text-slate-300">/</span>
-          {trail.length === 0 && (
-            <span className="text-slate-800 font-medium truncate">{diagram?.name ?? 'Untitled diagram'}</span>
-          )}
-          {trail.map((entry, i) => {
-            const isCurrent = i === trail.length - 1;
-            return (
-              <span key={entry.id} className="flex items-center gap-1 min-w-0">
-                {isCurrent ? (
-                  <span className="text-slate-800 font-medium truncate" data-testid="crumb-current">
-                    {entry.name}
-                  </span>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="hover:text-slate-700 hover:underline truncate max-w-[10rem]"
-                      title={`Back to ${entry.name}`}
-                      onClick={() => navigate(`/diagrams/${encodeURIComponent(entry.id)}`)}
-                    >
-                      {entry.name}
-                    </button>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                  </>
-                )}
-              </span>
-            );
-          })}
+          {/* Every crumb is a button, including the current diagram: clicking a
+              crumb navigates (and the trail memo truncates), so the current one
+              stays clickable rather than becoming dead text. */}
+          {trail.map((entry, i) => (
+            <span key={entry.id} className="flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                className={`truncate max-w-[10rem] ${
+                  i === trail.length - 1 ? 'text-slate-800 font-medium' : 'hover:text-slate-700 hover:underline'
+                }`}
+                title={i === trail.length - 1 ? `Viewing ${entry.name}` : `Back to ${entry.name}`}
+                data-testid="crumb-current"
+                data-current={i === trail.length - 1 ? 'true' : 'false'}
+                onClick={() => navigate(`/diagrams/${encodeURIComponent(entry.id)}`)}
+              >
+                {entry.name}
+              </button>
+              {i < trail.length - 1 && <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />}
+            </span>
+          ))}
         </nav>
         <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 shrink-0">
           {diagram?.type ?? 'architecture'}
