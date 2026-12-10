@@ -91,6 +91,15 @@ Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Ve
 - [x] **7. Verify**: typecheck + lint clean; **105/105 tests pass** (10 new: 7 renderer + 3 rasterizer). Live smoke test: SVG export 200 for all three types with expected semantics in the markup (PK/FK markers, crow's-foot glyphs, dashed lifelines, circles/diamonds); PNG export verified pixel-wise (BPMN teal/pink/purple, sequence lifeline band populated); PNG+PDF 200.
 - **Remaining for FR-11/AC-06**: full AC-06 sign-off needs the 20-prompt curated corpus (AC-01) — renderer semantics are fixture-verified, not model-verified yet.
 
+### Completed 2026-12-10 — Browser verification of the new renderers
+- [x] **Playwright e2e harness**: `tests/e2e/renderers.spec.mjs` drives the live stack (seeded Postgres → API → Vite → Chromium headless) and asserts DOM semantics for all four paths: ERD entity tables (5 entities, PK headers, FK rows, cardinality labels), BPMN (2 event circles, gateway diamond + ✕ marker, lane label), sequence (4 participants, message labels), architecture fallback (nodes + labels). **18/18 checks pass**; screenshots in `tests/e2e/screenshots/`. Run with `node tests/e2e/renderers.spec.mjs` (needs `npm run dev` + seeded DB).
+- [x] **Bug found & fixed — API envelope vs client array contract**: server list routes respond `{diagrams|projects|revisions|models: [...]}` but the web client typed them as bare arrays → `diagrams.find is not a function` crashed the editor page in a real browser. Fixed in `apps/web/src/api/client.ts`: `listProjects`, `listDiagrams`, `listRevisions`, `getModels` now tolerate both shapes. Integration tests passed either way (they checked `res.body.diagrams`), so this was invisible to the test suite — browser verification caught it.
+- [x] **Bug found & fixed — leftover `rows.slice(1)`** in `ErdEntityNode` (DiagramCanvas.tsx) double-skipped the first field row, hiding FK columns in the browser canvas.
+- [x] **Bug found & fixed — uncontrolled `<select>`** in GeneratePanel.tsx ("Diagram type") used `selected` on an option, producing React console warnings on every editor load. Now controlled state.
+- [x] **Lint**: added an eslint override for `tests/e2e/**/*.mjs` browser globals. Full gate green: typecheck, lint, 105/105 tests.
+- **Note**: Vite binds `::1` (IPv6 localhost) on this machine — the e2e script defaults `WEB_URL` to `http://localhost:5173` for that reason.
+- **Known issue (pre-existing, not introduced by FR-11)**: React Flow warns "Couldn't create edge for source handle id: null" because custom node components render no `<Handle>`s; edges are declared but not drawn on the web canvas. The server SVG renderer draws edges correctly. Worth a follow-up when FR-13 interactive work starts.
+
 ### A. Housekeeping / verification
 - [x] ~~Commit the backup & storage work~~ — COMMITTED 2026-12-09 (b5ed8fe)
 - [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested

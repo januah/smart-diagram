@@ -212,7 +212,7 @@ function ErdEntityNode({ data }: NodeProps) {
         {headerText}
       </div>
       <div style={{ overflow: 'hidden', padding: '2px 0' }}>
-        {rows.slice(1).map((f) => (
+        {rows.map((f) => (
           <div
             key={f.name}
             style={{

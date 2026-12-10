@@ -213,8 +213,13 @@ export const getHealth = (): Promise<unknown> => request('/health');
 
 // --- Projects (PRD §8) ---
 
-/** GET /projects — list projects. */
-export const listProjects = (): Promise<ProjectSummary[]> => request('/projects');
+/** GET /projects — list projects. The server responds with an envelope
+ *  (`{projects: [...]}`); tolerate both shapes so the client never crashes on
+ *  a contract variant. */
+export const listProjects = (): Promise<ProjectSummary[]> =>
+  request<{ projects?: ProjectSummary[] } | ProjectSummary[]>('/projects').then((body) =>
+    Array.isArray(body) ? body : (body?.projects ?? []),
+  );
 
 /** POST /projects — create project. */
 export const createProject = (body: CreateProjectRequest): Promise<ProjectSummary> =>
@@ -255,11 +260,15 @@ export const uploadAttachment = (projectId: string, file: File): Promise<Attachm
 
 // --- Diagrams (PRD §8) ---
 
-/** GET /projects/:id/diagrams — list diagrams in a project (all when omitted). */
+/** GET /projects/:id/diagrams — list diagrams in a project (all when omitted).
+ *  The server responds with an envelope (`{diagrams: [...]}`); tolerate both
+ *  shapes so the client never crashes on a contract variant. */
 export const listDiagrams = (projectId?: string): Promise<DiagramSummary[]> =>
-  projectId
-    ? request(`/projects/${encodeURIComponent(projectId)}/diagrams`)
-    : request('/diagrams');
+  request<{ diagrams?: DiagramSummary[] } | DiagramSummary[]>(
+    projectId
+      ? `/projects/${encodeURIComponent(projectId)}/diagrams`
+      : '/diagrams',
+  ).then((body) => (Array.isArray(body) ? body : (body?.diagrams ?? [])));
 
 /** POST /projects/:id/diagrams — create diagram. */
 export const createDiagram = (projectId: string, body: CreateDiagramRequest = {}): Promise<DiagramSummary> =>
@@ -301,9 +310,12 @@ export const saveDiagram = (
     body: JSON.stringify(body),
   });
 
-/** GET /diagrams/:id/revisions — list revision history. */
+/** GET /diagrams/:id/revisions — list revision history. The server responds
+ *  with an envelope (`{revisions: [...]}`); tolerate both shapes. */
 export const listRevisions = (diagramId: string): Promise<RevisionSummary[]> =>
-  request(`/diagrams/${encodeURIComponent(diagramId)}/revisions`);
+  request<{ revisions?: RevisionSummary[] } | RevisionSummary[]>(
+    `/diagrams/${encodeURIComponent(diagramId)}/revisions`,
+  ).then((body) => (Array.isArray(body) ? body : (body?.revisions ?? [])));
 
 /** GET /diagrams/:id/revisions/:rev — retrieve exact revision (document included). */
 export const getRevision = (diagramId: string, rev: string): Promise<RevisionSummary> =>
@@ -380,8 +392,13 @@ export const listAttachments = (projectId: string): Promise<AttachmentSummary[]>
 
 // --- Ollama & settings (PRD §8) ---
 
-/** GET /models — installed model list with capability/probe status. */
-export const getModels = (): Promise<OllamaModelDetail[]> => request('/models');
+/** GET /models — installed model list with capability/probe status. The server
+ *  responds with an envelope (`{available, url, models}`); tolerate both
+ *  shapes so the client never crashes on a contract variant. */
+export const getModels = (): Promise<OllamaModelDetail[]> =>
+  request<{ models?: OllamaModelDetail[] } | OllamaModelDetail[]>('/models').then((body) =>
+    Array.isArray(body) ? body : (body?.models ?? []),
+  );
 
 /** GET /settings — read allowed settings. */
 export const getSettings = (): Promise<AppSettings> => request('/settings');

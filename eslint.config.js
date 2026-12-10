@@ -55,4 +55,15 @@ export default tseslint.config(
     files: ["**/*.js"],
     ...tseslint.configs.disableTypeChecked,
   },
+  {
+    // Browser-driven e2e scripts run in Node but evaluate DOM code inside the
+    // browser; the page.evaluate callbacks reference document/getComputedStyle.
+    files: ["tests/e2e/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        document: "readonly",
+        getComputedStyle: "readonly",
+      },
+    },
+  },
 );

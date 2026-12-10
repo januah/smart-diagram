@@ -63,6 +63,7 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   const { models, defaultModel, getDiagram, refresh } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
+  const [diagramType, setDiagramType] = useState('Auto-detect');
   const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
@@ -268,13 +269,17 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             <div>
               <label className="text-xs font-medium text-slate-600 block mb-1">Diagram type</label>
-              <select className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white">
-                <option selected>Auto-detect</option>
-                <option>Architecture / network</option>
-                <option>Flowchart</option>
-                <option>ERD</option>
-                <option>Sequence</option>
-                <option>BPMN</option>
+              <select
+                value={diagramType}
+                onChange={(e) => setDiagramType(e.target.value)}
+                className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+              >
+                <option value="Auto-detect">Auto-detect</option>
+                <option value="Architecture / network">Architecture / network</option>
+                <option value="Flowchart">Flowchart</option>
+                <option value="ERD">ERD</option>
+                <option value="Sequence">Sequence</option>
+                <option value="BPMN">BPMN</option>
               </select>
             </div>
 
