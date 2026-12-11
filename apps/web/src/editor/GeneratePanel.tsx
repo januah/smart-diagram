@@ -90,9 +90,17 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
 
   // Keep the selected model in sync when the store learns the active model.
+  // The fixture list can briefly hold a model name that does not exist on the
+  // user's Ollama; once the live model list arrives, follow the store's active
+  // model so a refine never targets a phantom model. Sync only when the store's
+  // default actually changes — never fight a manual dropdown choice.
+  const lastDefaultModel = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (defaultModel && !model) setModel(defaultModel.name);
-  }, [defaultModel, model]);
+    if (defaultModel && defaultModel.name !== lastDefaultModel.current) {
+      lastDefaultModel.current = defaultModel.name;
+      setModel(defaultModel.name);
+    }
+  }, [defaultModel]);
 
   // Load the target diagram's existing attachments when the diagram changes.
   useEffect(() => {

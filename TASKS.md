@@ -2,7 +2,16 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: FR-15 templates + icon library (P1) — COMPLETE 2026-12-11
+## Current status: FR-10 chat refine preview/apply/reject (AC-04) — COMPLETE 2026-12-11
+
+### Completed 2026-12-11 — FR-10 chat refine preview/apply/reject (AC-04)
+PRD FR-10: "AI edit via chat: add/remove/relabel/reconnect/group elements; preview changes, apply or reject; scope to selection where requested." AC-04: "Targeted AI edit changes only requested elements or explicitly previewed dependencies; unrelated pinned positions remain unchanged; reject restores original."
+- [x] **Semantic diff engine**: `packages/shared/src/document-diff.ts` — `computeDocumentDiff(before, after)` + `summarizeDiff`. Diffs nodes/edges/groups/pins by stable id (added/removed/changed), order- and key-order-insensitive (canonical JSON stringify), flags scene changes. 11 unit tests.
+- [x] **Preview instead of auto-apply**: GeneratePanel chat tab now holds the completed proposal as a PREVIEW (`proposal` + `proposalDiff` state) with an explicit Apply/Reject pair — the old flow auto-applied on completion, violating AC-04's "preview changes, apply or reject". Apply posts `/apply` (409 stale-safe); reject drops the preview (stored document untouched = "reject restores original").
+- [x] **Selection scoping**: EditorPage passes `selectedNodeIds` into GeneratePanel; the chat tab shows a scope chip and sends `selectedIds` with the refine request (the API route + prompt builder already supported it — the web client never sent it).
+- [x] **Bug found & fixed — phantom model in refine requests**: GeneratePanel initialised its model from the fake fixture list (`qwen3:32b-q4_k_m`, which does not exist on this Ollama) and only synced when the store's default arrived *and* local state was empty. A refine therefore targeted a phantom model → 404. Fixed with a ref-guarded sync that follows the store's active model whenever it changes, without fighting a manual dropdown choice.
+- [x] **Verify**: typecheck + lint clean; **176/176 tests** (was 165; +11 diff tests); new browser spec `tests/e2e/fr10-refine.spec.mjs` — **15/15 checks** (preview appears, diff summary, reject leaves canvas+revisions unchanged, apply creates a revision, selection scope chip, selectedIds in the request, no console errors). All four prior browser specs re-run green: playback 30/30, interactive 21/21, renderers 18/18, templates 13/13.
+- [x] **Note — FR-10 e2e mutates the live DB**: the apply test commits a model-produced proposal over d-vpc, dropping fixture nodes/scenes. `seed:reset` restores fixtures afterwards; the playback/interactive/renderers specs depend on fixture content, so reseed before running them after an FR-10 e2e.
 
 ### Completed 2026-12-11 — FR-15 templates for AWS, Azure, GCP, generic architecture, microservices, workflows, database schemas; local icon library + search
 PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservices, workflows and database schemas; local icon library and search." PRD §4.1 puts templates on the Dashboard; PRD §5.1 requires "licensed cloud vendor icon assets stored locally and sanitized SVGs" but §11 risk table says "use original generic symbols where needed" — implemented as original generic symbols (legal-safe), vendor-neutral.
@@ -161,7 +170,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
 - [x] ~~FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)~~ — DONE 2026-12-11 (verified: 148/148 tests + 30/30 browser checks; see completed section)
 - [x] ~~FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search~~ — DONE 2026-12-11 (verified: 165/165 tests + 82/82 browser checks across 4 specs; see completed section)
-- [ ] FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04
+- [x] ~~FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04~~ — DONE 2026-12-11 (see completed section below)
 
 ### C. P0 residual gaps
 - [ ] FR-04 partial: no minimap, no node resize on canvas (pan/zoom/fit/select/multi-select/drag/delete/undo/redo done)

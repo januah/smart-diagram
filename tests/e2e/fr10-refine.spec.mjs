@@ -176,12 +176,25 @@ async function run() {
       const chipText = await scopeChip.innerText();
       check("scope chip names the selection", /Scoping to \d+ selected node/i.test(chipText), chipText);
     }
-    // Verify the refine request carried selectedIds.
-    const lastRefine = refineRequests[refineRequests.length - 1];
-    if (lastRefine) {
+    // Send a THIRD refine while the node is selected and verify the request
+    // carries selectedIds (the first two requests predate the selection).
+    const refineCountBefore = refineRequests.length;
+    await page.locator('[aria-label="Refinement instruction"]').fill("Add a note to the selected node");
+    await page.locator('button:has-text("Send instruction")').click();
+    // Wait for the request to be captured (the job may still be running).
+    let scopedRequest = null;
+    for (let i = 0; i < 40; i++) {
+      if (refineRequests.length > refineCountBefore) {
+        scopedRequest = refineRequests[refineRequests.length - 1];
+        break;
+      }
+      await page.waitForTimeout(250);
+    }
+    check("a refine request was sent after selection", scopedRequest !== null);
+    if (scopedRequest) {
       check("refine request includes selectedIds when nodes are selected",
-        Array.isArray(lastRefine.selectedIds) && lastRefine.selectedIds.length > 0,
-        JSON.stringify(lastRefine).slice(0, 200));
+        Array.isArray(scopedRequest.selectedIds) && scopedRequest.selectedIds.length > 0,
+        JSON.stringify(scopedRequest).slice(0, 200));
     }
   } else {
     check("service node present for selection test", false, "no service nodes");
