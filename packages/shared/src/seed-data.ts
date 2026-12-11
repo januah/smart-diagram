@@ -141,6 +141,47 @@ export const seedDocuments: Record<string, DiagramDocument> = {
     layout: { pins: [], direction: "LR" },
     warnings: [],
     assumptions: [{ text: "Data subnets assumed multi-AZ by default." }],
+    // FR-14 guided playback: a short narrative walk-through of the request path.
+    // Scene references are validated at the boundary (checkSceneSemantics); these
+    // ids all resolve against the nodes/edges above.
+    scenes: [
+      {
+        id: "sc-ingress",
+        caption: "Ingress: the ALB terminates HTTPS in the public subnets.",
+        targetIds: ["alb"],
+        highlightEdgeIds: [],
+        duration: 2500,
+      },
+      {
+        id: "sc-api",
+        caption: "The Payments API (ECS/Fargate) runs in the app private subnets.",
+        targetIds: ["api"],
+        highlightEdgeIds: ["e-alb-api"],
+        duration: 2500,
+      },
+      {
+        id: "sc-risk",
+        caption: "Scored requests fan out to risk scoring and the card vault.",
+        targetIds: ["risk", "vault"],
+        highlightEdgeIds: ["e-api-risk", "e-risk-vault"],
+        duration: 3000,
+      },
+      {
+        id: "sc-ledger",
+        caption: "Settlement writes to the Ledger DB; on-prem links via Direct Connect.",
+        targetIds: ["ledger", "tgw"],
+        highlightEdgeIds: ["e-api-ledger", "e-tgw"],
+        duration: 3000,
+      },
+      {
+        id: "sc-drill",
+        caption: "Drill into the order retry flow for the failure path.",
+        targetIds: ["api"],
+        highlightEdgeIds: [],
+        linkedDiagramId: "d-order-flow",
+        duration: 2000,
+      },
+    ],
   },
   "d-order-flow": {
     schemaVersion: 1,

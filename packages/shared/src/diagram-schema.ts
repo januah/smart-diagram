@@ -129,6 +129,29 @@ export interface DocumentAssumption {
   text: string;
 }
 
+/**
+ * One guided-playback scene (FR-14). Scenes are an ordered, semantic walk-through
+ * of a diagram: each focuses a set of nodes/edges, carries a caption, and may
+ * link to another diagram to drill into during playback. Geometry is never part
+ * of a scene — focus/zoom is derived by the renderer from the referenced ids.
+ *
+ * Scene fields per PRD §7: id, caption, targetIds, optional linkedDiagramId,
+ * duration (ms), highlightEdgeIds.
+ */
+export interface DocumentScene {
+  id: string;
+  caption: string;
+  /** Node ids the scene focuses on. Empty/absent = no node focus (e.g. an
+   *  edge-only or full-canvas scene). */
+  targetIds?: string[];
+  /** Edge ids to highlight during this scene (animated when motion is allowed). */
+  highlightEdgeIds?: string[];
+  /** Optional sub-diagram to navigate to during playback (drill-down). */
+  linkedDiagramId?: string;
+  /** Display duration in milliseconds. Renderer clamps to a sane range. */
+  duration?: number;
+}
+
 export interface DiagramDocument {
   schemaVersion: number;
   project: DocumentProject;
@@ -140,6 +163,9 @@ export interface DiagramDocument {
   layout: DocumentLayout;
   warnings: DocumentWarning[];
   assumptions: DocumentAssumption[];
+  /** FR-14 guided playback scenes, in presentation order. Optional; documents
+   *  without scenes simply have no playback bar. */
+  scenes?: DocumentScene[];
   /** Attachment ids the diagram was generated from (PRD §8: generation request
    *  carries attachmentIds). Persisted on every revision; the attachment
    *  reference policy (DELETE /attachments/:id) consults this. */
@@ -266,6 +292,22 @@ export const diagramDocumentSchema = {
         required: ["text"],
         additionalProperties: false,
         properties: { text: { type: "string" } },
+      },
+    },
+    scenes: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["id", "caption"],
+        additionalProperties: false,
+        properties: {
+          id: { type: "string", minLength: 1 },
+          caption: { type: "string" },
+          targetIds: { type: "array", items: { type: "string", minLength: 1 } },
+          highlightEdgeIds: { type: "array", items: { type: "string", minLength: 1 } },
+          linkedDiagramId: { type: "string", minLength: 1 },
+          duration: { type: "integer", minimum: 0 },
+        },
       },
     },
   },

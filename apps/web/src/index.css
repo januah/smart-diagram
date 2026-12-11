@@ -60,3 +60,21 @@ body {
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* FR-14 guided playback: animated edge highlight. The dash flow gives the eye a
+   direction of travel along the path. Reduced motion disables the animation via
+   the prefers-reduced-motion media query (and the player's reducedMotion flag
+   stops autoplay focus transitions at the canvas level). */
+.sd-playback-edge path {
+  stroke-dasharray: 8 6;
+  animation: sd-edge-flow 1s linear infinite;
+}
+@keyframes sd-edge-flow {
+  to { stroke-dashoffset: -14; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-playback-edge path {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}

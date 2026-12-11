@@ -85,9 +85,24 @@ export interface DiagramCanvasProps {
    *  has collapsed groups stripped, so collapsed summary frames need this to
    *  resolve their label/kind/parent. Falls back to the view document. */
   fullGroups?: DiagramDocument['groups'];
+  /** FR-14 guided playback. */
+  playback?: PlaybackFocus;
   /** Show/hide the dotted background grid (toolbar toggle). */
   showGrid?: boolean;
   className?: string;
+}
+
+/**
+ * FR-14 playback focus handed to the canvas. `seq` is a monotonically increasing
+ * counter so an effect can distinguish "a new scene arrived" from a re-render;
+ * `focus`/`highlight` carry the semantic ids of the current scene. When
+ * `reducedMotion` is true the canvas snaps the viewport instead of animating.
+ */
+export interface PlaybackFocus {
+  seq: number;
+  focus: string[];
+  highlight: string[];
+  reducedMotion: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -526,13 +541,18 @@ function CanvasInner({
   collapsedCounts,
   onToggleGroupCollapsed,
   fullGroups,
+  playback,
   showGrid = true,
   className,
 }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
-  const { fitView, zoomTo } = useReactFlow();
+  const { fitView, zoomTo, setCenter, getNodes } = useReactFlow();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const lastMove = useRef<{ id: string; x: number; y: number } | null>(null);
+  // FR-14: the set of node ids the current playback scene focuses on, and the
+  // edge ids it highlights. Derived from the `playback` prop; empty when idle.
+  const [focusIds, setFocusIds] = useState<Set<string>>(new Set());
+  const [highlightEdgeIds, setHighlightEdgeIds] = useState<Set<string>>(new Set());
 
   const nodeTypes = useMemo<NodeTypes>(
     () => ({
@@ -618,6 +638,9 @@ function CanvasInner({
     const leafNodes: Node[] = nodes.map((n: PositionedNode) => {
       const docNode = document?.nodes.find((nd) => nd.id === n.id);
       const isSelected = selectedIds.has(n.id);
+      // FR-14: during playback, nodes the current scene does not focus are dimmed
+      // so the eye is drawn to the focused region. focusIds empty = no dimming.
+      const playbackDimmed = focusIds.size > 0 && !focusIds.has(n.id);
       // FR-11: pick the node component from the document's type semantics,
       // falling back to the generic service card.
       const elementType = readElementType(docNode?.variant);
@@ -643,31 +666,43 @@ function CanvasInner({
           variant: docNode?.variant,
           linkedTo: resolveLink?.(docNode?.variant),
           onDrillDown,
+          playbackDimmed,
         },
-        style: { width: n.width, height: n.height },
+        style: { width: n.width, height: n.height, opacity: playbackDimmed ? 0.35 : 1 },
         selected: isSelected,
       };
     });
 
     return [...collapsedSummaries, ...groupNodes, ...leafNodes];
-  }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown]);
+  }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown, focusIds]);
 
   const rfEdges = useMemo(() => {
     return edges.map((e) => {
       // Path highlighting is selection-derived, not document state: no revision
       // is written just because the user selected something.
       const incident = selectedIds.has(e.source) || selectedIds.has(e.target);
+      // FR-14: a scene can highlight specific edges; those get the selection
+      // treatment plus an animated dash flow unless reduced motion is on.
+      const sceneHighlight = highlightEdgeIds.has(e.id);
+      const highlighted = incident || sceneHighlight;
       return {
         id: e.id,
         source: e.source,
         target: e.target,
         type: 'orthogonal',
-        data: { points: e.points },
+        data: {
+          points: e.points,
+          sceneHighlight,
+          reducedMotion: playback?.reducedMotion ?? false,
+        },
         selected: incident,
-        style: incident ? { stroke: TOKEN.selected, strokeWidth: 2 } : undefined,
+        style: highlighted
+          ? { stroke: TOKEN.selected, strokeWidth: sceneHighlight ? 2.5 : 2 }
+          : undefined,
+        className: sceneHighlight ? 'sd-playback-edge' : undefined,
       };
     });
-  }, [edges, selectedIds]);
+  }, [edges, selectedIds, highlightEdgeIds, playback]);
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {
@@ -741,6 +776,46 @@ function CanvasInner({
       window.removeEventListener('sd-canvas-fit', onFit);
     };
   }, [fitView, zoomTo]);
+
+  // FR-14 guided playback: when the player advances to a new scene (playback.seq
+  // changes), focus the scene's nodes, highlight its edges, and move the viewport
+  // to the focused region. Reduced motion snaps instantly; otherwise React Flow's
+  // built-in viewport transitions animate the move.
+  const lastPlaybackSeq = useRef<number>(-1);
+  useEffect(() => {
+    if (!playback || playback.seq === lastPlaybackSeq.current) return;
+    lastPlaybackSeq.current = playback.seq;
+    const focus = new Set(playback.focus);
+    const highlight = new Set(playback.highlight);
+    setFocusIds(focus);
+    setHighlightEdgeIds(highlight);
+
+    if (focus.size === 0) return;
+    // Center the viewport on the bounding box of the focused nodes. Node
+    // positions are in flow coordinates (same space as setCenter expects).
+    const rfNodes = getNodes().filter((n) => focus.has(n.id) && !n.id.startsWith('__collapsed__'));
+    if (rfNodes.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of rfNodes) {
+      const x = n.position.x;
+      const y = n.position.y;
+      const w = n.width ?? 0;
+      const h = n.height ?? 0;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + w);
+      maxY = Math.max(maxY, y + h);
+    }
+    const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    const span = Math.max(maxX - minX, maxY - minY, 1);
+    // Zoom so the focused bbox fills roughly half the viewport, clamped sane.
+    // Reduced motion uses duration 0 (instant snap); otherwise animate over 600ms.
+    const zoom = Math.min(1.6, Math.max(0.4, 600 / (span + 400)));
+    void setCenter(center.x, center.y, { zoom, duration: playback.reducedMotion ? 0 : 600 });
+  }, [playback, getNodes, setCenter]);
 
   if (!document || nodes.length === 0) {
     return (

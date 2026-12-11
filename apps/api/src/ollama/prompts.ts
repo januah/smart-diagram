@@ -45,6 +45,10 @@ const CONTRACT = [
   "     include at least one startEvent and one endEvent; pools/lanes are groups with kind \"lane\".",
   "     gateway nodes may add \"variant\": {\"gatewayDirection\": \"xor\" | \"and\" | \"or\" | \"eventBased\" | \"complex\"} to mark the branching semantics.",
   "   Unknown diagram.type values fall back to architecture semantics; do not invent new variant fields.",
+  "9. Optional guided playback (FR-14): you MAY include a \"scenes\" array of ordered walk-through steps.",
+  "   Each scene is {\"id\": string, \"caption\": string, \"targetIds\": [node ids], \"highlightEdgeIds\": [edge ids], \"duration\": integer ms}.",
+  "   Scene targetIds must reference node ids in the same document; highlightEdgeIds must reference edge ids in the same document.",
+  "   Only add scenes when the user's description implies a narrative order (e.g. \"show the request flow first\"); otherwise omit the field or use [].",
 ].join("\n");
 
 export interface GeneratePromptInput {

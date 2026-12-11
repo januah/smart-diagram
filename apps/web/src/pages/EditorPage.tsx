@@ -19,13 +19,14 @@ import { GeneratePanel } from '../editor/GeneratePanel';
 import { ImportMermaidDialog } from '../editor/ImportMermaidDialog';
 import { InspectorPanel, type InspectorNode } from '../editor/InspectorPanel';
 import { JsonSourcePane } from '../editor/JsonSourcePane';
+import { PlaybackBar } from '../editor/PlaybackBar';
 import { ShellNav } from '../components/ShellNav';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
 import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
 import { recordVisit, truncateTrail, type TrailEntry } from '../store/drillTrail';
-import type { DiagramDocument } from '@smart-diagram/shared';
+import type { DiagramDocument, DocumentScene } from '@smart-diagram/shared';
 
 /** Editor screen (PRD §4.1): top bar, left prompt panel, center canvas, right
  *  inspector, bottom JSON dock. Side panels collapse on narrow viewports.
@@ -72,6 +73,15 @@ export function EditorPage() {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  // FR-14 guided playback: the canvas focus contract. `seq` increments on every
+  // scene change so the canvas effect can distinguish a new scene from a rerender.
+  const [playbackFocus, setPlaybackFocus] = useState<{ seq: number; focus: string[]; highlight: string[]; reducedMotion: boolean }>({
+    seq: 0,
+    focus: [],
+    highlight: [],
+    reducedMotion: false,
+  });
+  const [playbackReducedMotion, setPlaybackReducedMotion] = useState(false);
   const presentingRef = useRef(false);
   presentingRef.current = presenting;
   const deleteNodesRef = useRef<(ids: string[]) => void>(() => {});
@@ -285,6 +295,20 @@ export function EditorPage() {
       navigate(`/diagrams/${encodeURIComponent(linkedDiagramId)}`);
     },
     [diagram?.id, navigate],
+  );
+
+  /** FR-14: a playback scene changed — hand the focus/highlight sets to the
+   *  canvas and bump the sequence counter. */
+  const handlePlaybackSceneChange = useCallback(
+    (scene: DocumentScene | null, _index: number) => {
+      setPlaybackFocus((prev) => ({
+        seq: prev.seq + 1,
+        focus: scene?.targetIds ?? [],
+        highlight: scene?.highlightEdgeIds ?? [],
+        reducedMotion: playbackReducedMotion,
+      }));
+    },
+    [playbackReducedMotion],
   );
 
   const emitZoom = (factor: number) => {
@@ -563,12 +587,21 @@ export function EditorPage() {
                   collapsedCounts={collapsedCounts}
                   onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
                   fullGroups={storedDocument?.groups}
+                  playback={useElkCanvas ? playbackFocus : undefined}
                 />
               ) : (
                 <ReferenceCanvas />
               )}
             </div>
           </div>
+          {(storedDocument?.scenes?.length ?? 0) > 0 && (
+            <PlaybackBar
+              scenes={storedDocument!.scenes!}
+              onSceneChange={handlePlaybackSceneChange}
+              onReducedMotionChange={setPlaybackReducedMotion}
+              onNavigate={(linkedDiagramId) => handleDrillDown('', linkedDiagramId)}
+            />
+          )}
           <div className="px-3 pb-1 text-[11px] text-slate-400 flex items-center gap-2">
             {selectedNodeIds.length > 0 && (
               <button

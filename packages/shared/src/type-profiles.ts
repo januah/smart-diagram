@@ -302,5 +302,59 @@ export function checkTypeSemantics(document: DiagramDocument): TypeSemanticCheck
     }
   }
 
+  // FR-14 guided playback: scene references must resolve within the document.
+  // A dangling scene target/edge reference is a semantic error even though the
+  // shape is schema-valid (PRD §7: "Validate ... dangling scene references").
+  errors.push(...checkSceneSemantics(document));
+
   return { valid: errors.length === 0, errors };
+}
+
+/**
+ * FR-14 scene reference integrity. Scenes are optional, but when present they
+ * must not reference elements that do not exist in the same document:
+ *  - duplicate scene ids;
+ *  - `targetIds` that name a missing node;
+ *  - `highlightEdgeIds` that name a missing edge.
+ * `linkedDiagramId` points at *another* diagram, so it cannot be resolved here
+ * and is intentionally not checked (the playback UI resolves it at runtime).
+ */
+export function checkSceneSemantics(document: DiagramDocument): ValidationResult["errors"] {
+  const errors: ValidationResult["errors"] = [];
+  const scenes = document.scenes;
+  if (!Array.isArray(scenes) || scenes.length === 0) return errors;
+
+  const nodeIds = new Set(document.nodes.map((n) => n.id));
+  const edgeIds = new Set(document.edges.map((e) => e.id));
+  const seenSceneIds = new Set<string>();
+
+  scenes.forEach((scene, i) => {
+    const at = (field: string) => `/scenes/${scene.id ?? i}/${field}`;
+    if (typeof scene.id === "string" && scene.id !== "") {
+      if (seenSceneIds.has(scene.id)) {
+        errors.push({ path: at("id"), code: "scene_duplicate_id", message: `Duplicate scene id "${scene.id}"` });
+      }
+      seenSceneIds.add(scene.id);
+    }
+    for (const targetId of scene.targetIds ?? []) {
+      if (!nodeIds.has(targetId)) {
+        errors.push({
+          path: at("targetIds"),
+          code: "scene_dangling_target",
+          message: `Scene "${scene.id ?? i}" targets unknown node "${targetId}"`,
+        });
+      }
+    }
+    for (const edgeId of scene.highlightEdgeIds ?? []) {
+      if (!edgeIds.has(edgeId)) {
+        errors.push({
+          path: at("highlightEdgeIds"),
+          code: "scene_dangling_edge",
+          message: `Scene "${scene.id ?? i}" highlights unknown edge "${edgeId}"`,
+        });
+      }
+    }
+  });
+
+  return errors;
 }
