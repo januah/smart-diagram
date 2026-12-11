@@ -2,16 +2,18 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: FR-15 templates + icon library (P1) — in progress
+## Current status: FR-15 templates + icon library (P1) — COMPLETE 2026-12-11
 
-### In progress 2026-12-11 — FR-15 templates for AWS, Azure, GCP, generic architecture, microservices, workflows, database schemas; local icon library + search
-PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservices, workflows and database schemas; local icon library and search." PRD §4.1 puts templates on the Dashboard; PRD §5.1 requires "licensed cloud vendor icon assets stored locally and sanitized SVGs" but §11 risk table says "use original generic symbols where needed" — plan: original generic symbols (legal-safe), vendor-neutral.
-- [ ] 1. `packages/shared/src/templates.ts`: TemplateCatalog type + 7 template families, ICON_CATALOG (original generic symbols: compute/db/queue/cache/storage/network/security/external/person), searchTemplates (name/category/keyword), filterIcons, applyTemplate (fresh ids, stamped project/diagram, no assumptions fabricated). Export from index.ts.
-- [ ] 2. API route `apps/api/src/routes/templates.ts` (GET full list + GET ?q= search), dual-prefix registration per paths.ts; mount in server.ts.
-- [ ] 3. Web: dashboard gallery (category filter + search) → "Use template" creates a diagram from the template document; icon picker in InspectorPanel (FR-05 node icons) wired to the icon catalog.
-- [ ] 4. Renderer: icon rendering on service nodes (canvas + SVG export) via node.icon lookup.
-- [ ] 5. Tests: unit tests for template integrity (every template passes diagramDocumentSchema + semantic validation, ids unique, edge refs resolve); e2e browser spec.
-- [ ] 6. Verify: typecheck + lint + full test gate + browser smoke; commit.
+### Completed 2026-12-11 — FR-15 templates for AWS, Azure, GCP, generic architecture, microservices, workflows, database schemas; local icon library + search
+PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservices, workflows and database schemas; local icon library and search." PRD §4.1 puts templates on the Dashboard; PRD §5.1 requires "licensed cloud vendor icon assets stored locally and sanitized SVGs" but §11 risk table says "use original generic symbols where needed" — implemented as original generic symbols (legal-safe), vendor-neutral.
+- [x] 1. `packages/shared/src/templates.ts`: 7 template families (aws-multi-az, azure-hub-spoke, gcp-shared-vpc, generic-three-tier, microservices, approval-workflow, erd-users-orders), ICON_LIBRARY (24 original stroke icons in 6 categories), searchTemplates/searchIcons, applyTemplate (stamps project/diagram ids). Exported from index.ts.
+- [x] 2. API route `apps/api/src/routes/templates.ts`: GET /templates (+?q=&category=), GET /templates/:id (404 on unknown), GET /icons (+?q=&category=); dual-prefix registration per paths.ts; mounted in server.ts and tests/helpers/app.ts.
+- [x] 3. Web: `TemplateGallery` component on the dashboard (search box + category tabs + "Use template" → prompt for project → creates diagram seeded from template); icon picker in InspectorPanel (searchable grid, write-through via onEdit); StoreContext.createDiagramFromTemplate.
+- [x] 4. Renderers: `IconGlyph` component; service cards render the icon next to the label (canvas); server SVG export draws icon glyphs as M/L stroke paths (rasterizer subset only supports M/L strokes — iconPathPoints helper converts the library paths).
+- [x] 5. Tests: `tests/unit/templates.test.ts` (10 tests: catalog coverage, schema+semantic validation of every skeleton, unique ids, resolvable refs, icon resolution, search, applyTemplate stamping) + `tests/integration/templates.test.ts` (7 tests: both prefixes, q/category filters, 404, icon search, lifecycle round-trip).
+- [x] 6. Verify: typecheck + lint clean; **165/165 tests pass** (was 148); browser specs: templates 13/13, playback 30/30, interactive 21/21, renderers 18/18. Committed.
+- [x] **Bug found & fixed — web client never sent JSON content-type**: browser `fetch` sends string bodies as `text/plain;charset=UTF-8`, which Express `express.json()` does not parse, so `req.body` arrived empty and every JSON mutation from the browser silently lost its payload (template save 400'd; a project probe confirmed createProject dropped its name too). Fixed in `apps/web/src/api/client.ts` `request()`: set `content-type: application/json` for string bodies (FormData keeps its multipart header). This was a latent bug affecting ALL browser JSON mutations, exposed by the FR-15 e2e.
+- [x] **Note — e2e console hygiene**: seeded demo diagrams without revision 1 cause benign 404s when the store probes `/revisions/:id`; interactive/renderers specs now filter "404 (Not Found)" alongside favicon.
 
 ## Current status: UI wired to the live API via StoreContext
 
@@ -158,7 +160,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - [~] **FR-11 ERD/sequence/BPMN (AC-06)** — FOUNDATION DONE 2026-12-09: `packages/shared/src/type-profiles.ts` (typed variant readers + `checkTypeSemantics`: ERD cardinality, sequence sequenceKind/direction, BPMN elementType + start/end events); schema now allows `variant` on nodes/edges; server + web validation boundaries apply semantic checks; generation prompt contract teaches the variant conventions per type; 10 unit tests. REMAINING: type-specific renderers (SVG + React Flow canvas), seed fixtures, generation prompts tuned per type, AC-06 verification.
 - [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
 - [x] ~~FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)~~ — DONE 2026-12-11 (verified: 148/148 tests + 30/30 browser checks; see completed section)
-- [ ] FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search
+- [x] ~~FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search~~ — DONE 2026-12-11 (verified: 165/165 tests + 82/82 browser checks across 4 specs; see completed section)
 - [ ] FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04
 
 ### C. P0 residual gaps
