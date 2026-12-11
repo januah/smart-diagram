@@ -21,6 +21,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
+  MiniMap,
   useReactFlow,
   Handle,
   Position,
@@ -90,6 +91,8 @@ export interface DiagramCanvasProps {
   playback?: PlaybackFocus;
   /** Show/hide the dotted background grid (toolbar toggle). */
   showGrid?: boolean;
+  /** FR-04: show/hide the minimap overlay (toolbar toggle). */
+  showMiniMap?: boolean;
   className?: string;
 }
 
@@ -552,6 +555,7 @@ function CanvasInner({
   fullGroups,
   playback,
   showGrid = true,
+  showMiniMap = true,
   className,
 }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
@@ -866,6 +870,19 @@ function CanvasInner({
         style={{ background: TOKEN.canvasBg }}
       >
         {showGrid && <Background color={TOKEN.canvasGrid} gap={24} size={1} />}
+        {showMiniMap && (
+          <MiniMap
+            pannable
+            zoomable
+            bgColor={TOKEN.canvasGrid}
+            maskColor="rgba(248, 250, 252, 0.7)"
+            nodeColor={(node) =>
+              node.type === 'groupFrame' ? TOKEN.vpcBorder : TOKEN.connector
+            }
+            nodeStrokeWidth={2}
+            ariaLabel="Diagram minimap"
+          />
+        )}
       </ReactFlow>
     </div>
   );

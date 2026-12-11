@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Grid3x3,
+  Map as MapIcon,
   Import as ImportIcon,
   LayoutDashboard,
   Maximize,
@@ -69,6 +70,7 @@ export function EditorPage() {
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
   const [showGrid, setShowGrid] = useState(true);
+  const [showMiniMap, setShowMiniMap] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
@@ -413,6 +415,7 @@ export function EditorPage() {
               document={diagramDocument}
               layout={layout}
               showGrid={false}
+              showMiniMap={false}
               className="w-full h-full"
               onSelectNode={() => undefined}
             />
@@ -505,6 +508,14 @@ export function EditorPage() {
             <Grid3x3 className="w-4 h-4" />
           </button>
           <button
+            onClick={() => setShowMiniMap((m) => !m)}
+            className={`p-1.5 rounded ${showMiniMap ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300'}`}
+            title={showMiniMap ? 'Hide minimap' : 'Show minimap'}
+            aria-pressed={showMiniMap}
+          >
+            <MapIcon className="w-4 h-4" />
+          </button>
+          <button
             onClick={() => {
               const next = Math.max(0.2, zoom - 0.1);
               setZoom(next);
@@ -579,6 +590,7 @@ export function EditorPage() {
                   document={diagramDocument}
                   layout={layout}
                   showGrid={showGrid}
+                  showMiniMap={showMiniMap}
                   className="w-full h-full"
                   onSelectNode={setSelectedNodeId}
                   onSelectionChange={setSelectedNodeIds}
