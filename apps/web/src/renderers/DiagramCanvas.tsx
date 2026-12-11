@@ -81,6 +81,10 @@ export interface DiagramCanvasProps {
   collapsedCounts?: Record<string, number>;
   /** FR-13: called when a group frame's collapse toggle is clicked. */
   onToggleGroupCollapsed?: (groupId: string) => void;
+  /** FR-13: the *full* group list of the stored document. The view document
+   *  has collapsed groups stripped, so collapsed summary frames need this to
+   *  resolve their label/kind/parent. Falls back to the view document. */
+  fullGroups?: DiagramDocument['groups'];
   /** Show/hide the dotted background grid (toolbar toggle). */
   showGrid?: boolean;
   className?: string;
@@ -521,6 +525,7 @@ function CanvasInner({
   collapsedGroups,
   collapsedCounts,
   onToggleGroupCollapsed,
+  fullGroups,
   showGrid = true,
   className,
 }: DiagramCanvasProps) {
@@ -548,6 +553,36 @@ function CanvasInner({
     // no geometry for a compound that has no children, which is exactly the
     // collapsed-group case, so deriving them from the layout would silently drop
     // the summary frame. A collapsed group gets a minimal fixed-size frame.
+    //
+    // Collapsed groups are stripped from the view document by collapseDocument,
+    // so they need a synthetic summary frame: without one, collapsing a group
+    // removes its frame entirely and the user has no way to expand it again.
+    const collapsedSummaries: Node[] = [...collapsedSet].map((groupId) => {
+      // The view document has collapsed groups stripped, so resolve the summary
+      // frame's label/kind/parent from the full group list when provided.
+      const docGroup =
+        fullGroups?.find((g) => g.id === groupId) ?? document?.groups.find((g) => g.id === groupId);
+      const hidden = collapsedCounts?.[groupId] ?? 0;
+      return {
+        id: `__collapsed__${groupId}`,
+        type: 'groupFrame',
+        position: { x: 0, y: 0 },
+        width: 220,
+        height: 48,
+        parentId: docGroup?.parentId,
+        expandParent: false,
+        selectable: false,
+        draggable: false,
+        data: {
+          label: docGroup?.label ?? groupId,
+          groupId,
+          hiddenCount: hidden,
+          onToggle: onToggleGroupCollapsed,
+        },
+        style: { width: 220, height: 48 },
+      };
+    });
+
     const groupNodes: Node[] = (document?.groups ?? []).map((docGroup) => {
       const laid = groups.find((g: PositionedGroup) => g.id === docGroup.id);
       const style = groupStyle(docGroup.kind);
@@ -614,7 +649,7 @@ function CanvasInner({
       };
     });
 
-    return [...groupNodes, ...leafNodes];
+    return [...collapsedSummaries, ...groupNodes, ...leafNodes];
   }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown]);
 
   const rfEdges = useMemo(() => {

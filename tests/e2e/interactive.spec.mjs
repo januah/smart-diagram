@@ -146,24 +146,27 @@ async function run() {
   await page.waitForTimeout(600);
 
   const afterCollapse = await page.evaluate(() => ({
-    collapsedFrames: document.querySelectorAll('[data-collapsed="true"]').length,
+    summaryFrames: document.querySelectorAll('button.sd-expand-group[data-group-id="subnet-app"]').length,
     apiVisible: Boolean(document.querySelector('[data-node-id="api"]')),
+    riskVisible: Boolean(document.querySelector('[data-node-id="risk"]')),
     summaryText: document.body.textContent ?? "",
   }));
-  check("the frame is marked collapsed", afterCollapse.collapsedFrames >= 1, `got ${afterCollapse.collapsedFrames}`);
-  check("collapsed frame reports its hidden count", /subnet-app · \d+ hidden/.test(afterCollapse.summaryText));
-  check("collapsed group hides its descendant nodes", !afterCollapse.apiVisible, `apiVisible=${afterCollapse.apiVisible}`);
+  // A collapsed group renders as a summary chip (the expand affordance); its
+  // descendant nodes are hidden from the canvas.
+  check("collapsed group renders a summary/expand chip", afterCollapse.summaryFrames >= 1, `got ${afterCollapse.summaryFrames}`);
+  check("collapsed group hides its descendant nodes", !afterCollapse.apiVisible && !afterCollapse.riskVisible, `api=${afterCollapse.apiVisible} risk=${afterCollapse.riskVisible}`);
+  check("summary chip reports the hidden count", /App private subnets · \d+ hidden/.test(afterCollapse.summaryText));
   await page.screenshot({ path: "tests/e2e/screenshots/fr13-collapse.png" });
 
-  // Expand again: the summary frame restores the subtree.
+  // Expand again via the summary chip.
   await page.locator('button.sd-expand-group[data-group-id="subnet-app"]').click();
   await page.waitForTimeout(600);
   const afterExpand = await page.evaluate(() => ({
     apiVisible: Boolean(document.querySelector('[data-node-id="api"]')),
-    collapsedFrames: document.querySelectorAll('[data-collapsed="true"]').length,
+    summaryFrames: document.querySelectorAll('button.sd-expand-group[data-group-id="subnet-app"]').length,
   }));
   check("expanding restores the descendant nodes", afterExpand.apiVisible);
-  check("expand clears the collapsed state", afterExpand.collapsedFrames === 0, `got ${afterExpand.collapsedFrames}`);
+  check("expand clears the collapsed state", afterExpand.summaryFrames === 0, `got ${afterExpand.summaryFrames}`);
 
   /* ---------- 6. Console hygiene ---------- */
   const realErrors = consoleErrors.filter((e) => !e.includes("favicon"));

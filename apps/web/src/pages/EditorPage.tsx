@@ -562,6 +562,7 @@ export function EditorPage() {
                   collapsedGroups={collapsedGroups(diagram?.id ?? '')}
                   collapsedCounts={collapsedCounts}
                   onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
+                  fullGroups={storedDocument?.groups}
                 />
               ) : (
                 <ReferenceCanvas />
