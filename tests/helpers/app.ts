@@ -14,6 +14,7 @@ import { exportRouter } from "../../apps/api/src/routes/export.js";
 import { backupRouter } from "../../apps/api/src/routes/backup.js";
 import { generationRouter } from "../../apps/api/src/routes/generation.js";
 import { ollamaRouter } from "../../apps/api/src/routes/ollama.js";
+import { templatesRouter } from "../../apps/api/src/routes/templates.js";
 import { API_PREFIX } from "../../apps/api/src/paths.js";
 import { DiagramNotFoundError } from "../../apps/api/src/db/index.js";
 
@@ -71,6 +72,7 @@ export function createTestApp(): express.Express {
   app.use(asyncRouter(attachmentsRouter));
   app.use(asyncRouter(exportRouter));
   app.use(asyncRouter(backupRouter));
+  app.use(asyncRouter(templatesRouter));
 
   // Same domain-error mapping as server.ts.
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

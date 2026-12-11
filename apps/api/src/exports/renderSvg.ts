@@ -13,6 +13,8 @@
 import { createRequire } from "node:module";
 import type { ElkNode } from "elkjs";
 import {
+  findIcon,
+  iconPathPoints,
   readCardinality,
   readElementType,
   readFields,
@@ -282,6 +284,27 @@ function orthogonalPath(points: { x: number; y: number }[]): string {
   return d;
 }
 
+/**
+ * FR-15: emit an icon-library glyph as stroke-only line paths, translated and
+ * scaled from the 24x24 design grid. The rasterizer subset only understands M/L
+ * strokes, so icons are drawn as polylines, never fills or curves. Returns ""
+ * for unknown icon ids (stale references degrade silently, like the web canvas).
+ */
+function iconPaths(iconId: string, x: number, y: number, size: number, color: string): string {
+  const def = findIcon(iconId);
+  if (!def) return "";
+  const scale = size / 24;
+  const out: string[] = [];
+  for (const sub of iconPathPoints(def.path)) {
+    if (sub.length < 2) continue;
+    const d = sub
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale).toFixed(1)}`)
+      .join(" ");
+    out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+  }
+  return out.join("");
+}
+
 /** Wrap text into lines that fit an SVG text width (rough char-width estimate;
  *  Inter/Segoe averages ~0.55em per char at this size). */
 function wrapLabel(label: string, maxWidth: number, fontSize: number): string[] {
@@ -425,17 +448,26 @@ async function renderGenericDocument(document: DiagramDocument): Promise<string>
     parts.push(
       `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="8" fill="${TOKENS.nodeFill}" stroke="${TOKENS.nodeBorder}" stroke-width="1"/>`,
     );
-    const lines = wrapLabel(node.label, pos.width - 20, 12);
+    // FR-15: an icon-bearing node draws its glyph left of the centred label
+    // block; the label block shifts right to make room.
+    const iconSize = 16;
+    const hasIcon = Boolean(node.icon && findIcon(node.icon));
+    const iconBoxW = hasIcon ? iconSize + 6 : 0;
+    const labelX = x + pos.width / 2 + iconBoxW / 2;
+    if (hasIcon) {
+      parts.push(iconPaths(node.icon!, x + 10, y + pos.height / 2 - iconSize / 2, iconSize, TOKENS.textPrimary));
+    }
+    const lines = wrapLabel(node.label, pos.width - 20 - iconBoxW, 12);
     const lineHeight = 14;
     const startY = y + pos.height / 2 - ((lines.length - 1) * lineHeight) / 2 + 4;
     lines.forEach((line, i) => {
       parts.push(
-        `<text x="${x + pos.width / 2}" y="${startY + i * lineHeight}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(line)}</text>`,
+        `<text x="${labelX}" y="${startY + i * lineHeight}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(line)}</text>`,
       );
     });
     if (node.subtitle) {
       parts.push(
-        `<text x="${x + pos.width / 2}" y="${startY + lines.length * lineHeight}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`,
+        `<text x="${labelX}" y="${startY + lines.length * lineHeight}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`,
       );
     }
   }

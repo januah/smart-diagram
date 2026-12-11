@@ -149,9 +149,9 @@ export function EditorPage() {
     [diagramDocument, updateDocument],
   );
 
-  /** Edit the selected node's label/subtitle/group in the live document. */
+  /** Edit the selected node's label/subtitle/group/icon in the live document. */
   const handleNodeEdit = useCallback(
-    (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null }) => {
+    (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null; icon?: string | null }) => {
       if (!diagramDocument) return;
       const nodes = diagramDocument.nodes.map((n) =>
         n.id === nodeId
@@ -160,6 +160,7 @@ export function EditorPage() {
               ...(patch.label !== undefined ? { label: patch.label } : {}),
               ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
               ...(patch.groupId !== undefined ? { groupId: patch.groupId ?? undefined } : {}),
+              ...(patch.icon !== undefined ? { icon: patch.icon ?? undefined } : {}),
             }
           : n,
       );
@@ -207,6 +208,7 @@ export function EditorPage() {
       kind: node.kind,
       groupId: node.groupId,
       groupLabel: group?.label,
+      icon: node.icon,
       pinned: pin !== undefined,
       position: pin ? { x: pin.x!, y: pin.y! } : null,
       linkedDiagramId: linkedId,

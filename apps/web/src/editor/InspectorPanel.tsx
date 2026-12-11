@@ -129,6 +129,87 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                 />
               </div>
 
+              {/* FR-15 icon picker: local searchable library, write-through. */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-medium text-slate-600">Icon</label>
+                  {node.icon && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(node.id, { icon: null })}
+                      className="text-[11px] text-slate-400 hover:text-red-500 flex items-center gap-0.5"
+                      title="Remove icon"
+                    >
+                      <X className="w-3 h-3" /> clear
+                    </button>
+                  )}
+                </div>
+                {node.icon && !iconPickerOpen && (
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs border border-slate-200 rounded-md px-2 py-1 bg-white">
+                      <IconGlyph iconId={node.icon} size={16} />
+                      <span className="font-mono text-[11px] text-slate-500">{node.icon}</span>
+                    </span>
+                  </div>
+                )}
+                {iconPickerOpen ? (
+                  <div className="border border-slate-200 rounded-lg p-2 space-y-2" data-testid="icon-picker">
+                    <input
+                      type="search"
+                      value={iconQuery}
+                      onChange={(e) => setIconQuery(e.target.value)}
+                      placeholder="Search icons…"
+                      aria-label="Search icons"
+                      data-testid="icon-search"
+                      autoFocus
+                      className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs"
+                    />
+                    <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto">
+                      {iconMatches.map((ic: IconDefinition) => (
+                        <button
+                          key={ic.id}
+                          type="button"
+                          title={`${ic.label} (${ic.id})`}
+                          onClick={() => {
+                            onEdit(node.id, { icon: ic.id });
+                            setIconPickerOpen(false);
+                          }}
+                          data-testid={`icon-option-${ic.id}`}
+                          className={`flex items-center justify-center p-1.5 rounded-md border ${
+                            node.icon === ic.id
+                              ? 'border-blue-500 bg-blue-50'
+                              : 'border-slate-200 hover:border-blue-300'
+                          }`}
+                        >
+                          <IconGlyph iconId={ic.id} size={18} />
+                        </button>
+                      ))}
+                      {iconMatches.length === 0 && (
+                        <p className="col-span-6 text-[11px] text-slate-400 py-2 text-center">
+                          No icons match “{iconQuery}”.
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIconPickerOpen(false)}
+                      className="text-[11px] text-slate-400 hover:text-slate-600"
+                    >
+                      close
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIconPickerOpen(true)}
+                    className="text-xs px-2.5 py-1 rounded-md border border-slate-200 hover:border-blue-300 text-slate-600"
+                    data-testid="open-icon-picker"
+                  >
+                    {node.icon ? 'Change icon…' : 'Choose icon…'}
+                  </button>
+                )}
+              </div>
+
               <div>
                 <label className="text-xs font-medium text-slate-600 block mb-1" htmlFor="insp-group">
                   Group

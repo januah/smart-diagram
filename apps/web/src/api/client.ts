@@ -185,9 +185,17 @@ export class ApiError extends Error {
 // --- Transport ---
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // Browser fetch sends string bodies as text/plain;charset=UTF-8, which
+  // Express's express.json() does NOT parse — the body would arrive empty and
+  // every JSON mutation would silently lose its payload. Tag JSON bodies
+  // explicitly; FormData uploads keep their own multipart Content-Type.
+  const headers = new Headers(init?.headers);
+  if (typeof init?.body === 'string' && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, init);
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   } catch (err) {
     // Network failure (backend down, offline). Not an ApiError — caller decides.
     throw err;

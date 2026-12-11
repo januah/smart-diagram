@@ -11,12 +11,11 @@
  * are read-only and cache-friendly. Full paths are registered under both the
  * PRD prefix and the legacy /api form (see paths.ts).
  */
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import {
   ICON_CATEGORIES,
   searchIcons,
   searchTemplates,
-  templateCatalog,
   getTemplate,
   TEMPLATE_CATEGORIES,
   type IconCategory,
@@ -26,7 +25,7 @@ import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 export const templatesRouter = Router();
 
-function both(method: "get", suffix: string, handler: (req: import("express").Request, res: import("express").Response) => void): void {
+function both(method: "get", suffix: string, handler: (req: Request, res: Response) => void): void {
   templatesRouter[method](`${API_PREFIX}${suffix}`, handler);
   templatesRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
 }

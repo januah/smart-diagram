@@ -144,6 +144,38 @@ export function findIcon(id: string | undefined | null): IconDefinition | undefi
 }
 
 /**
+ * Convert an icon's path data to a list of absolute subpath point arrays,
+ * M/L-only (the library is stroke line art — no curves). Used by the
+ * server-side SVG renderer, whose rasterizer subset only understands M/L
+ * strokes. Returns [] for unknown ids.
+ */
+export function iconPathPoints(path: string): { x: number; y: number }[][] {
+  const subs: { x: number; y: number }[][] = [];
+  let current: { x: number; y: number }[] = [];
+  const tokens = path.match(/[ML]|-?\d+(?:\.\d+)?/g) ?? [];
+  let i = 0;
+  let pen = { x: 0, y: 0 };
+  while (i < tokens.length) {
+    const tok = tokens[i]!;
+    if (tok === 'M') {
+      if (current.length > 0) subs.push(current);
+      current = [];
+      pen = { x: Number(tokens[i + 1]!), y: Number(tokens[i + 2]!) };
+      current.push(pen);
+      i += 3;
+    } else if (tok === 'L') {
+      pen = { x: Number(tokens[i + 1]!), y: Number(tokens[i + 2]!) };
+      current.push(pen);
+      i += 3;
+    } else {
+      i += 1;
+    }
+  }
+  if (current.length > 0) subs.push(current);
+  return subs;
+}
+
+/**
  * Search the icon library. Case-insensitive; matches id, label, category and
  * keywords. Empty/whitespace query returns the whole library.
  */
