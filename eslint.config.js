@@ -64,6 +64,7 @@ export default tseslint.config(
         document: "readonly",
         getComputedStyle: "readonly",
         location: "readonly",
+        HTMLElement: "readonly",
       },
     },
   },

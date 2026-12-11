@@ -100,7 +100,7 @@ Audit 2026-12-09: cross-checked against PRD FR/AC tables and phase plan §11. Ve
 - **Note**: Vite binds `::1` (IPv6 localhost) on this machine — the e2e script defaults `WEB_URL` to `http://localhost:5173` for that reason.
 - **Known issue (pre-existing, not introduced by FR-11)**: React Flow warns "Couldn't create edge for source handle id: null" because custom node components render no `<Handle>`s; edges are declared but not drawn on the web canvas. The server SVG renderer draws edges correctly. Worth a follow-up when FR-13 interactive work starts.
 
-### In progress 2026-12-11 — FR-14 guided playback (P1)
+### Completed 2026-12-11 — FR-14 guided playback (P1) — VERIFIED, all 30 browser checks pass
 PRD: "ordered scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed control and reduced-motion mode." AC-07: "playback supports pause/step/reset and reduced motion." Scene fields (PRD §7): ID, caption, target IDs, optional linked diagram ID, duration, highlight edge IDs. Validation must reject dangling scene references.
 - [x] **1. Shared schema + types**: `DocumentScene` interface, `scenes` on `DiagramDocument` + AJV schema (additionalProperties:false).
 - [x] **2. Semantic validation**: `checkSceneSemantics` (exported from type-profiles) rejects dangling scene refs (targetIds → nodes, highlightEdgeIds → edges) and duplicate scene ids; wired into `checkTypeSemantics`. `linkedDiagramId` is cross-diagram so it is not checked at validation time.
@@ -109,7 +109,9 @@ PRD: "ordered scenes, focus/zoom, animated edge highlights, captions, play/pause
 - [x] **5. Canvas focus/zoom/highlight**: `playback` prop on DiagramCanvas (`{seq, focus, highlight, reducedMotion}`); scene change bumps `seq`, canvas centers the viewport on the focused bbox (`setCenter`), dims non-focused nodes (opacity 0.35), highlights scene edges (selection stroke + `sd-playback-edge` dash-flow animation, disabled under `prefers-reduced-motion`). Reduced motion → `duration: 0` snap.
 - [x] **6. PlaybackBar UI** (`apps/web/src/editor/PlaybackBar.tsx`): restart / step back / play-pause / step forward / stop, 0.5×/1×/2× speed, reduced-motion toggle (seeded from OS `prefers-reduced-motion`), caption line, scene progress, "open linked diagram" button; rAF-free setTimeout driver in an effect; wired into EditorPage under the canvas when `scenes.length > 0`.
 - [x] **7. Seed fixture**: 5 scenes on d-vpc (ingress → api → risk/vault → ledger/tgw → drill-down to d-order-flow), all references resolve.
-- [ ] **8. Verify**: typecheck + lint + full test gate + browser smoke; commit.
+- [x] **8. Verify**: typecheck + lint clean; **148/148 tests pass**; new browser spec `tests/e2e/playback.spec.mjs` — **30/30 checks pass** (bar presence per diagram, step fwd/back with boundary disabling, focus dimming, edge highlight, autoplay/pause freeze, stop/restart, reduced-motion toggle, linked-diagram drill-down). Interactive 21/21 and renderers 18/18 specs still green. Committed.
+- [x] **Bug found & fixed — playback edge highlight never reached the DOM**: `rfEdges` set `className: 'sd-playback-edge'` on the edge definition, but React Flow's `EdgeProps` does not forward `className` to custom edge components, so the dash-flow CSS in index.css had nothing to match. Fixed by deriving the class inside `OrthogonalEdge` from `data.sceneHighlight` (which IS forwarded) instead of relying on the edge-level className. The e2e spec caught this (`.sd-playback-edge` count was 0 until the fix).
+- [x] **Note — e2e needs a reseed after schema/fixture changes**: the playback bar reads the *live* Postgres document, so the scenes fixture only appears after `npm run seed:reset`; a stale revision silently hides the whole bar.
 
 ### Completed 2026-12-11 — FR-13 browser verification (all 21 checks pass) + 3 real bugs fixed
 The `tests/e2e/interactive.spec.mjs` spec was written last session but never run against a live browser. Running it surfaced three genuine defects (not just spec mismatches):
@@ -144,7 +146,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 ### B. P1 features not started
 - [~] **FR-11 ERD/sequence/BPMN (AC-06)** — FOUNDATION DONE 2026-12-09: `packages/shared/src/type-profiles.ts` (typed variant readers + `checkTypeSemantics`: ERD cardinality, sequence sequenceKind/direction, BPMN elementType + start/end events); schema now allows `variant` on nodes/edges; server + web validation boundaries apply semantic checks; generation prompt contract teaches the variant conventions per type; 10 unit tests. REMAINING: type-specific renderers (SVG + React Flow canvas), seed fixtures, generation prompts tuned per type, AC-06 verification.
 - [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
-- [ ] FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)
+- [x] ~~FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)~~ — DONE 2026-12-11 (verified: 148/148 tests + 30/30 browser checks; see completed section)
 - [ ] FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search
 - [ ] FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04
 

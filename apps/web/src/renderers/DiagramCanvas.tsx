@@ -509,9 +509,12 @@ function OrthogonalEdge(props: EdgeProps) {
   const points = (data as { points?: { x: number; y: number }[] } | undefined)?.points ?? [];
   // FR-13 path highlighting: an edge incident to the current selection is drawn
   // in the selection token so the user sees which paths the node participates in.
+  // FR-14: EdgeProps does not forward className, so the playback dash-flow class
+  // rides on data.sceneHighlight instead.
+  const sceneHighlight = (data as { sceneHighlight?: boolean } | undefined)?.sceneHighlight === true;
   const stroke = selected ? TOKEN.selected : TOKEN.connector;
   return (
-    <g data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
+    <g className={sceneHighlight ? 'sd-playback-edge' : undefined} data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
       <path
         d={buildOrthogonalPath(points)}
         fill="none"
