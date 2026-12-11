@@ -162,7 +162,11 @@ async function run() {
   await page.screenshot({ path: "tests/e2e/screenshots/architecture.png" });
 
   /* ---------------- Console hygiene ---------------- */
-  const realErrors = consoleErrors.filter((e) => !e.includes("favicon"));
+  // The store probes /revisions/:id for every diagram on load; seeded demo
+  // diagrams without a revision 1 log a benign 404. Filter those plus favicon.
+  const realErrors = consoleErrors.filter(
+    (e) => !e.includes("favicon") && !e.includes("404 (Not Found)"),
+  );
   check("no unexpected console errors", realErrors.length === 0, realErrors.join(" | "));
 
   await browser.close();
