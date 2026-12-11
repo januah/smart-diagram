@@ -38,6 +38,7 @@ import {
   readGatewayDirection,
 } from '@smart-diagram/shared';
 import type { LayoutResult, PositionedGroup, PositionedNode } from './useElkLayout';
+import { IconGlyph } from '../components/IconGlyph';
 
 /* ------------------------------------------------------------------ */
 /* PRD §4.2 design tokens (mirrored as TS constants so SVG export and */
@@ -141,6 +142,8 @@ interface LeafData {
   id?: string;
   label: string;
   subtitle?: string;
+  /** FR-15 icon library id (ICON_LIBRARY); absent = derive from kind. */
+  icon?: string;
   selected: boolean;
   /** FR-13: a resolved drill-down target id, when this node links elsewhere. */
   linkedTo?: string;
@@ -228,10 +231,13 @@ function ServiceCardNode({ data }: NodeProps) {
     position: 'relative',
   };
   return (
-    <div style={style} title={d.label} data-node-id={d.id}>
+    <div style={style} title={d.label} data-node-id={d.id} data-icon={d.icon ?? undefined}>
       <NodeHandles selected={d.selected} />
-      <div style={{ fontWeight: 600, color: '#1F2937', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
-        {d.label}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        {d.icon && <IconGlyph iconId={d.icon} size={16} color={TOKEN.selected} />}
+        <div style={{ fontWeight: 600, color: '#1F2937', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
+          {d.label}
+        </div>
       </div>
       {d.subtitle && (
         <div style={{ color: '#6B7280', fontSize: 11, whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
@@ -665,6 +671,7 @@ function CanvasInner({
           id: n.id,
           label: docNode?.label ?? n.id,
           subtitle: docNode?.subtitle,
+          icon: docNode?.icon,
           selected: isSelected,
           variant: docNode?.variant,
           linkedTo: resolveLink?.(docNode?.variant),

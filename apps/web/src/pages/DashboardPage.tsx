@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import type { DiagramSummary, Project } from '../store/types';
+import { TemplateGallery } from '../components/TemplateGallery';
 
 const projectIcons: Record<string, { icon: typeof Network; bg: string; fg: string }> = {
   'p-payments': { icon: Network, bg: 'bg-violet-50', fg: 'text-violet-600' },
@@ -108,6 +109,7 @@ export function DashboardPage() {
     renameProject,
     deleteProject,
     createDiagram,
+    createDiagramFromTemplate,
     renameDiagram,
     deleteDiagram,
   } = useStore();
@@ -249,6 +251,17 @@ export function DashboardPage() {
           {actionError ?? load.error}
         </div>
       )}
+
+      <div className="mb-6">
+        <TemplateGallery
+          projects={projects}
+          busy={busy}
+          onUse={async (templateId, projectId) => {
+            const diagram = await createDiagramFromTemplate(projectId, templateId);
+            navigate(`/diagrams/${diagram.id}`);
+          }}
+        />
+      </div>
 
       <div className="grid md:grid-cols-3 gap-6">
         <section className="md:col-span-2">

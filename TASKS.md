@@ -2,6 +2,17 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
+## Current status: FR-15 templates + icon library (P1) — in progress
+
+### In progress 2026-12-11 — FR-15 templates for AWS, Azure, GCP, generic architecture, microservices, workflows, database schemas; local icon library + search
+PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservices, workflows and database schemas; local icon library and search." PRD §4.1 puts templates on the Dashboard; PRD §5.1 requires "licensed cloud vendor icon assets stored locally and sanitized SVGs" but §11 risk table says "use original generic symbols where needed" — plan: original generic symbols (legal-safe), vendor-neutral.
+- [ ] 1. `packages/shared/src/templates.ts`: TemplateCatalog type + 7 template families, ICON_CATALOG (original generic symbols: compute/db/queue/cache/storage/network/security/external/person), searchTemplates (name/category/keyword), filterIcons, applyTemplate (fresh ids, stamped project/diagram, no assumptions fabricated). Export from index.ts.
+- [ ] 2. API route `apps/api/src/routes/templates.ts` (GET full list + GET ?q= search), dual-prefix registration per paths.ts; mount in server.ts.
+- [ ] 3. Web: dashboard gallery (category filter + search) → "Use template" creates a diagram from the template document; icon picker in InspectorPanel (FR-05 node icons) wired to the icon catalog.
+- [ ] 4. Renderer: icon rendering on service nodes (canvas + SVG export) via node.icon lookup.
+- [ ] 5. Tests: unit tests for template integrity (every template passes diagramDocumentSchema + semantic validation, ids unique, edge refs resolve); e2e browser spec.
+- [ ] 6. Verify: typecheck + lint + full test gate + browser smoke; commit.
+
 ## Current status: UI wired to the live API via StoreContext
 
 ### Completed 2026-12-08 — Mermaid import/export (FR-16, P2 scope)

@@ -15,6 +15,7 @@ import { generationRouter } from "./routes/generation.js";
 import { attachmentsRouter } from "./routes/attachments.js";
 import { exportRouter } from "./routes/export.js";
 import { backupRouter } from "./routes/backup.js";
+import { templatesRouter } from "./routes/templates.js";
 import { DiagramNotFoundError, runMigrations } from "./db/index.js";
 import { API_PREFIX } from "./paths.js";
 
@@ -85,6 +86,7 @@ for (const router of [
   attachmentsRouter,
   exportRouter,
   backupRouter,
+  templatesRouter,
 ]) {
   app.use(asyncRouter(router));
 }

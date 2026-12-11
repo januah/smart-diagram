@@ -13,7 +13,7 @@ import type {
   DiagramSummary,
   ProjectSummary,
 } from '@smart-diagram/shared';
-import { collapseDocument } from '@smart-diagram/shared';
+import { applyTemplate, collapseDocument } from '@smart-diagram/shared';
 import type { ModelUiState } from './types';
 import { fakeDiagrams, fakeModels, fakeProjects } from './fakeData';
 import * as api from '../api/client';
@@ -55,6 +55,12 @@ interface StoreValue {
   renameProject: (id: string, name: string) => Promise<ProjectSummary>;
   deleteProject: (id: string) => Promise<void>;
   createDiagram: (projectId: string, name?: string, type?: string) => Promise<DiagramSummary>;
+  /** FR-15: create a diagram whose first revision is the applied template. */
+  createDiagramFromTemplate: (
+    projectId: string,
+    templateId: string,
+    name?: string,
+  ) => Promise<DiagramSummary>;
   renameDiagram: (id: string, name: string) => Promise<DiagramSummary>;
   deleteDiagram: (id: string) => Promise<void>;
   getProject: (id: string) => ProjectSummary | undefined;
@@ -193,6 +199,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return diagram;
   }, []);
 
+  /** FR-15: create a diagram seeded from a template. The template skeleton is
+   *  stamped for the target project/diagram and saved as the first revision. */
+  const createDiagramFromTemplate = useCallback(
+    async (projectId: string, templateId: string, name?: string): Promise<DiagramSummary> => {
+      const template = await api.getTemplate(templateId);
+      const diagram = await api.createDiagram(projectId, {
+        name: name ?? template.name,
+        type: template.diagramType,
+      });
+      const document = applyTemplate(template.id, {
+        projectId,
+        diagramId: diagram.id,
+        name: name ?? template.name,
+      });
+      await api.saveDiagram(diagram.id, {
+        document,
+        changeSummary: `Applied template “${template.name}”`,
+        source: 'template',
+      });
+      const updated = await api.getDiagram(diagram.id);
+      setDiagrams((prev) => [updated, ...prev.filter((d) => d.id !== updated.id)]);
+      setDocuments((prev) => ({ ...prev, [updated.id]: document }));
+      return updated;
+    },
+    [],
+  );
+
   const renameDiagram = useCallback(async (id: string, name: string) => {
     const diagram = await api.updateDiagram(id, { name });
     setDiagrams((prev) => prev.map((d) => (d.id === id ? diagram : d)));
@@ -284,6 +317,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       renameProject,
       deleteProject,
       createDiagram,
+      createDiagramFromTemplate,
       renameDiagram,
       deleteDiagram,
       getProject: (id) => projects.find((p) => p.id === id),

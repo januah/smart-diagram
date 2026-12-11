@@ -490,6 +490,40 @@ export const clearAllData = (): Promise<ClearReport> =>
     body: JSON.stringify({ confirm: 'DELETE ALL DATA' }),
   });
 
+// --- Templates + icon library (FR-15) ---
+
+import type { IconDefinition, TemplateDefinition, TemplateSummary } from '@smart-diagram/shared';
+
+export type { IconDefinition, TemplateDefinition, TemplateSummary };
+
+/** GET /templates?q=&category= — searchable template catalog summaries. */
+export const listTemplates = (query?: string, category?: string): Promise<TemplateSummary[]> => {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (category) params.set('category', category);
+  const qs = params.toString();
+  return request<{ templates?: TemplateSummary[] }>(`/templates${qs ? `?${qs}` : ''}`).then(
+    (body) => body?.templates ?? [],
+  );
+};
+
+/** GET /templates/:id — one template with its document skeleton. */
+export const getTemplate = (id: string): Promise<TemplateDefinition> =>
+  request<{ template: TemplateDefinition }>(`/templates/${encodeURIComponent(id)}`).then(
+    (body) => body.template,
+  );
+
+/** GET /icons?q=&category= — searched icon library. */
+export const listIcons = (query?: string, category?: string): Promise<IconDefinition[]> => {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (category) params.set('category', category);
+  const qs = params.toString();
+  return request<{ icons?: IconDefinition[] }>(`/icons${qs ? `?${qs}` : ''}`).then(
+    (body) => body?.icons ?? [],
+  );
+};
+
 // --- DEPRECATED / removed paths (no longer in PRD §8) ---
 //
 // The following old client paths have no PRD §8 counterpart and were removed:

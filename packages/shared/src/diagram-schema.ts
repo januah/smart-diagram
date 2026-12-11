@@ -80,6 +80,9 @@ export interface DocumentNode {
   /** Renderer hints, not semantic data. */
   shape?: string;
   color?: string;
+  /** FR-15 icon library id (see packages/shared templates.ts ICON_LIBRARY).
+   *  Renderer hint — absent means "derive from kind". */
+  icon?: string;
   notes?: string;
   /**
    * Type-specific semantics (FR-11): ERD entity metadata, BPMN element type,
@@ -238,6 +241,7 @@ export const diagramDocumentSchema = {
           groupId: { type: ["string", "null"] },
           shape: { type: "string" },
           color: { type: "string" },
+          icon: { type: "string", minLength: 1 },
           notes: { type: "string" },
           variant: { type: "object", additionalProperties: true },
         },

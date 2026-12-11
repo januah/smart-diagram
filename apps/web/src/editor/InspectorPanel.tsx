@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ExternalLink, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, ExternalLink, MousePointerClick, X } from 'lucide-react';
 import type { DiagramDocument } from '@smart-diagram/shared';
+import { searchIcons, type IconDefinition } from '@smart-diagram/shared';
+import { IconGlyph } from '../components/IconGlyph';
 
 export interface InspectorNode {
   id: string;
@@ -9,6 +11,8 @@ export interface InspectorNode {
   kind: string;
   groupId?: string;
   groupLabel?: string;
+  /** FR-15 icon library id, when the node carries one. */
+  icon?: string;
   /** Whether the node has a user-pinned position (layout pin). */
   pinned: boolean;
   position: { x: number; y: number } | null;
@@ -30,8 +34,8 @@ export interface InspectorPanelProps {
   node: InspectorNode | null;
   /** Groups available for re-parenting the selected node. */
   groups: InspectorGroupOption[];
-  /** Commit a label/subtitle/group edit to the live document. */
-  onEdit: (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null }) => void;
+  /** Commit a label/subtitle/group/icon edit to the live document. */
+  onEdit: (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null; icon?: string | null }) => void;
   /** The live document, for warnings/assumptions (may be null). */
   document: DiagramDocument | null;
   /** FR-13: open the linked sub-diagram (drill-down). */
@@ -49,13 +53,20 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
   const [label, setLabel] = useState(node?.label ?? '');
   const [subtitle, setSubtitle] = useState(node?.subtitle ?? '');
   const [groupId, setGroupId] = useState<string>(node?.groupId ?? '');
+  // FR-15 icon picker state.
+  const [iconQuery, setIconQuery] = useState('');
+  const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
   // Re-sync buffers when the selection changes.
   useEffect(() => {
     setLabel(node?.label ?? '');
     setSubtitle(node?.subtitle ?? '');
     setGroupId(node?.groupId ?? '');
-  }, [node?.id, node?.label, node?.subtitle, node?.groupId]);
+    setIconQuery('');
+    setIconPickerOpen(false);
+  }, [node?.id, node?.label, node?.subtitle, node?.groupId, node?.icon]);
+
+  const iconMatches = iconPickerOpen ? searchIcons(iconQuery) : [];
 
   const warnings = doc?.warnings ?? [];
   const assumptions = doc?.assumptions ?? [];
