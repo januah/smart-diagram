@@ -559,7 +559,7 @@ export function EditorPage() {
       <div className="flex-1 flex min-h-0">
         {leftOpen && (
           <div className="w-80 shrink-0 hidden md:flex">
-            <GeneratePanel diagramId={id} />
+            <GeneratePanel diagramId={id} selectedIds={selectedNodeIds} />
           </div>
         )}
         <button

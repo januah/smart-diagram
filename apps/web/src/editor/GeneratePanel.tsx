@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
+import { computeDocumentDiff, summarizeDiff, type DocumentDiff } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
+
+/** Proposal preview state: the diff plus the snapshot needed to reject back. */
+interface ProposalDiff {
+  diff: DocumentDiff;
+  /** The document as it was when the proposal arrived; reject restores it. */
+  before: DiagramDocument;
+}
 
 /** Human-readable byte size for the attachment chip. */
 function formatBytes(bytes: number): string {
@@ -58,9 +66,13 @@ function formatElapsed(startedAt: number): string {
 /** Left panel: prompt-based generation UI. Generate starts a real job via the
  *  API client and tracks it through the SSE event stream. Attachments are real:
  *  files are uploaded via POST /projects/:id/attachments and their ids are sent
- *  with the generation request. */
-export function GeneratePanel({ diagramId }: { diagramId?: string }) {
-  const { models, defaultModel, getDiagram, refresh } = useStore();
+ *  with the generation request.
+ *
+ *  FR-10 chat refine: the completed proposal is NOT applied automatically — it
+ *  is held as a preview with a diff against the current document, and the user
+ *  applies or rejects it explicitly (AC-04: reject restores the original). */
+export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: string; selectedIds?: string[] }) {
+  const { models, defaultModel, getDiagram, getDocument, refresh } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [diagramType, setDiagramType] = useState('Auto-detect');
@@ -70,6 +82,9 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   const [job, setJob] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instruction, setInstruction] = useState('');
+  // FR-10: the pending refine proposal awaiting explicit apply/reject.
+  const [proposal, setProposal] = useState<DiagramDocument | null>(null);
+  const [proposalDiff, setProposalDiff] = useState<ProposalDiff | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
@@ -206,8 +221,10 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
   };
 
   /** Chat/refine: send an instruction against the current document. The job
-   *  produces a validated proposal; the user applies it explicitly (the API
-   *  treats generated documents as candidates until POST /apply). */
+   *  produces a validated proposal, which is held as a PREVIEW (FR-10/AC-04):
+   *  the user explicitly applies or rejects it. Selection scoping: when nodes
+   *  are selected, their ids are sent as selectedIds so the model refines
+   *  around them. */
   const startRefine = async () => {
     if (!diagramId) {
       setError('Open a diagram first — refinement needs a target diagram.');
@@ -219,28 +236,36 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
       return;
     }
     setError(null);
+    setProposal(null);
+    setProposalDiff(null);
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
       const started = await api.startRefine(diagramId, {
         instruction: trimmed,
         ...(model ? { model } : {}),
+        ...(selectedIds.length > 0 ? { selectedIds } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
       closeStream.current?.();
       closeStream.current = api.streamJobEvents(started.jobId, {
         onJob: (jobDetail) => {
           onJob(jobDetail);
-          // A completed refine carries the proposed document; apply it as the
-          // new revision so the canvas reflects the user's instruction.
+          // A completed refine carries the proposed document. FR-10: hold it as
+          // a preview — never auto-apply. The diff is computed against the
+          // current stored document so the user sees exactly what changes.
           if (
             jobDetail.status === 'completed' &&
             jobDetail.document &&
             jobDetail.kind === 'refine'
           ) {
-            void api
-              .applyProposal(diagramId, { document: jobDetail.document as DiagramDocument })
-              .then(() => void refresh())
-              .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+            const proposed = jobDetail.document as DiagramDocument;
+            const current = diagramId ? getDocument(diagramId) : undefined;
+            setProposal(proposed);
+            setProposalDiff(
+              current
+                ? { diff: computeDocumentDiff(current, proposed), before: current }
+                : null,
+            );
           }
         },
         onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
@@ -250,6 +275,27 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
       setJob(null);
       setError(err instanceof Error ? err.message : String(err));
     }
+  };
+
+  /** FR-10/AC-04: accept the previewed proposal as a new revision. */
+  const applyProposalNow = async () => {
+    if (!diagramId || !proposal) return;
+    setError(null);
+    try {
+      await api.applyProposal(diagramId, { document: proposal });
+      setProposal(null);
+      setProposalDiff(null);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  /** FR-10/AC-04: reject the proposal — the stored document is untouched, so
+   *  "restores the original" is the default; we just drop the preview. */
+  const rejectProposal = () => {
+    setProposal(null);
+    setProposalDiff(null);
   };
 
   return (
@@ -415,8 +461,15 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             <p className="text-xs text-slate-500">
               Describe a change to this diagram (e.g. “rename the database node”, “add a load balancer
-              between the client and the API”). The proposal is validated and applied as a new revision.
+              between the client and the API”). Selected nodes scope the edit. The proposal is previewed
+              with a semantic diff — apply or reject explicitly.
             </p>
+            {selectedIds.length > 0 && (
+              <p className="text-[11px] text-blue-600" data-testid="refine-scope">
+                Scoping to {selectedIds.length} selected node{selectedIds.length === 1 ? '' : 's'}:{' '}
+                {selectedIds.join(', ')}
+              </p>
+            )}
             <textarea
               rows={5}
               value={instruction}
@@ -425,10 +478,63 @@ export function GeneratePanel({ diagramId }: { diagramId?: string }) {
               className="w-full text-sm rounded-lg border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
               aria-label="Refinement instruction"
             />
-            {job && !jobRunning && job.status === 'completed' && (
-              <p className="text-[11px] text-emerald-600">
-                Last refinement completed — the diagram was updated.
-              </p>
+            {proposal && proposalDiff && (
+              <div className="border border-amber-300 bg-amber-50 rounded-lg p-3 space-y-2" data-testid="proposal-preview">
+                <p className="text-xs font-medium text-amber-800">
+                  Proposal ready — {summarizeDiff(proposalDiff.diff)}
+                </p>
+                <ul className="text-[11px] text-amber-900 space-y-0.5 max-h-40 overflow-y-auto" data-testid="proposal-diff">
+                  {proposalDiff.diff.nodes.added.map((e) => (
+                    <li key={`na-${e.id}`}>+ node {e.after?.label ?? e.id}</li>
+                  ))}
+                  {proposalDiff.diff.nodes.removed.map((e) => (
+                    <li key={`nr-${e.id}`}>− node {e.before?.label ?? e.id}</li>
+                  ))}
+                  {proposalDiff.diff.nodes.changed.map((e) => (
+                    <li key={`nc-${e.id}`}>~ node {e.before?.label} → {e.after?.label}</li>
+                  ))}
+                  {proposalDiff.diff.edges.added.map((e) => (
+                    <li key={`ea-${e.id}`}>+ edge {e.after?.source} → {e.after?.target}</li>
+                  ))}
+                  {proposalDiff.diff.edges.removed.map((e) => (
+                    <li key={`er-${e.id}`}>− edge {e.before?.source} → {e.before?.target}</li>
+                  ))}
+                  {proposalDiff.diff.edges.changed.map((e) => (
+                    <li key={`ec-${e.id}`}>~ edge {e.id}</li>
+                  ))}
+                  {proposalDiff.diff.groups.added.map((e) => (
+                    <li key={`ga-${e.id}`}>+ group {e.after?.label ?? e.id}</li>
+                  ))}
+                  {proposalDiff.diff.groups.removed.map((e) => (
+                    <li key={`gr-${e.id}`}>− group {e.before?.label ?? e.id}</li>
+                  ))}
+                  {proposalDiff.diff.groups.changed.map((e) => (
+                    <li key={`gc-${e.id}`}>~ group {e.id}</li>
+                  ))}
+                  {proposalDiff.diff.pins.added.length + proposalDiff.diff.pins.removed.length + proposalDiff.diff.pins.changed.length > 0 && (
+                    <li>
+                      ~ {proposalDiff.diff.pins.added.length + proposalDiff.diff.pins.removed.length + proposalDiff.diff.pins.changed.length} layout pin(s)
+                    </li>
+                  )}
+                  {proposalDiff.diff.scenesChanged && <li>~ scenes changed</li>}
+                </ul>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => void applyProposalNow()}
+                    className="flex-1 text-xs px-2.5 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center gap-1"
+                    data-testid="proposal-apply"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Apply
+                  </button>
+                  <button
+                    onClick={rejectProposal}
+                    className="flex-1 text-xs px-2.5 py-1.5 rounded-md border border-amber-300 text-amber-800 hover:bg-amber-100 flex items-center justify-center gap-1"
+                    data-testid="proposal-reject"
+                  >
+                    <X className="w-3.5 h-3.5" /> Reject
+                  </button>
+                </div>
+              </div>
             )}
           </div>
           <div className="p-4 border-t border-slate-200">
