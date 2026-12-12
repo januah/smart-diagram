@@ -19,8 +19,11 @@ export const env = {
   generationConcurrency: intFromEnv("GENERATION_CONCURRENCY", 1),
   /** Max wait for an Ollama HTTP response, ms (PRD job deadline initial 300 s). */
   ollamaTimeoutMs: intFromEnv("OLLAMA_TIMEOUT_MS", 300_000),
-  /** Max wait for capability probe requests, ms. */
-  probeTimeoutMs: intFromEnv("OLLAMA_PROBE_TIMEOUT_MS", 20_000),
+  /** Max wait for capability probe requests, ms. Default 120 s: a cold load of
+   *  a large local model (e.g. a 37 GB MoE) can exceed 20 s, which made the
+   *  probe abort ("This operation was aborted") and miscalibrate the gate
+   *  (AC-01 run: probe failed on every job while real generation was 20/20). */
+  probeTimeoutMs: intFromEnv("OLLAMA_PROBE_TIMEOUT_MS", 120_000),
   /** Retention cap for finished generation jobs (LRU + TTL, see jobs.ts). */
   maxTerminalJobs: intFromEnv("MAX_TERMINAL_JOBS", 100),
   /** How long a finished job record is retained, ms (default 30 min). */

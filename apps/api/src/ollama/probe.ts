@@ -6,9 +6,9 @@
  * schema. /api/models must still work when Ollama is down or a probe fails.
  */
 
+import { Ajv } from "ajv";
 import { chat } from "./client.js";
 import { PROBE_SYSTEM, PROBE_USER } from "./prompts.js";
-import { validateDocument } from "../validation.js";
 import { env } from "../env.js";
 import type { OllamaModelDetail } from "@smart-diagram/shared";
 
@@ -34,6 +34,23 @@ export interface ProbeResult {
   structuredOutputOk: boolean;
   error?: string;
   probedAt?: string;
+}
+
+/** Validate probe output against the probe's own minimal schema (the format
+ *  contract the model was given), not the full document schema. */
+const probeAjv = new Ajv({ allErrors: true, strict: false });
+const validateProbe = probeAjv.compile(PROBE_SCHEMA);
+
+function validateProbeOutput(parsed: unknown): { valid: boolean; errors: { path: string; message: string }[] } {
+  const ok = validateProbe(parsed);
+  if (ok) return { valid: true, errors: [] };
+  return {
+    valid: false,
+    errors: (validateProbe.errors ?? []).map((e) => ({
+      path: e.instancePath || "/",
+      message: e.message ?? "invalid",
+    })),
+  };
 }
 
 const cache = new Map<string, ProbeResult>();
@@ -71,7 +88,10 @@ export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult
         format: PROBE_SCHEMA,
         temperature: 0,
         numCtx: 4096,
-        numPredict: 256,
+        // 256 truncated verbose models mid-JSON (done_reason: "length" ->
+        // "model output was not valid JSON" -> gate miscalibrated). 1024 is
+        // still a tiny budget but survives the wordiest emitter.
+        numPredict: 1024,
         keepAlive: "1m",
         signal: controller.signal,
         timeoutMs: env.probeTimeoutMs,
@@ -92,7 +112,12 @@ export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult
         return result;
       }
 
-      const validation = validateDocument(parsed);
+      // The gate tests the STRUCTURED-OUTPUT capability PRD §6.1 cares about:
+      // can the model emit JSON conforming to the schema it was given via
+      // `format`? Validating against the full document schema here would test
+      // something else (complete-document fidelity) and miscalibrate the gate —
+      // a model can satisfy the probe schema yet omit optional document fields.
+      const validation = validateProbeOutput(parsed);
       const result: ProbeResult = {
         probed: true,
         structuredOutputOk: validation.valid,
