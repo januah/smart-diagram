@@ -182,6 +182,27 @@ export function parseBackupEnvelope(raw: unknown): BackupEnvelope {
 }
 
 /**
+ * Validate an attachment storage key to prevent path traversal.
+ * Returns true if the key is safe, throws BackupFormatError otherwise.
+ */
+function validateStorageKey(storageKey: string): void {
+  // eslint-disable-next-line no-control-regex
+  if (!storageKey || storageKey.length > 255) {
+    throw new BackupFormatError("storage key is empty or too long");
+  }
+  if (storageKey.includes("/") || storageKey.includes("\\") || storageKey.includes(":")) {
+    throw new BackupFormatError("storage key contains disallowed separators");
+  }
+  if (storageKey.includes("..")) {
+    throw new BackupFormatError("storage key contains path traversal (..)");
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(storageKey)) {
+    throw new BackupFormatError("storage key contains control characters");
+  }
+}
+
+/**
  * Restore an envelope. Every row is inserted verbatim (same ids, same
  * timestamps) so a restore reproduces the backed-up history exactly. Rows that
  * already exist by primary key are skipped, which makes restore idempotent and
@@ -215,6 +236,16 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<RestoreRe
       throw new BackupFormatError(
         `revision ${revision.id} of diagram ${revision.diagramId} failed schema validation: ${JSON.stringify(result.errors.slice(0, 3))}`,
       );
+    }
+  }
+
+  // Validate all attachment storage keys to prevent path traversal.
+  for (const attachment of envelope.attachments) {
+    try {
+      validateStorageKey(attachment.storageKey);
+    } catch (err) {
+      if (err instanceof BackupFormatError) throw err;
+      throw new BackupFormatError(`attachment ${attachment.id} storage key is invalid`);
     }
   }
 

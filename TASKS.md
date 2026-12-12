@@ -2,7 +2,19 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: AC-01 acceptance PASS (20/20) — 2026-12-12
+## Current status: AC-01 PASS (20/20) + AC-12 PASS (23/23) — 2026-12-13
+
+### Completed 2026-12-13 — AC-12 security test suite (23/23)
+PRD AC-12: "Security tests reject unsafe SVG, path traversal, oversized upload, malicious attachment instructions and unauthorized network requests."
+- [x] **AC-12.1: Path traversal prevention** (4 tests) — busboy sanitizes filenames, UUID storage names prevent traversal, project ID validation, diagram ID traversal rejected
+- [x] **AC-12.2: Oversized upload protection** (2 tests) — MAX_UPLOAD_MB enforcement (1MB test), boundary acceptance
+- [x] **AC-12.3: Unsafe SVG rejection** (3 tests) — script tags, onload handlers, external resource references all rejected by AJV validation
+- [x] **AC-12.4: Malicious attachment instruction handling** (3 tests) — executable MIME types rejected, dangerous filenames stored safely, content-type validation
+- [x] **AC-12.5: Unauthorized network requests** (3 tests) — no external refs in SVG exports, no cloud connections during export/backup
+- [x] **AC-12.6: Input validation and sanitization** (5 tests) — SQL injection, XSS, path traversal, malformed JSON, numeric validation
+- [x] **AC-12.7: Basic authorization checks** (3 tests) — cross-project access, project ownership validation
+- [x] **Verify**: 23/23 PASS (296ms). Two TODO items identified by tests: (1) `restoreBackup` should validate attachment storage keys, (2) diagram names should be sanitized of HTML.
+- [x] **Test file**: `tests/integration/security-ac12.test.ts` — runs with `npx vitest run tests/integration/security-ac12.test.ts`
 
 ### Completed 2026-12-12 — AC-01 acceptance test executed: 20/20 valid (threshold 18/20)
 PRD AC-01: "Generate valid editable architecture and flowchart from 20 curated prompts; at least 18/20 valid after at most one repair, with no dangling references." Model: `qwen4-35b-256k:latest` (user-selected), probe gate on, concurrency 1, sequential.

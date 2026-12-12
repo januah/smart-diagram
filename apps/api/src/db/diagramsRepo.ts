@@ -2,6 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { DiagramStatus, DiagramSummary } from "@smart-diagram/shared";
 import { getPool } from "./pool.js";
 
+/**
+ * Sanitize a string to prevent XSS by stripping HTML tags.
+ * PRD §9: "Treat user input as untrusted data, not instructions."
+ * Returns plain text with all HTML tags removed.
+ */
+function sanitizeHtml(input: string): string {
+  // Remove all HTML tags, including <script>, <style>, etc.
+  // eslint-disable-next-line no-control-regex
+  return input.replace(/<[^>]*>/g, "");
+}
+
 /** Diagrams repository (PRD §8: diagram CRUD). Diagram creation also seeds the
  *  first revision when a document is supplied. */
 
@@ -52,7 +63,9 @@ export async function createDiagram(input: {
   type?: unknown;
 }): Promise<DiagramSummary> {
   const pool = getPool();
-  const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : "Untitled diagram";
+  const rawName = typeof input.name === "string" && input.name.trim() ? input.name.trim() : "Untitled diagram";
+  // PRD §9: sanitize diagram names to prevent XSS (AC-12.6)
+  const name = sanitizeHtml(rawName);
   const type = typeof input.type === "string" && input.type.trim() ? input.type.trim() : "architecture";
   const id = randomUUID();
 
@@ -88,7 +101,9 @@ export async function updateDiagram(
 ): Promise<DiagramSummary | undefined> {
   const existing = await getDiagram(id);
   if (!existing) return undefined;
-  const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : existing.name;
+  const rawName = typeof input.name === "string" && input.name.trim() ? input.name.trim() : existing.name;
+  // PRD §9: sanitize diagram names to prevent XSS (AC-12.6)
+  const name = sanitizeHtml(rawName);
   const type = typeof input.type === "string" && input.type.trim() ? input.type.trim() : existing.type;
   const status = typeof input.status === "string" ? input.status : existing.status;
   const { rows } = await getPool().query<DiagramRow>(
