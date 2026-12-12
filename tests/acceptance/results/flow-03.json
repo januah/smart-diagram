@@ -1,0 +1,299 @@
+{
+  "entry": {
+    "id": "flow-03",
+    "type": "flowchart",
+    "difficulty": "medium",
+    "prompt": "CI/CD pipeline: commit triggers build, build triggers unit tests, tests trigger a staging deploy, staging passes a smoke test, then a manual approval gate before production deploy.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:51:48.015Z",
+    "diagramId": "64e89ff3-c56d-4c3c-b5c2-88e13b475b80",
+    "jobId": "c8e4527d-1e56-4cdd-9f4d-addd9b85fd19",
+    "durationMs": 142687,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 140938167400,
+      "promptEvalCount": 2711,
+      "evalCount": 2254,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 6,
+    "groupCount": 4,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-cicd-pipeline",
+      "name": "CI/CD Pipeline"
+    },
+    "diagram": {
+      "id": "diag-cicd-flowchart",
+      "type": "flowchart",
+      "name": "CI/CD Pipeline Flow"
+    },
+    "groups": [
+      {
+        "id": "grp-source",
+        "label": "Source",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-build-test",
+        "label": "Build & Test",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-staging",
+        "label": "Staging",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-production",
+        "label": "Production",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-commit",
+        "label": "Commit",
+        "kind": "other",
+        "groupId": "grp-source",
+        "shape": "start",
+        "notes": "Pipeline trigger: a commit starts the pipeline."
+      },
+      {
+        "id": "node-build",
+        "label": "Build",
+        "kind": "service",
+        "groupId": "grp-build-test",
+        "shape": "process",
+        "notes": "Triggered by the commit."
+      },
+      {
+        "id": "node-unit-tests",
+        "label": "Unit Tests",
+        "kind": "service",
+        "groupId": "grp-build-test",
+        "shape": "process",
+        "notes": "Triggered by the build."
+      },
+      {
+        "id": "node-staging-deploy",
+        "label": "Staging Deploy",
+        "kind": "service",
+        "groupId": "grp-staging",
+        "shape": "process",
+        "notes": "Triggered by passing unit tests."
+      },
+      {
+        "id": "node-smoke-test",
+        "label": "Smoke Test",
+        "kind": "service",
+        "groupId": "grp-staging",
+        "shape": "process",
+        "notes": "Runs against the staging deployment."
+      },
+      {
+        "id": "node-manual-approval",
+        "label": "Manual Approval Gate",
+        "kind": "other",
+        "groupId": "grp-production",
+        "shape": "decision",
+        "notes": "Human gate required before production deploy."
+      },
+      {
+        "id": "node-production-deploy",
+        "label": "Production Deploy",
+        "kind": "service",
+        "groupId": "grp-production",
+        "shape": "end",
+        "notes": "Final step, reached only after approval."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-commit-build",
+        "source": "node-commit",
+        "target": "node-build",
+        "label": "triggers",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-build-unit-tests",
+        "source": "node-build",
+        "target": "node-unit-tests",
+        "label": "triggers",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-unit-tests-staging-deploy",
+        "source": "node-unit-tests",
+        "target": "node-staging-deploy",
+        "label": "triggers",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-staging-deploy-smoke-test",
+        "source": "node-staging-deploy",
+        "target": "node-smoke-test",
+        "label": "triggers",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-smoke-test-approval",
+        "source": "node-smoke-test",
+        "target": "node-manual-approval",
+        "label": "passes",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-approval-production-deploy",
+        "source": "node-manual-approval",
+        "target": "node-production-deploy",
+        "label": "approved",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [
+        {
+          "id": "pin-1",
+          "nodeId": "node-commit",
+          "order": 1
+        },
+        {
+          "id": "pin-2",
+          "nodeId": "node-build",
+          "order": 2
+        },
+        {
+          "id": "pin-3",
+          "nodeId": "node-unit-tests",
+          "order": 3
+        },
+        {
+          "id": "pin-4",
+          "nodeId": "node-staging-deploy",
+          "order": 4
+        },
+        {
+          "id": "pin-5",
+          "nodeId": "node-smoke-test",
+          "order": 5
+        },
+        {
+          "id": "pin-6",
+          "nodeId": "node-manual-approval",
+          "order": 6
+        },
+        {
+          "id": "pin-7",
+          "nodeId": "node-production-deploy",
+          "order": 7
+        }
+      ],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "The pipeline is strictly linear: each stage starts only when the previous stage succeeds."
+      },
+      {
+        "text": "Lane groups (Source, Build & Test, Staging, Production) are presentational grouping only and were not specified by the user."
+      },
+      {
+        "text": "No failure, rollback, or rejection paths were described, so none are modeled."
+      },
+      {
+        "text": "The manual approval gate is modeled as a single decision step; the approver role was not specified."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-trigger",
+        "caption": "A commit triggers the pipeline.",
+        "targetIds": [
+          "node-commit",
+          "node-build"
+        ],
+        "highlightEdgeIds": [
+          "edge-commit-build"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-build-test",
+        "caption": "The build runs unit tests.",
+        "targetIds": [
+          "node-build",
+          "node-unit-tests"
+        ],
+        "highlightEdgeIds": [
+          "edge-build-unit-tests"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-staging",
+        "caption": "Passing tests deploys to staging and a smoke test runs.",
+        "targetIds": [
+          "node-staging-deploy",
+          "node-smoke-test"
+        ],
+        "highlightEdgeIds": [
+          "edge-unit-tests-staging-deploy",
+          "edge-staging-deploy-smoke-test"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-approval",
+        "caption": "A manual approval gate must pass before production.",
+        "targetIds": [
+          "node-manual-approval"
+        ],
+        "highlightEdgeIds": [
+          "edge-smoke-test-approval"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-production",
+        "caption": "Approved changes deploy to production.",
+        "targetIds": [
+          "node-production-deploy"
+        ],
+        "highlightEdgeIds": [
+          "edge-approval-production-deploy"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "acceptance": "AC-01",
+  "ranAt": "2026-12-12T08:24:22.847Z",
+  "model": "qwen4-35b-256k:latest",
+  "total": 1,
+  "passed": 1,
+  "threshold": 18,
+  "ac01Pass": false,
+  "results": [
+    {
+      "id": "arch-06",
+      "type": "architecture",
+      "difficulty": "complex",
+      "valid": true,
+      "durationMs": 76482,
+      "diagramId": "eb51763e-4227-469d-be5d-a26124671798",
+      "nodeCount": 5,
+      "edgeCount": 6,
+      "groupCount": 9,
+      "failure": null
+    }
+  ]
+}

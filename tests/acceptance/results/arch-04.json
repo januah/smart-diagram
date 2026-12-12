@@ -1,0 +1,267 @@
+{
+  "entry": {
+    "id": "arch-04",
+    "type": "architecture",
+    "difficulty": "medium",
+    "prompt": "Serverless order processing on AWS: API Gateway, Lambda functions for order validation and fulfillment, an SQS queue between them, a DynamoDB orders table, and an SNS topic notifying a web frontend.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:36:51.448Z",
+    "diagramId": "0d911263-2ab6-4720-bdd5-0c6ae8428dcd",
+    "jobId": "7bd2fd7b-7b39-41fd-8cfd-ee1141757570",
+    "durationMs": 48260,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 46752535800,
+      "promptEvalCount": 2714,
+      "evalCount": 2262,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 7,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-serverless-orders",
+      "name": "Serverless Order Processing on AWS"
+    },
+    "diagram": {
+      "id": "diag-serverless-orders-arch",
+      "type": "architecture",
+      "name": "Serverless Order Processing Architecture"
+    },
+    "groups": [
+      {
+        "id": "grp-client",
+        "label": "Client Side",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-aws",
+        "label": "AWS Cloud",
+        "kind": "region",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-order-pipeline",
+        "label": "Order Processing Pipeline",
+        "kind": "cluster",
+        "parentId": "grp-aws",
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-web-frontend",
+        "label": "Web Frontend",
+        "kind": "external",
+        "groupId": "grp-client",
+        "shape": "client",
+        "notes": "Submits orders and receives notifications published by the SNS topic."
+      },
+      {
+        "id": "node-api-gateway",
+        "label": "API Gateway",
+        "kind": "service",
+        "groupId": "grp-aws",
+        "shape": "gateway",
+        "notes": "Public entry point for order submission requests."
+      },
+      {
+        "id": "node-lambda-validation",
+        "label": "Order Validation Lambda",
+        "kind": "service",
+        "groupId": "grp-order-pipeline",
+        "shape": "function",
+        "notes": "Validates incoming orders before they enter the queue."
+      },
+      {
+        "id": "node-sqs-orders",
+        "label": "Orders Queue (SQS)",
+        "kind": "queue",
+        "groupId": "grp-order-pipeline",
+        "shape": "queue",
+        "notes": "Decouples validation from fulfillment."
+      },
+      {
+        "id": "node-lambda-fulfillment",
+        "label": "Order Fulfillment Lambda",
+        "kind": "service",
+        "groupId": "grp-order-pipeline",
+        "shape": "function",
+        "notes": "Processes queued orders and persists them."
+      },
+      {
+        "id": "node-dynamodb-orders",
+        "label": "Orders Table (DynamoDB)",
+        "kind": "database",
+        "groupId": "grp-order-pipeline",
+        "shape": "table",
+        "notes": "System of record for orders."
+      },
+      {
+        "id": "node-sns-notifications",
+        "label": "Notifications Topic (SNS)",
+        "kind": "queue",
+        "groupId": "grp-order-pipeline",
+        "shape": "topic",
+        "notes": "Publishes order notifications to subscribers."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-frontend-apigw",
+        "source": "node-web-frontend",
+        "target": "node-api-gateway",
+        "label": "submit order",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-apigw-validation",
+        "source": "node-api-gateway",
+        "target": "node-lambda-validation",
+        "label": "invoke",
+        "kind": "invoke",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-validation-sqs",
+        "source": "node-lambda-validation",
+        "target": "node-sqs-orders",
+        "label": "send validated order",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-sqs-fulfillment",
+        "source": "node-sqs-orders",
+        "target": "node-lambda-fulfillment",
+        "label": "consume",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-fulfillment-dynamodb",
+        "source": "node-lambda-fulfillment",
+        "target": "node-dynamodb-orders",
+        "label": "read/write order",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-fulfillment-sns",
+        "source": "node-lambda-fulfillment",
+        "target": "node-sns-notifications",
+        "label": "publish notification",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-sns-frontend",
+        "source": "node-sns-notifications",
+        "target": "node-web-frontend",
+        "label": "notification delivery",
+        "kind": "notification",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "API Gateway invokes the order validation Lambda synchronously on each order submission request."
+      },
+      {
+        "text": "The order validation Lambda places validated orders onto the SQS queue rather than writing them directly to DynamoDB."
+      },
+      {
+        "text": "The order fulfillment Lambda consumes messages from the SQS queue and is the component that writes to the DynamoDB orders table."
+      },
+      {
+        "text": "The SNS topic is subscribed by a delivery mechanism that reaches the web frontend; the specific subscription protocol was not specified."
+      },
+      {
+        "text": "All AWS components are deployed in a single region; no VPC, subnet, or security group boundaries were specified."
+      },
+      {
+        "text": "Message delivery semantics (retries, dead-letter handling, idempotency) were not specified and are not modeled."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-order-submission",
+        "caption": "The web frontend submits an order to API Gateway, which invokes the order validation Lambda.",
+        "targetIds": [
+          "node-web-frontend",
+          "node-api-gateway",
+          "node-lambda-validation"
+        ],
+        "highlightEdgeIds": [
+          "edge-frontend-apigw",
+          "edge-apigw-validation"
+        ],
+        "duration": 4000
+      },
+      {
+        "id": "scene-queueing",
+        "caption": "Validated orders are queued in SQS, decoupling validation from fulfillment.",
+        "targetIds": [
+          "node-lambda-validation",
+          "node-sqs-orders",
+          "node-lambda-fulfillment"
+        ],
+        "highlightEdgeIds": [
+          "edge-validation-sqs",
+          "edge-sqs-fulfillment"
+        ],
+        "duration": 4000
+      },
+      {
+        "id": "scene-persistence",
+        "caption": "The fulfillment Lambda persists the order to the DynamoDB orders table.",
+        "targetIds": [
+          "node-lambda-fulfillment",
+          "node-dynamodb-orders"
+        ],
+        "highlightEdgeIds": [
+          "edge-fulfillment-dynamodb"
+        ],
+        "duration": 4000
+      },
+      {
+        "id": "scene-notification",
+        "caption": "The fulfillment Lambda publishes a notification to SNS, which is delivered to the web frontend.",
+        "targetIds": [
+          "node-lambda-fulfillment",
+          "node-sns-notifications",
+          "node-web-frontend"
+        ],
+        "highlightEdgeIds": [
+          "edge-fulfillment-sns",
+          "edge-sns-frontend"
+        ],
+        "duration": 4000
+      }
+    ]
+  }
+}

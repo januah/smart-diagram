@@ -1,0 +1,300 @@
+{
+  "entry": {
+    "id": "flow-04",
+    "type": "flowchart",
+    "difficulty": "medium",
+    "prompt": "Support ticket escalation: ticket arrives, auto-categorize, if priority is high page the on-call engineer, otherwise queue for the next available agent, agent resolves, customer confirms or reopens.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:54:10.703Z",
+    "diagramId": "2ece7d31-7c44-45fb-8c85-8b5755202654",
+    "jobId": "58c5a9d0-1ebb-49d4-b442-b7861ffdd1d6",
+    "durationMs": 130672,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 128825031600,
+      "promptEvalCount": 2715,
+      "evalCount": 2743,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 9,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "support-ticket-escalation",
+      "name": "Support Ticket Escalation"
+    },
+    "diagram": {
+      "id": "flowchart-support-ticket-escalation",
+      "type": "flowchart",
+      "name": "Support Ticket Escalation Flow"
+    },
+    "groups": [
+      {
+        "id": "lane-intake",
+        "label": "Intake",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-routing",
+        "label": "Routing",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-resolution",
+        "label": "Resolution & Closure",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ticket-arrives",
+        "label": "Ticket Arrives",
+        "kind": "other",
+        "groupId": "lane-intake",
+        "shape": "start",
+        "notes": "Entry point of the escalation flow."
+      },
+      {
+        "id": "auto-categorize",
+        "label": "Auto-Categorize",
+        "kind": "service",
+        "groupId": "lane-intake",
+        "shape": "process",
+        "notes": "Automatic categorization of the incoming ticket."
+      },
+      {
+        "id": "priority-check",
+        "label": "Priority High?",
+        "kind": "other",
+        "groupId": "lane-routing",
+        "shape": "decision",
+        "notes": "Branch on the priority assigned during categorization."
+      },
+      {
+        "id": "page-oncall",
+        "label": "Page On-Call Engineer",
+        "kind": "person",
+        "groupId": "lane-routing",
+        "shape": "process",
+        "notes": "High-priority escalation path."
+      },
+      {
+        "id": "agent-queue",
+        "label": "Queue for Next Available Agent",
+        "kind": "queue",
+        "groupId": "lane-routing",
+        "shape": "process",
+        "notes": "Non-high-priority tickets wait for an available agent."
+      },
+      {
+        "id": "agent-resolves",
+        "label": "Agent Resolves",
+        "kind": "person",
+        "groupId": "lane-resolution",
+        "shape": "process",
+        "notes": "Resolution performed by the handling engineer/agent."
+      },
+      {
+        "id": "customer-confirm",
+        "label": "Customer Confirms or Reopens?",
+        "kind": "external",
+        "groupId": "lane-resolution",
+        "shape": "decision",
+        "notes": "Customer decision after resolution."
+      },
+      {
+        "id": "ticket-closed",
+        "label": "Ticket Closed",
+        "kind": "other",
+        "groupId": "lane-resolution",
+        "shape": "end",
+        "notes": "Terminal state when the customer confirms."
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-arrives-to-categorize",
+        "source": "ticket-arrives",
+        "target": "auto-categorize",
+        "label": "new ticket",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-categorize-to-priority",
+        "source": "auto-categorize",
+        "target": "priority-check",
+        "label": "categorized ticket",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-priority-high",
+        "source": "priority-check",
+        "target": "page-oncall",
+        "label": "priority is high",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-priority-not-high",
+        "source": "priority-check",
+        "target": "agent-queue",
+        "label": "otherwise",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-oncall-to-resolve",
+        "source": "page-oncall",
+        "target": "agent-resolves",
+        "label": "engineer engaged",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-queue-to-resolve",
+        "source": "agent-queue",
+        "target": "agent-resolves",
+        "label": "agent assigned",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-resolve-to-confirm",
+        "source": "agent-resolves",
+        "target": "customer-confirm",
+        "label": "resolved",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-confirm-to-closed",
+        "source": "customer-confirm",
+        "target": "ticket-closed",
+        "label": "confirmed",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-reopen-to-queue",
+        "source": "customer-confirm",
+        "target": "agent-queue",
+        "label": "reopened",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "Priority is determined by the auto-categorize step; the description does not define how priority is computed."
+      },
+      {
+        "text": "A reopened ticket re-enters the 'Queue for Next Available Agent' step; the description does not specify a distinct reopen path."
+      },
+      {
+        "text": "Both the paged on-call engineer and the queued agent converge on the same 'Agent Resolves' step."
+      },
+      {
+        "text": "Lanes (Intake, Routing, Resolution & Closure) are a presentation grouping inferred from the described stages; no lanes were specified by the user."
+      },
+      {
+        "text": "No SLA timers, notification channels, or system components were specified, so none are modeled."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-intake",
+        "caption": "A ticket arrives and is automatically categorized.",
+        "targetIds": [
+          "ticket-arrives",
+          "auto-categorize"
+        ],
+        "highlightEdgeIds": [
+          "e-arrives-to-categorize"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-high-priority",
+        "caption": "High priority tickets page the on-call engineer.",
+        "targetIds": [
+          "priority-check",
+          "page-oncall"
+        ],
+        "highlightEdgeIds": [
+          "e-categorize-to-priority",
+          "e-priority-high"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-normal-routing",
+        "caption": "All other tickets wait in the queue for the next available agent.",
+        "targetIds": [
+          "priority-check",
+          "agent-queue"
+        ],
+        "highlightEdgeIds": [
+          "e-priority-not-high"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-resolution",
+        "caption": "The agent resolves the ticket and asks the customer to confirm.",
+        "targetIds": [
+          "agent-resolves",
+          "customer-confirm"
+        ],
+        "highlightEdgeIds": [
+          "e-oncall-to-resolve",
+          "e-queue-to-resolve",
+          "e-resolve-to-confirm"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-outcome",
+        "caption": "The customer either confirms (ticket closed) or reopens the ticket.",
+        "targetIds": [
+          "customer-confirm",
+          "ticket-closed",
+          "agent-queue"
+        ],
+        "highlightEdgeIds": [
+          "e-confirm-to-closed",
+          "e-reopen-to-queue"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

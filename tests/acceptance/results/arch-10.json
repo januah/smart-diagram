@@ -1,0 +1,295 @@
+{
+  "entry": {
+    "id": "arch-10",
+    "type": "architecture",
+    "difficulty": "complex",
+    "prompt": "Event-driven e-commerce: a checkout service, an order service, a payment service, an email notification service, and an analytics service, all communicating through Kafka topics, with a schema registry and a dead-letter queue for failures.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:46:08.328Z",
+    "diagramId": "b52283e5-9942-4501-ab5f-544659c487c2",
+    "jobId": "e2d86ba6-027e-4688-86c9-80534ac0b709",
+    "durationMs": 120540,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 120378545100,
+      "promptEvalCount": 2719,
+      "evalCount": 2378,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 9,
+    "groupCount": 3,
+    "warnings": 1
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-event-driven-ecommerce",
+      "name": "Event-Driven E-Commerce"
+    },
+    "diagram": {
+      "id": "diag-event-driven-ecommerce-arch",
+      "type": "architecture",
+      "name": "Event-Driven E-Commerce Architecture"
+    },
+    "groups": [
+      {
+        "id": "grp_services",
+        "label": "E-Commerce Services",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp_event_backbone",
+        "label": "Kafka Event Backbone",
+        "kind": "cluster",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp_failure_handling",
+        "label": "Failure Handling",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "svc_checkout",
+        "label": "Checkout Service",
+        "kind": "service",
+        "groupId": "grp_services",
+        "notes": "Produces checkout events to Kafka."
+      },
+      {
+        "id": "svc_order",
+        "label": "Order Service",
+        "kind": "service",
+        "groupId": "grp_services",
+        "notes": "Produces and consumes order events via Kafka."
+      },
+      {
+        "id": "svc_payment",
+        "label": "Payment Service",
+        "kind": "service",
+        "groupId": "grp_services",
+        "notes": "Produces and consumes payment events via Kafka."
+      },
+      {
+        "id": "svc_email_notification",
+        "label": "Email Notification Service",
+        "kind": "service",
+        "groupId": "grp_services",
+        "notes": "Consumes events from Kafka to send notifications."
+      },
+      {
+        "id": "svc_analytics",
+        "label": "Analytics Service",
+        "kind": "service",
+        "groupId": "grp_services",
+        "notes": "Consumes events from Kafka for analytics."
+      },
+      {
+        "id": "kafka_topics",
+        "label": "Kafka Topics",
+        "kind": "queue",
+        "groupId": "grp_event_backbone",
+        "notes": "Central event transport for all services."
+      },
+      {
+        "id": "schema_registry",
+        "label": "Schema Registry",
+        "kind": "other",
+        "groupId": "grp_event_backbone",
+        "notes": "Holds and validates event schemas for Kafka payloads."
+      },
+      {
+        "id": "dlq",
+        "label": "Dead-Letter Queue",
+        "kind": "queue",
+        "groupId": "grp_failure_handling",
+        "notes": "Receives events that could not be processed."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge_checkout_publish",
+        "source": "svc_checkout",
+        "target": "kafka_topics",
+        "label": "publish events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_order_publish",
+        "source": "svc_order",
+        "target": "kafka_topics",
+        "label": "publish events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_payment_publish",
+        "source": "svc_payment",
+        "target": "kafka_topics",
+        "label": "publish events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_order_consume",
+        "source": "kafka_topics",
+        "target": "svc_order",
+        "label": "consume events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_payment_consume",
+        "source": "kafka_topics",
+        "target": "svc_payment",
+        "label": "consume events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_kafka_email",
+        "source": "kafka_topics",
+        "target": "svc_email_notification",
+        "label": "consume events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_kafka_analytics",
+        "source": "kafka_topics",
+        "target": "svc_analytics",
+        "label": "consume events",
+        "kind": "async",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_schema_registry_kafka",
+        "source": "schema_registry",
+        "target": "kafka_topics",
+        "label": "schema validation",
+        "kind": "control",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge_kafka_dlq",
+        "source": "kafka_topics",
+        "target": "dlq",
+        "label": "failed events",
+        "kind": "error",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "warnings": [
+      {
+        "code": "UNSPECIFIED_CONSUMER",
+        "message": "The description does not state which component consumes from the dead-letter queue; no consumer node was added.",
+        "edgeId": "edge_kafka_dlq"
+      }
+    ],
+    "assumptions": [
+      {
+        "text": "Kafka topics are modeled as a single logical event backbone node because the description does not enumerate individual topic names."
+      },
+      {
+        "text": "Checkout, order and payment services are producers; email notification and analytics services are consumers of Kafka events."
+      },
+      {
+        "text": "Order and payment services also consume events from Kafka, since event-driven order/payment flows imply state updates from events."
+      },
+      {
+        "text": "The schema registry validates event schemas used on Kafka topics; no specific serialization format was specified."
+      },
+      {
+        "text": "Failed or unprocessable events are routed to the dead-letter queue; retry and redelivery policy was not specified."
+      },
+      {
+        "text": "No external clients, gateways, databases or network boundaries were described, so none are shown."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene_producers",
+        "caption": "Checkout, order and payment services publish domain events to Kafka.",
+        "targetIds": [
+          "svc_checkout",
+          "svc_order",
+          "svc_payment",
+          "kafka_topics"
+        ],
+        "highlightEdgeIds": [
+          "edge_checkout_publish",
+          "edge_order_publish",
+          "edge_payment_publish"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene_consumers",
+        "caption": "Order, payment, email notification and analytics services consume events from Kafka.",
+        "targetIds": [
+          "kafka_topics",
+          "svc_order",
+          "svc_payment",
+          "svc_email_notification",
+          "svc_analytics"
+        ],
+        "highlightEdgeIds": [
+          "edge_order_consume",
+          "edge_payment_consume",
+          "edge_kafka_email",
+          "edge_kafka_analytics"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene_governance",
+        "caption": "The schema registry governs the schemas of the event payloads carried on Kafka topics.",
+        "targetIds": [
+          "schema_registry",
+          "kafka_topics"
+        ],
+        "highlightEdgeIds": [
+          "edge_schema_registry_kafka"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene_failure",
+        "caption": "Events that cannot be processed are routed to the dead-letter queue.",
+        "targetIds": [
+          "kafka_topics",
+          "dlq"
+        ],
+        "highlightEdgeIds": [
+          "edge_kafka_dlq"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

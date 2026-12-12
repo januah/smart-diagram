@@ -1,0 +1,295 @@
+{
+  "entry": {
+    "id": "flow-08",
+    "type": "flowchart",
+    "difficulty": "complex",
+    "prompt": "E-commerce return workflow: customer requests return, eligibility is checked against the policy window, if eligible a return label is issued, warehouse receives and inspects the item, if item passes inspection a refund is issued, otherwise the item is returned to the customer.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T08:02:21.329Z",
+    "diagramId": "51c2e185-2201-4bc0-9a0a-8121318c304b",
+    "jobId": "9cb844aa-3f3d-47ab-8157-3a3f2ec382b7",
+    "durationMs": 126599,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 126005191300,
+      "promptEvalCount": 2727,
+      "evalCount": 2725,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 9,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "ecommerce-returns",
+      "name": "E-commerce Returns"
+    },
+    "diagram": {
+      "id": "return-workflow-flowchart",
+      "type": "flowchart",
+      "name": "E-commerce Return Workflow"
+    },
+    "groups": [
+      {
+        "id": "phase-intake",
+        "label": "Return Intake",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "phase-warehouse",
+        "label": "Warehouse Handling",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "phase-resolution",
+        "label": "Resolution",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "customer",
+        "label": "Customer",
+        "kind": "person",
+        "groupId": null,
+        "shape": "actor",
+        "notes": "Initiates the return and is the recipient of refunds or returned items."
+      },
+      {
+        "id": "return-request",
+        "label": "Customer requests return",
+        "kind": "service",
+        "groupId": "phase-intake",
+        "shape": "process",
+        "notes": "Entry point of the workflow."
+      },
+      {
+        "id": "eligibility-check",
+        "label": "Eligibility check",
+        "kind": "other",
+        "groupId": "phase-intake",
+        "shape": "decision",
+        "notes": "Decision: is the request inside the policy window?"
+      },
+      {
+        "id": "label-issued",
+        "label": "Return label issued",
+        "kind": "service",
+        "groupId": "phase-intake",
+        "shape": "process",
+        "notes": "Only reached when the request is eligible."
+      },
+      {
+        "id": "warehouse-receives",
+        "label": "Warehouse receives item",
+        "kind": "service",
+        "groupId": "phase-warehouse",
+        "shape": "process",
+        "notes": "Inbound receipt of the returned goods."
+      },
+      {
+        "id": "inspection",
+        "label": "Item inspection",
+        "kind": "other",
+        "groupId": "phase-warehouse",
+        "shape": "decision",
+        "notes": "Decision: does the item pass inspection?"
+      },
+      {
+        "id": "refund-issued",
+        "label": "Refund issued",
+        "kind": "service",
+        "groupId": "phase-resolution",
+        "shape": "process",
+        "notes": "Only reached when the item passes inspection."
+      },
+      {
+        "id": "item-returned-to-customer",
+        "label": "Item returned to customer",
+        "kind": "service",
+        "groupId": "phase-resolution",
+        "shape": "process",
+        "notes": "Outcome when the item fails inspection."
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-customer-request",
+        "source": "customer",
+        "target": "return-request",
+        "label": "requests return",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-request-eligibility",
+        "source": "return-request",
+        "target": "eligibility-check",
+        "label": "validate against policy window",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-eligibility-eligible",
+        "source": "eligibility-check",
+        "target": "label-issued",
+        "label": "eligible",
+        "kind": "branch",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-label-receipt",
+        "source": "label-issued",
+        "target": "warehouse-receives",
+        "label": "item shipped back",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-receipt-inspection",
+        "source": "warehouse-receives",
+        "target": "inspection",
+        "label": "inspect",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-inspection-pass",
+        "source": "inspection",
+        "target": "refund-issued",
+        "label": "passes inspection",
+        "kind": "branch",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e-inspection-fail",
+        "source": "inspection",
+        "target": "item-returned-to-customer",
+        "label": "fails inspection",
+        "kind": "branch",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "e-refund-customer",
+        "source": "refund-issued",
+        "target": "customer",
+        "label": "refund",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "e-return-customer",
+        "source": "item-returned-to-customer",
+        "target": "customer",
+        "label": "item returned",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "The description does not state what happens when a return request is NOT eligible; the ineligible branch of the eligibility check is left as an explicit terminal outcome rather than inventing a rejection step."
+      },
+      {
+        "text": "Refund and returned-item outcomes are shown flowing back to the Customer node to close the loop; the description only implies the customer is the recipient."
+      },
+      {
+        "text": "Lane grouping (Return Intake, Warehouse Handling, Resolution) is an organizational convenience derived from the described stages, not from the source text."
+      },
+      {
+        "text": "No systems, actors beyond the customer and warehouse, or policy-window values were specified, so none are modeled."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-request",
+        "caption": "Customer requests a return.",
+        "targetIds": [
+          "customer",
+          "return-request"
+        ],
+        "highlightEdgeIds": [
+          "e-customer-request"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-eligibility",
+        "caption": "Eligibility is checked against the policy window.",
+        "targetIds": [
+          "eligibility-check"
+        ],
+        "highlightEdgeIds": [
+          "e-request-eligibility"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-label",
+        "caption": "Eligible requests receive a return label.",
+        "targetIds": [
+          "label-issued"
+        ],
+        "highlightEdgeIds": [
+          "e-eligibility-eligible"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-inspection",
+        "caption": "Warehouse receives and inspects the item.",
+        "targetIds": [
+          "warehouse-receives",
+          "inspection"
+        ],
+        "highlightEdgeIds": [
+          "e-label-receipt",
+          "e-receipt-inspection"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-resolution",
+        "caption": "Passing items are refunded; failing items go back to the customer.",
+        "targetIds": [
+          "refund-issued",
+          "item-returned-to-customer",
+          "customer"
+        ],
+        "highlightEdgeIds": [
+          "e-inspection-pass",
+          "e-inspection-fail",
+          "e-refund-customer",
+          "e-return-customer"
+        ],
+        "duration": 3000
+      }
+    ]
+  }
+}

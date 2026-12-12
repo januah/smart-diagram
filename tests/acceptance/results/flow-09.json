@@ -1,0 +1,402 @@
+{
+  "entry": {
+    "id": "flow-09",
+    "type": "flowchart",
+    "difficulty": "complex",
+    "prompt": "User onboarding: signup, email verification, profile completion, choose a plan, payment capture, provisioning of the workspace, welcome email, and a 7-day activation check that sends a nudge if inactive.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T08:04:27.931Z",
+    "diagramId": "56c7183d-12bb-46a1-be88-9b3e6c63123e",
+    "jobId": "21172822-7b16-4cb5-8664-e967742fc15d",
+    "durationMs": 134641,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 134494062300,
+      "promptEvalCount": 2718,
+      "evalCount": 3217,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 14,
+    "edgeCount": 16,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-user-onboarding",
+      "name": "User Onboarding"
+    },
+    "diagram": {
+      "id": "diag-user-onboarding-flow",
+      "type": "flowchart",
+      "name": "User Onboarding Flow"
+    },
+    "groups": [
+      {
+        "id": "lane-signup",
+        "label": "Signup & Verification",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-account-setup",
+        "label": "Account Setup & Payment",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-activation",
+        "label": "Provisioning & Activation",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "n_start",
+        "label": "Start",
+        "kind": "other",
+        "groupId": "lane-signup",
+        "shape": "terminator",
+        "notes": "Entry point of the onboarding flow."
+      },
+      {
+        "id": "n_signup",
+        "label": "Signup",
+        "kind": "service",
+        "groupId": "lane-signup",
+        "shape": "process",
+        "notes": "User creates an account."
+      },
+      {
+        "id": "n_email_verification",
+        "label": "Email Verification",
+        "kind": "service",
+        "groupId": "lane-signup",
+        "shape": "process",
+        "notes": "Verification message is sent and confirmed by the user."
+      },
+      {
+        "id": "n_email_verified_q",
+        "label": "Email verified?",
+        "kind": "other",
+        "groupId": "lane-signup",
+        "shape": "decision",
+        "notes": "Branch on verification outcome."
+      },
+      {
+        "id": "n_profile_completion",
+        "label": "Profile Completion",
+        "kind": "service",
+        "groupId": "lane-account-setup",
+        "shape": "process",
+        "notes": "User completes their profile."
+      },
+      {
+        "id": "n_choose_plan",
+        "label": "Choose a Plan",
+        "kind": "service",
+        "groupId": "lane-account-setup",
+        "shape": "process",
+        "notes": "User selects a plan."
+      },
+      {
+        "id": "n_payment_capture",
+        "label": "Payment Capture",
+        "kind": "service",
+        "groupId": "lane-account-setup",
+        "shape": "process",
+        "notes": "Payment details are captured for the chosen plan."
+      },
+      {
+        "id": "n_payment_ok_q",
+        "label": "Payment captured?",
+        "kind": "other",
+        "groupId": "lane-account-setup",
+        "shape": "decision",
+        "notes": "Branch on payment capture outcome."
+      },
+      {
+        "id": "n_provision_workspace",
+        "label": "Provision Workspace",
+        "kind": "service",
+        "groupId": "lane-activation",
+        "shape": "process",
+        "notes": "Workspace is provisioned for the new user."
+      },
+      {
+        "id": "n_welcome_email",
+        "label": "Welcome Email",
+        "kind": "service",
+        "groupId": "lane-activation",
+        "shape": "process",
+        "notes": "Welcome message is sent after provisioning."
+      },
+      {
+        "id": "n_activation_check",
+        "label": "7-Day Activation Check",
+        "kind": "service",
+        "groupId": "lane-activation",
+        "shape": "process",
+        "notes": "Scheduled check performed 7 days after provisioning."
+      },
+      {
+        "id": "n_active_q",
+        "label": "User active?",
+        "kind": "other",
+        "groupId": "lane-activation",
+        "shape": "decision",
+        "notes": "Branch on activation status at day 7."
+      },
+      {
+        "id": "n_send_nudge",
+        "label": "Send Nudge",
+        "kind": "service",
+        "groupId": "lane-activation",
+        "shape": "process",
+        "notes": "Re-engagement nudge sent to inactive users."
+      },
+      {
+        "id": "n_end_activated",
+        "label": "Activated User",
+        "kind": "other",
+        "groupId": "lane-activation",
+        "shape": "terminator",
+        "notes": "End state of the onboarding flow."
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_start_signup",
+        "source": "n_start",
+        "target": "n_signup",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_signup_email_verification",
+        "source": "n_signup",
+        "target": "n_email_verification",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_email_verification_q",
+        "source": "n_email_verification",
+        "target": "n_email_verified_q",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_email_verified_yes",
+        "source": "n_email_verified_q",
+        "target": "n_profile_completion",
+        "label": "verified",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_email_verified_no",
+        "source": "n_email_verified_q",
+        "target": "n_email_verification",
+        "label": "not verified",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "e_profile_choose_plan",
+        "source": "n_profile_completion",
+        "target": "n_choose_plan",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_choose_plan_payment",
+        "source": "n_choose_plan",
+        "target": "n_payment_capture",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_payment_q",
+        "source": "n_payment_capture",
+        "target": "n_payment_ok_q",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_payment_ok_yes",
+        "source": "n_payment_ok_q",
+        "target": "n_provision_workspace",
+        "label": "captured",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_payment_ok_no",
+        "source": "n_payment_ok_q",
+        "target": "n_payment_capture",
+        "label": "failed",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "e_provision_welcome",
+        "source": "n_provision_workspace",
+        "target": "n_welcome_email",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_welcome_activation_check",
+        "source": "n_welcome_email",
+        "target": "n_activation_check",
+        "label": "after 7 days",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_activation_check_q",
+        "source": "n_activation_check",
+        "target": "n_active_q",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_active_yes",
+        "source": "n_active_q",
+        "target": "n_end_activated",
+        "label": "active",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_active_no",
+        "source": "n_active_q",
+        "target": "n_send_nudge",
+        "label": "inactive",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "e_nudge_recheck",
+        "source": "n_send_nudge",
+        "target": "n_activation_check",
+        "label": "re-check",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "The description lists steps in order; the happy path is drawn as a single linear sequence with decision points added for email verification and the 7-day activation check."
+      },
+      {
+        "text": "Unverified email loops back to the email verification step; this retry loop is assumed, no retry limit was specified."
+      },
+      {
+        "text": "Failed payment capture loops back to payment capture; no failure handling, cancellation or refund path was specified."
+      },
+      {
+        "text": "The activation nudge loops back to the 7-day activation check; the number of nudges and their schedule were not specified."
+      },
+      {
+        "text": "No actors other than the end user were specified, so no system, queue or external payment provider nodes were added."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-signup",
+        "caption": "Signup and email verification",
+        "targetIds": [
+          "n_start",
+          "n_signup",
+          "n_email_verification",
+          "n_email_verified_q"
+        ],
+        "highlightEdgeIds": [
+          "e_start_signup",
+          "e_signup_email_verification",
+          "e_email_verification_q",
+          "e_email_verified_yes"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-account-setup",
+        "caption": "Profile completion, plan selection and payment capture",
+        "targetIds": [
+          "n_profile_completion",
+          "n_choose_plan",
+          "n_payment_capture",
+          "n_payment_ok_q"
+        ],
+        "highlightEdgeIds": [
+          "e_email_verified_yes",
+          "e_profile_choose_plan",
+          "e_choose_plan_payment",
+          "e_payment_q",
+          "e_payment_ok_yes"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-activation",
+        "caption": "Workspace provisioning, welcome email and 7-day activation check",
+        "targetIds": [
+          "n_provision_workspace",
+          "n_welcome_email",
+          "n_activation_check",
+          "n_active_q",
+          "n_send_nudge",
+          "n_end_activated"
+        ],
+        "highlightEdgeIds": [
+          "e_provision_welcome",
+          "e_welcome_activation_check",
+          "e_activation_check_q",
+          "e_active_yes",
+          "e_active_no"
+        ],
+        "duration": 3000
+      }
+    ]
+  }
+}

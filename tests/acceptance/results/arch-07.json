@@ -1,0 +1,290 @@
+{
+  "entry": {
+    "id": "arch-07",
+    "type": "architecture",
+    "difficulty": "complex",
+    "prompt": "Data lake ingestion pipeline: sources upload to an S3 raw bucket, a Glue ETL job processes into a parquet curated bucket, Athena queries it, a dashboard reads from a Redshift warehouse fed by the same pipeline, and an SNS topic alerts on failures.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:39:14.262Z",
+    "diagramId": "13d1a5b3-caeb-47ec-8125-fcc7bf6dd87d",
+    "jobId": "4a6fb1ff-63da-4948-9b4d-c6de468af4b4",
+    "durationMs": 174786,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 173573485500,
+      "promptEvalCount": 2727,
+      "evalCount": 2495,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 7,
+    "groupCount": 5,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-data-lake-ingestion",
+      "name": "Data Lake Ingestion Pipeline"
+    },
+    "diagram": {
+      "id": "diag-data-lake-architecture",
+      "type": "architecture",
+      "name": "Data Lake Ingestion Pipeline Architecture"
+    },
+    "groups": [
+      {
+        "id": "grp-sources",
+        "label": "Data Sources",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-lake",
+        "label": "Data Lake (S3)",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-processing",
+        "label": "Processing",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-analytics",
+        "label": "Analytics & BI",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-alerting",
+        "label": "Alerting",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-sources",
+        "label": "Sources",
+        "kind": "external",
+        "groupId": "grp-sources",
+        "notes": "Upstream data producers that upload raw data into the raw bucket."
+      },
+      {
+        "id": "node-s3-raw",
+        "label": "S3 Raw Bucket",
+        "kind": "storage",
+        "groupId": "grp-lake",
+        "notes": "Landing zone for uploaded source data."
+      },
+      {
+        "id": "node-glue-etl",
+        "label": "Glue ETL Job",
+        "kind": "service",
+        "groupId": "grp-processing",
+        "notes": "Transforms raw data into curated parquet."
+      },
+      {
+        "id": "node-s3-curated",
+        "label": "S3 Curated Bucket (Parquet)",
+        "kind": "storage",
+        "groupId": "grp-lake",
+        "notes": "Curated parquet output of the ETL job."
+      },
+      {
+        "id": "node-athena",
+        "label": "Athena",
+        "kind": "service",
+        "groupId": "grp-analytics",
+        "notes": "Ad hoc SQL query engine over the curated bucket."
+      },
+      {
+        "id": "node-redshift",
+        "label": "Redshift Warehouse",
+        "kind": "database",
+        "groupId": "grp-analytics",
+        "notes": "Warehouse fed by the same ingestion pipeline."
+      },
+      {
+        "id": "node-dashboard",
+        "label": "Dashboard",
+        "kind": "service",
+        "groupId": "grp-analytics",
+        "notes": "Reads from the Redshift warehouse."
+      },
+      {
+        "id": "node-sns-alerts",
+        "label": "SNS Topic",
+        "kind": "queue",
+        "groupId": "grp-alerting",
+        "notes": "Publishes failure alerts from the pipeline."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-upload-raw",
+        "source": "node-sources",
+        "target": "node-s3-raw",
+        "label": "upload",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-raw-to-etl",
+        "source": "node-s3-raw",
+        "target": "node-glue-etl",
+        "label": "read raw",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-etl-to-curated",
+        "source": "node-glue-etl",
+        "target": "node-s3-curated",
+        "label": "write parquet",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-curated-to-athena",
+        "source": "node-s3-curated",
+        "target": "node-athena",
+        "label": "query",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-etl-to-redshift",
+        "source": "node-glue-etl",
+        "target": "node-redshift",
+        "label": "warehouse load",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-redshift-to-dashboard",
+        "source": "node-redshift",
+        "target": "node-dashboard",
+        "label": "read",
+        "kind": "dataFlow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-etl-to-sns",
+        "source": "node-glue-etl",
+        "target": "node-sns-alerts",
+        "label": "failure alerts",
+        "kind": "notification",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "assumptions": [
+      {
+        "text": "\"Sources\" is modeled as a single external node because the description does not enumerate individual source systems."
+      },
+      {
+        "text": "The SNS topic is modeled with node.kind \"queue\" as the closest available messaging primitive; no subscriber endpoints were specified."
+      },
+      {
+        "text": "Failure alerts are emitted from the Glue ETL job; the description does not state which component detects failures."
+      },
+      {
+        "text": "The Redshift warehouse is loaded by the Glue ETL job as part of the same pipeline; no separate loader was described."
+      },
+      {
+        "text": "The Dashboard is modeled as a service (BI consumer) rather than a person, since the description calls it a dashboard."
+      },
+      {
+        "text": "No network boundaries, CIDR blocks, ports, encryption or IAM constraints were provided, so none are depicted."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-ingest",
+        "caption": "Sources upload raw data into the S3 raw bucket.",
+        "targetIds": [
+          "node-sources",
+          "node-s3-raw"
+        ],
+        "highlightEdgeIds": [
+          "edge-upload-raw"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-transform",
+        "caption": "The Glue ETL job reads raw data and writes curated parquet.",
+        "targetIds": [
+          "node-s3-raw",
+          "node-glue-etl",
+          "node-s3-curated"
+        ],
+        "highlightEdgeIds": [
+          "edge-raw-to-etl",
+          "edge-etl-to-curated"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-query",
+        "caption": "Athena queries the curated parquet bucket.",
+        "targetIds": [
+          "node-s3-curated",
+          "node-athena"
+        ],
+        "highlightEdgeIds": [
+          "edge-curated-to-athena"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-warehouse",
+        "caption": "The same pipeline feeds Redshift, which serves the dashboard.",
+        "targetIds": [
+          "node-glue-etl",
+          "node-redshift",
+          "node-dashboard"
+        ],
+        "highlightEdgeIds": [
+          "edge-etl-to-redshift",
+          "edge-redshift-to-dashboard"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-alert",
+        "caption": "Pipeline failures are published to the SNS topic.",
+        "targetIds": [
+          "node-glue-etl",
+          "node-sns-alerts"
+        ],
+        "highlightEdgeIds": [
+          "edge-etl-to-sns"
+        ],
+        "duration": 3000
+      }
+    ]
+  }
+}

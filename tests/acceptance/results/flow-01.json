@@ -1,0 +1,258 @@
+{
+  "entry": {
+    "id": "flow-01",
+    "type": "flowchart",
+    "difficulty": "simple",
+    "prompt": "User login flow: enter credentials, validate against the user store, on success show the dashboard, on failure show an error and allow retry.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:48:08.869Z",
+    "diagramId": "e03eaddd-de41-4414-be05-33633fbaedeb",
+    "jobId": "b04fe9b8-b3e0-465e-b4e0-2996f4b86ae6",
+    "durationMs": 116599,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 116425725400,
+      "promptEvalCount": 2704,
+      "evalCount": 2152,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 8,
+    "groupCount": 1,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-user-login-flow",
+      "name": "User Login Flow"
+    },
+    "diagram": {
+      "id": "diag-user-login-flow",
+      "type": "flowchart",
+      "name": "User Login Flow"
+    },
+    "groups": [
+      {
+        "id": "grp-login-flow",
+        "label": "User Login Flow",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-enter-credentials",
+        "label": "Enter Credentials",
+        "kind": "person",
+        "groupId": "grp-login-flow",
+        "shape": "process",
+        "notes": "User submits login credentials."
+      },
+      {
+        "id": "node-validate-credentials",
+        "label": "Validate Credentials",
+        "kind": "service",
+        "groupId": "grp-login-flow",
+        "shape": "process",
+        "notes": "Submitted credentials are checked against the user store."
+      },
+      {
+        "id": "node-user-store",
+        "label": "User Store",
+        "kind": "database",
+        "groupId": "grp-login-flow",
+        "shape": "datastore",
+        "notes": "Source of stored user credentials."
+      },
+      {
+        "id": "node-validation-result",
+        "label": "Credentials Valid?",
+        "kind": "other",
+        "groupId": "grp-login-flow",
+        "shape": "decision",
+        "notes": "Branch point on validation outcome."
+      },
+      {
+        "id": "node-show-dashboard",
+        "label": "Show Dashboard",
+        "kind": "service",
+        "groupId": "grp-login-flow",
+        "shape": "process",
+        "notes": "Success path."
+      },
+      {
+        "id": "node-show-error",
+        "label": "Show Error",
+        "kind": "service",
+        "groupId": "grp-login-flow",
+        "shape": "process",
+        "notes": "Failure path."
+      },
+      {
+        "id": "node-retry",
+        "label": "Retry Login",
+        "kind": "person",
+        "groupId": "grp-login-flow",
+        "shape": "process",
+        "notes": "User may re-enter credentials after a failure."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-credentials-to-validate",
+        "source": "node-enter-credentials",
+        "target": "node-validate-credentials",
+        "label": "submit",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-validate-user-store",
+        "source": "node-validate-credentials",
+        "target": "node-user-store",
+        "label": "lookup",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-user-store-validate",
+        "source": "node-user-store",
+        "target": "node-validate-credentials",
+        "label": "credential record",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-validate-to-decision",
+        "source": "node-validate-credentials",
+        "target": "node-validation-result",
+        "label": "result",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-decision-success",
+        "source": "node-validation-result",
+        "target": "node-show-dashboard",
+        "label": "success",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-decision-failure",
+        "source": "node-validation-result",
+        "target": "node-show-error",
+        "label": "failure",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-error-to-retry",
+        "source": "node-show-error",
+        "target": "node-retry",
+        "label": "allow retry",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-retry-to-credentials",
+        "source": "node-retry",
+        "target": "node-enter-credentials",
+        "label": "re-enter credentials",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "Validation is modelled as a lookup against a single 'User Store' data source; the description does not name the store or its technology."
+      },
+      {
+        "text": "The retry path loops back to credential entry, forming a cycle with no maximum attempt limit specified."
+      },
+      {
+        "text": "No session creation, lockout, or post-login redirect steps were described, so none are shown."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-entry",
+        "caption": "User enters credentials.",
+        "targetIds": [
+          "node-enter-credentials"
+        ],
+        "highlightEdgeIds": [
+          "edge-credentials-to-validate"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-validation",
+        "caption": "Credentials are validated against the user store.",
+        "targetIds": [
+          "node-validate-credentials",
+          "node-user-store"
+        ],
+        "highlightEdgeIds": [
+          "edge-validate-user-store",
+          "edge-user-store-validate"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-branch",
+        "caption": "Validation outcome branches the flow.",
+        "targetIds": [
+          "node-validation-result"
+        ],
+        "highlightEdgeIds": [
+          "edge-validate-to-decision"
+        ],
+        "duration": 1500
+      },
+      {
+        "id": "scene-success",
+        "caption": "On success the dashboard is shown.",
+        "targetIds": [
+          "node-show-dashboard"
+        ],
+        "highlightEdgeIds": [
+          "edge-decision-success"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-failure",
+        "caption": "On failure an error is shown and retry is allowed.",
+        "targetIds": [
+          "node-show-error",
+          "node-retry"
+        ],
+        "highlightEdgeIds": [
+          "edge-decision-failure",
+          "edge-error-to-retry",
+          "edge-retry-to-credentials"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

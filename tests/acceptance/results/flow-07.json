@@ -1,0 +1,253 @@
+{
+  "entry": {
+    "id": "flow-07",
+    "type": "flowchart",
+    "difficulty": "complex",
+    "prompt": "Incident response process: monitoring alerts fire, on-call acknowledges, severity is assessed, sev-1 pages the incident commander and starts a bridge call, mitigation is applied, post-incident review is scheduled, action items are tracked.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T08:00:46.862Z",
+    "diagramId": "9e24a388-133e-40f8-acce-d8632ffba464",
+    "jobId": "ce2f8b28-4fa5-4be2-a053-61a7da1a565b",
+    "durationMs": 94466,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 93586708000,
+      "promptEvalCount": 2722,
+      "evalCount": 2634,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 6,
+    "groupCount": 4,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-incident-response",
+      "name": "Incident Response Process"
+    },
+    "diagram": {
+      "id": "diag-incident-response-flow",
+      "type": "flowchart",
+      "name": "Incident Response Flow"
+    },
+    "groups": [
+      {
+        "id": "lane-detection",
+        "label": "Detection & Acknowledgement",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-triage",
+        "label": "Triage",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-response",
+        "label": "Response",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-followup",
+        "label": "Post-Incident",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-alert-fired",
+        "label": "Monitoring alert fires",
+        "kind": "other",
+        "groupId": "lane-detection",
+        "shape": "start",
+        "notes": "Entry point of the process: an automated monitoring alert is raised."
+      },
+      {
+        "id": "node-oncall-ack",
+        "label": "On-call acknowledges",
+        "kind": "person",
+        "groupId": "lane-detection",
+        "shape": "process",
+        "notes": "The on-call responder takes ownership of the alert."
+      },
+      {
+        "id": "node-severity-assessed",
+        "label": "Severity assessed",
+        "kind": "other",
+        "groupId": "lane-triage",
+        "shape": "decision",
+        "notes": "Triage decision point that determines whether the sev-1 escalation path applies."
+      },
+      {
+        "id": "node-sev1-bridge",
+        "label": "Sev-1: page incident commander and start bridge call",
+        "kind": "person",
+        "groupId": "lane-response",
+        "shape": "process",
+        "notes": "Escalation step taken only for sev-1 incidents."
+      },
+      {
+        "id": "node-mitigation",
+        "label": "Mitigation applied",
+        "kind": "other",
+        "groupId": "lane-response",
+        "shape": "process",
+        "notes": "Mitigation action is executed against the incident."
+      },
+      {
+        "id": "node-pir-scheduled",
+        "label": "Post-incident review scheduled",
+        "kind": "other",
+        "groupId": "lane-followup",
+        "shape": "process",
+        "notes": "Follow-up review is scheduled after the incident."
+      },
+      {
+        "id": "node-action-items",
+        "label": "Action items tracked",
+        "kind": "other",
+        "groupId": "lane-followup",
+        "shape": "process",
+        "notes": "Outcomes of the review are tracked to completion."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-alert-to-ack",
+        "source": "node-alert-fired",
+        "target": "node-oncall-ack",
+        "label": "alert raised",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-ack-to-severity",
+        "source": "node-oncall-ack",
+        "target": "node-severity-assessed",
+        "label": "acknowledged",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-severity-to-sev1",
+        "source": "node-severity-assessed",
+        "target": "node-sev1-bridge",
+        "label": "sev-1",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-sev1-to-mitigation",
+        "source": "node-sev1-bridge",
+        "target": "node-mitigation",
+        "label": "commander engaged",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-mitigation-to-pir",
+        "source": "node-mitigation",
+        "target": "node-pir-scheduled",
+        "label": "incident mitigated",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-pir-to-actions",
+        "source": "node-pir-scheduled",
+        "target": "node-action-items",
+        "label": "review held",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "The description only specifies the sev-1 escalation branch out of the severity assessment step; the handling path for lower severities was not described and is therefore not modelled."
+      },
+      {
+        "text": "Lane groups (Detection & Acknowledgement, Triage, Response, Post-Incident) are an assumed phase grouping derived from the order of the described steps; the user did not specify swimlanes."
+      },
+      {
+        "text": "On-call responder and incident commander are modelled as human roles (node.kind = person); no tooling, systems, or notification channels were named in the description."
+      },
+      {
+        "text": "The flow is modelled as a single linear sequence with one labelled branch condition (sev-1); no parallel activities, loops, or termination conditions were described."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-detection",
+        "caption": "A monitoring alert fires and the on-call responder acknowledges it.",
+        "targetIds": [
+          "node-alert-fired",
+          "node-oncall-ack"
+        ],
+        "highlightEdgeIds": [
+          "edge-alert-to-ack"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-triage",
+        "caption": "Severity is assessed; sev-1 incidents escalate to the incident commander and a bridge call.",
+        "targetIds": [
+          "node-severity-assessed",
+          "node-sev1-bridge"
+        ],
+        "highlightEdgeIds": [
+          "edge-ack-to-severity",
+          "edge-severity-to-sev1"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-mitigation",
+        "caption": "Mitigation is applied to the incident.",
+        "targetIds": [
+          "node-mitigation"
+        ],
+        "highlightEdgeIds": [
+          "edge-sev1-to-mitigation"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-followup",
+        "caption": "A post-incident review is scheduled and resulting action items are tracked.",
+        "targetIds": [
+          "node-pir-scheduled",
+          "node-action-items"
+        ],
+        "highlightEdgeIds": [
+          "edge-mitigation-to-pir",
+          "edge-pir-to-actions"
+        ],
+        "duration": 3000
+      }
+    ]
+  }
+}

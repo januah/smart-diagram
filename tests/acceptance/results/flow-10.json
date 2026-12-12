@@ -1,0 +1,308 @@
+{
+  "entry": {
+    "id": "flow-10",
+    "type": "flowchart",
+    "difficulty": "complex",
+    "prompt": "Deployment rollback procedure: canary deploy detects elevated error rate, traffic is shifted back to the previous version, the database migration is reverted if compatible, otherwise a forward-fix is applied, status page is updated, and a postmortem is scheduled.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T08:06:42.573Z",
+    "diagramId": "045f8a3f-e1ce-4504-a683-1671502eb648",
+    "jobId": "60c79a60-c963-4ebe-ade0-f5c79b9681c4",
+    "durationMs": 128659,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 127744466700,
+      "promptEvalCount": 2725,
+      "evalCount": 3303,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 8,
+    "groupCount": 4,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-rollback-procedure",
+      "name": "Deployment Rollback Procedure"
+    },
+    "diagram": {
+      "id": "diag-rollback-flowchart",
+      "type": "flowchart",
+      "name": "Canary Rollback Flow"
+    },
+    "groups": [
+      {
+        "id": "lane-detection",
+        "label": "Detection",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-mitigation",
+        "label": "Mitigation",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-communication",
+        "label": "Communication",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "lane-followup",
+        "label": "Follow-up",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-detect-elevated-error-rate",
+        "label": "Canary Deploy Detects Elevated Error Rate",
+        "kind": "other",
+        "groupId": "lane-detection",
+        "notes": "Trigger condition for the rollback procedure."
+      },
+      {
+        "id": "node-shift-traffic-previous-version",
+        "label": "Shift Traffic Back to Previous Version",
+        "kind": "service",
+        "groupId": "lane-mitigation",
+        "notes": "First mitigation step after detection."
+      },
+      {
+        "id": "node-migration-revert-compatible",
+        "label": "Is Database Migration Revert Compatible?",
+        "kind": "other",
+        "groupId": "lane-mitigation",
+        "notes": "Exclusive branch: revert vs. forward-fix."
+      },
+      {
+        "id": "node-revert-database-migration",
+        "label": "Revert Database Migration",
+        "kind": "database",
+        "groupId": "lane-mitigation",
+        "notes": "Taken only when the migration is revert-compatible."
+      },
+      {
+        "id": "node-apply-forward-fix",
+        "label": "Apply Forward-Fix",
+        "kind": "service",
+        "groupId": "lane-mitigation",
+        "notes": "Taken when the migration cannot be reverted."
+      },
+      {
+        "id": "node-update-status-page",
+        "label": "Update Status Page",
+        "kind": "external",
+        "groupId": "lane-communication",
+        "notes": "External, audience-facing communication step."
+      },
+      {
+        "id": "node-schedule-postmortem",
+        "label": "Schedule Postmortem",
+        "kind": "person",
+        "groupId": "lane-followup",
+        "notes": "Follow-up action after the incident is mitigated."
+      },
+      {
+        "id": "node-rollback-complete",
+        "label": "Rollback Procedure Complete",
+        "kind": "other",
+        "groupId": "lane-followup",
+        "notes": "Terminal state of the procedure."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-detect-to-shift-traffic",
+        "source": "node-detect-elevated-error-rate",
+        "target": "node-shift-traffic-previous-version",
+        "label": "elevated error rate",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-shift-traffic-to-compatibility-check",
+        "source": "node-shift-traffic-previous-version",
+        "target": "node-migration-revert-compatible",
+        "label": "previous version serving traffic",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-compatibility-check-to-revert",
+        "source": "node-migration-revert-compatible",
+        "target": "node-revert-database-migration",
+        "label": "compatible",
+        "kind": "branch",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-compatibility-check-to-forward-fix",
+        "source": "node-migration-revert-compatible",
+        "target": "node-apply-forward-fix",
+        "label": "not compatible",
+        "kind": "branch",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-revert-to-status-page",
+        "source": "node-revert-database-migration",
+        "target": "node-update-status-page",
+        "label": "migration reverted",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-forward-fix-to-status-page",
+        "source": "node-apply-forward-fix",
+        "target": "node-update-status-page",
+        "label": "forward-fix applied",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-status-page-to-postmortem",
+        "source": "node-update-status-page",
+        "target": "node-schedule-postmortem",
+        "label": "status communicated",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-postmortem-to-complete",
+        "source": "node-schedule-postmortem",
+        "target": "node-rollback-complete",
+        "label": "postmortem scheduled",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "The description names steps but not actors or systems, so each step is modeled as a process node rather than a specific service or team."
+      },
+      {
+        "text": "The compatibility of the database migration revert is modeled as a single exclusive decision point with two mutually exclusive outcomes."
+      },
+      {
+        "text": "Both the revert path and the forward-fix path converge on the status page update, since the description lists the status page update after the migration handling."
+      },
+      {
+        "text": "A terminal 'Rollback Procedure Complete' node was added to give the flowchart an explicit end state."
+      },
+      {
+        "text": "Lanes (Detection, Mitigation, Communication, Follow-up) are a grouping convenience derived from the order of the described steps, not from the source description."
+      },
+      {
+        "text": "No thresholds, error-rate values, timeouts, owners, or tooling were specified, so none are shown."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-1-detection",
+        "caption": "Canary deploy detects an elevated error rate, triggering the rollback procedure.",
+        "targetIds": [
+          "node-detect-elevated-error-rate"
+        ],
+        "highlightEdgeIds": [
+          "edge-detect-to-shift-traffic"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-2-traffic-shift",
+        "caption": "Traffic is shifted back to the previous version.",
+        "targetIds": [
+          "node-shift-traffic-previous-version"
+        ],
+        "highlightEdgeIds": [
+          "edge-shift-traffic-to-compatibility-check"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-3-migration-decision",
+        "caption": "A decision is made on whether the database migration can be reverted.",
+        "targetIds": [
+          "node-migration-revert-compatible"
+        ],
+        "highlightEdgeIds": [
+          "edge-compatibility-check-to-revert",
+          "edge-compatibility-check-to-forward-fix"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-4-revert-path",
+        "caption": "If the migration is compatible, it is reverted.",
+        "targetIds": [
+          "node-revert-database-migration"
+        ],
+        "highlightEdgeIds": [
+          "edge-revert-to-status-page"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-5-forward-fix-path",
+        "caption": "If the migration is not compatible, a forward-fix is applied instead.",
+        "targetIds": [
+          "node-apply-forward-fix"
+        ],
+        "highlightEdgeIds": [
+          "edge-forward-fix-to-status-page"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-6-communication",
+        "caption": "The status page is updated to reflect the current state.",
+        "targetIds": [
+          "node-update-status-page"
+        ],
+        "highlightEdgeIds": [
+          "edge-status-page-to-postmortem"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-7-followup",
+        "caption": "A postmortem is scheduled and the rollback procedure is complete.",
+        "targetIds": [
+          "node-schedule-postmortem",
+          "node-rollback-complete"
+        ],
+        "highlightEdgeIds": [
+          "edge-postmortem-to-complete"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

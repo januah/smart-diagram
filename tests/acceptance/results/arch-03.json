@@ -1,0 +1,251 @@
+{
+  "entry": {
+    "id": "arch-03",
+    "type": "architecture",
+    "difficulty": "medium",
+    "prompt": "Microservices checkout flow: an API gateway routes to a payments service and an inventory service; payments writes to a ledger database, inventory to a product catalog; both services publish events to a message broker.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:36:15.254Z",
+    "diagramId": "15634e90-07e0-4430-a819-0d497cade7e6",
+    "jobId": "fd6337ed-fd46-4ff5-8207-37f920cc3460",
+    "durationMs": 36193,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 35260699200,
+      "promptEvalCount": 2714,
+      "evalCount": 1760,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 6,
+    "edgeCount": 6,
+    "groupCount": 4,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-checkout-microservices",
+      "name": "Microservices Checkout Flow"
+    },
+    "diagram": {
+      "id": "diag-checkout-architecture",
+      "type": "architecture",
+      "name": "Checkout Flow Architecture"
+    },
+    "groups": [
+      {
+        "id": "grp-edge",
+        "label": "Edge / Routing",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-services",
+        "label": "Application Services",
+        "kind": "cluster",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-data",
+        "label": "Data Stores",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-messaging",
+        "label": "Messaging",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-api-gateway",
+        "label": "API Gateway",
+        "kind": "service",
+        "groupId": "grp-edge",
+        "shape": "gateway",
+        "notes": "Routes incoming checkout requests to downstream services."
+      },
+      {
+        "id": "node-payments-service",
+        "label": "Payments Service",
+        "kind": "service",
+        "groupId": "grp-services",
+        "shape": "service",
+        "notes": "Handles payment processing for checkout."
+      },
+      {
+        "id": "node-inventory-service",
+        "label": "Inventory Service",
+        "kind": "service",
+        "groupId": "grp-services",
+        "shape": "service",
+        "notes": "Handles inventory checks and updates for checkout."
+      },
+      {
+        "id": "node-ledger-db",
+        "label": "Ledger Database",
+        "kind": "database",
+        "groupId": "grp-data",
+        "shape": "database",
+        "notes": "Persistence owned by the payments service."
+      },
+      {
+        "id": "node-product-catalog-db",
+        "label": "Product Catalog",
+        "kind": "database",
+        "groupId": "grp-data",
+        "shape": "database",
+        "notes": "Persistence owned by the inventory service."
+      },
+      {
+        "id": "node-message-broker",
+        "label": "Message Broker",
+        "kind": "queue",
+        "groupId": "grp-messaging",
+        "shape": "broker",
+        "notes": "Receives events published by both services."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-gateway-payments",
+        "source": "node-api-gateway",
+        "target": "node-payments-service",
+        "label": "routes",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-gateway-inventory",
+        "source": "node-api-gateway",
+        "target": "node-inventory-service",
+        "label": "routes",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-payments-ledger",
+        "source": "node-payments-service",
+        "target": "node-ledger-db",
+        "label": "writes",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-inventory-catalog",
+        "source": "node-inventory-service",
+        "target": "node-product-catalog-db",
+        "label": "writes",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-payments-broker",
+        "source": "node-payments-service",
+        "target": "node-message-broker",
+        "label": "publishes events",
+        "kind": "event",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-inventory-broker",
+        "source": "node-inventory-service",
+        "target": "node-message-broker",
+        "label": "publishes events",
+        "kind": "event",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "assumptions": [
+      {
+        "text": "The API gateway is the single entry point for checkout traffic; no client or external caller was specified."
+      },
+      {
+        "text": "Each service owns its database exclusively (payments -> ledger, inventory -> product catalog); no shared datastore was described."
+      },
+      {
+        "text": "A single shared message broker is used by both services; no topic, exchange or queue names were specified."
+      },
+      {
+        "text": "No consumers/subscribers of the broker events were described, so none are shown."
+      },
+      {
+        "text": "Grouping into Edge, Application Services, Data Stores and Messaging boundaries is an organizational convenience, not a described deployment boundary."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-entry",
+        "caption": "Checkout requests enter through the API gateway.",
+        "targetIds": [
+          "node-api-gateway"
+        ],
+        "highlightEdgeIds": [],
+        "duration": 2500
+      },
+      {
+        "id": "scene-routing",
+        "caption": "The gateway routes requests to the payments and inventory services.",
+        "targetIds": [
+          "node-api-gateway",
+          "node-payments-service",
+          "node-inventory-service"
+        ],
+        "highlightEdgeIds": [
+          "edge-gateway-payments",
+          "edge-gateway-inventory"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-persistence",
+        "caption": "Payments writes to the ledger database; inventory writes to the product catalog.",
+        "targetIds": [
+          "node-payments-service",
+          "node-inventory-service",
+          "node-ledger-db",
+          "node-product-catalog-db"
+        ],
+        "highlightEdgeIds": [
+          "edge-payments-ledger",
+          "edge-inventory-catalog"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-events",
+        "caption": "Both services publish events to the message broker.",
+        "targetIds": [
+          "node-payments-service",
+          "node-inventory-service",
+          "node-message-broker"
+        ],
+        "highlightEdgeIds": [
+          "edge-payments-broker",
+          "edge-inventory-broker"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

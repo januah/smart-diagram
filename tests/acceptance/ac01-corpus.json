@@ -1,0 +1,145 @@
+{
+  "_comment": "AC-01 curated prompt corpus (PRD §12): 20 prompts, mix of architecture and flowchart. 'expect' declares the minimum structure the generated document must carry; the harness validates schema + semantics + dangling references + these expectations.",
+  "prompts": [
+    {
+      "id": "arch-01",
+      "type": "architecture",
+      "difficulty": "simple",
+      "prompt": "A simple web application: a load balancer in front of two web servers, both writing to a single PostgreSQL database.",
+      "expect": { "minNodes": 4, "minEdges": 2, "labelsInclude": ["load bal", "postgre"] }
+    },
+    {
+      "id": "arch-02",
+      "type": "architecture",
+      "difficulty": "simple",
+      "prompt": "Three-tier classic architecture: public subnet with a load balancer, private app subnet with two application servers, private data subnet with a relational database.",
+      "expect": { "minNodes": 4, "minGroups": 3, "minEdges": 2 }
+    },
+    {
+      "id": "arch-03",
+      "type": "architecture",
+      "difficulty": "medium",
+      "prompt": "Microservices checkout flow: an API gateway routes to a payments service and an inventory service; payments writes to a ledger database, inventory to a product catalog; both services publish events to a message broker.",
+      "expect": { "minNodes": 6, "minEdges": 5 }
+    },
+    {
+      "id": "arch-04",
+      "type": "architecture",
+      "difficulty": "medium",
+      "prompt": "Serverless order processing on AWS: API Gateway, Lambda functions for order validation and fulfillment, an SQS queue between them, a DynamoDB orders table, and an SNS topic notifying a web frontend.",
+      "expect": { "minNodes": 6, "minEdges": 5 }
+    },
+    {
+      "id": "arch-05",
+      "type": "architecture",
+      "difficulty": "medium",
+      "prompt": "Kubernetes deployment: an ingress controller routes to a deployment of three pods, one pod talks to a secrets manager, and a persistent volume claim backs a stateful cache pod.",
+      "expect": { "minNodes": 5, "minEdges": 3 }
+    },
+    {
+      "id": "arch-06",
+      "type": "architecture",
+      "difficulty": "complex",
+      "prompt": "Multi-region active-active architecture: a global load balancer in front of two regions, each region having its own VPC with public and private subnets, application servers, a regional database, and inter-region database replication.",
+      "expect": { "minNodes": 5, "minGroups": 6, "minEdges": 5 }
+    },
+    {
+      "id": "arch-07",
+      "type": "architecture",
+      "difficulty": "complex",
+      "prompt": "Data lake ingestion pipeline: sources upload to an S3 raw bucket, a Glue ETL job processes into a parquet curated bucket, Athena queries it, a dashboard reads from a Redshift warehouse fed by the same pipeline, and an SNS topic alerts on failures.",
+      "expect": { "minNodes": 6, "minEdges": 5 }
+    },
+    {
+      "id": "arch-08",
+      "type": "architecture",
+      "difficulty": "complex",
+      "prompt": "Hybrid cloud connectivity: an on-premises data center connects through a transit gateway and VPN to a VPC, the VPC peering with a second VPC hosting a legacy mainframe, and both environments share a central identity service.",
+      "expect": { "minNodes": 6, "minGroups": 3, "minEdges": 5 }
+    },
+    {
+      "id": "arch-09",
+      "type": "architecture",
+      "difficulty": "complex",
+      "prompt": "Zero-trust service mesh: a service mesh control plane, mutual TLS between services, an identity provider issuing certificates, a policy decision point, and three business services each with a sidecar proxy.",
+      "expect": { "minNodes": 6, "minEdges": 5 }
+    },
+    {
+      "id": "arch-10",
+      "type": "architecture",
+      "difficulty": "complex",
+      "prompt": "Event-driven e-commerce: a checkout service, an order service, a payment service, an email notification service, and an analytics service, all communicating through Kafka topics, with a schema registry and a dead-letter queue for failures.",
+      "expect": { "minNodes": 7, "minEdges": 6 }
+    },
+    {
+      "id": "flow-01",
+      "type": "flowchart",
+      "difficulty": "simple",
+      "prompt": "User login flow: enter credentials, validate against the user store, on success show the dashboard, on failure show an error and allow retry.",
+      "expect": { "minNodes": 4, "minEdges": 3 }
+    },
+    {
+      "id": "flow-02",
+      "type": "flowchart",
+      "difficulty": "simple",
+      "prompt": "Order fulfillment flow: receive order, check inventory, if in stock ship it, otherwise backorder and notify the customer.",
+      "expect": { "minNodes": 4, "minEdges": 3 }
+    },
+    {
+      "id": "flow-03",
+      "type": "flowchart",
+      "difficulty": "medium",
+      "prompt": "CI/CD pipeline: commit triggers build, build triggers unit tests, tests trigger a staging deploy, staging passes a smoke test, then a manual approval gate before production deploy.",
+      "expect": { "minNodes": 5, "minEdges": 4 }
+    },
+    {
+      "id": "flow-04",
+      "type": "flowchart",
+      "difficulty": "medium",
+      "prompt": "Support ticket escalation: ticket arrives, auto-categorize, if priority is high page the on-call engineer, otherwise queue for the next available agent, agent resolves, customer confirms or reopens.",
+      "expect": { "minNodes": 5, "minEdges": 5 }
+    },
+    {
+      "id": "flow-05",
+      "type": "flowchart",
+      "difficulty": "medium",
+      "prompt": "Data validation pipeline: ingest records, schema check, dedupe, enrich from a reference dataset, load into the warehouse, and quarantine invalid records for review.",
+      "expect": { "minNodes": 5, "minEdges": 4 }
+    },
+    {
+      "id": "flow-06",
+      "type": "flowchart",
+      "difficulty": "complex",
+      "prompt": "Loan application approval: submit application, credit check, if score below threshold reject, if between thresholds send to manual underwriting, underwriter approves or rejects, approved loans go to disbursement, rejected loans get a reason code email.",
+      "expect": { "minNodes": 7, "minEdges": 6 }
+    },
+    {
+      "id": "flow-07",
+      "type": "flowchart",
+      "difficulty": "complex",
+      "prompt": "Incident response process: monitoring alerts fire, on-call acknowledges, severity is assessed, sev-1 pages the incident commander and starts a bridge call, mitigation is applied, post-incident review is scheduled, action items are tracked.",
+      "expect": { "minNodes": 7, "minEdges": 6 }
+    },
+    {
+      "id": "flow-08",
+      "type": "flowchart",
+      "difficulty": "complex",
+      "prompt": "E-commerce return workflow: customer requests return, eligibility is checked against the policy window, if eligible a return label is issued, warehouse receives and inspects the item, if item passes inspection a refund is issued, otherwise the item is returned to the customer.",
+      "expect": { "minNodes": 7, "minEdges": 6 }
+    },
+    {
+      "id": "flow-09",
+      "type": "flowchart",
+      "difficulty": "complex",
+      "prompt": "User onboarding: signup, email verification, profile completion, choose a plan, payment capture, provisioning of the workspace, welcome email, and a 7-day activation check that sends a nudge if inactive.",
+      "expect": { "minNodes": 7, "minEdges": 6 }
+    },
+    {
+      "id": "flow-10",
+      "type": "flowchart",
+      "difficulty": "complex",
+      "prompt": "Deployment rollback procedure: canary deploy detects elevated error rate, traffic is shifted back to the previous version, the database migration is reverted if compatible, otherwise a forward-fix is applied, status page is updated, and a postmortem is scheduled.",
+      "expect": { "minNodes": 6, "minEdges": 5 }
+    }
+  ]
+}

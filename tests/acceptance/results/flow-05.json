@@ -1,0 +1,263 @@
+{
+  "entry": {
+    "id": "flow-05",
+    "type": "flowchart",
+    "difficulty": "medium",
+    "prompt": "Data validation pipeline: ingest records, schema check, dedupe, enrich from a reference dataset, load into the warehouse, and quarantine invalid records for review.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:56:21.377Z",
+    "diagramId": "b9da8274-0461-493d-9e19-203a140a0476",
+    "jobId": "c557e9f9-d6c0-40bb-b928-4b3bf22e59dc",
+    "durationMs": 108704,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 108319392700,
+      "promptEvalCount": 2707,
+      "evalCount": 2042,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 8,
+    "edgeCount": 7,
+    "groupCount": 2,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-data-validation-pipeline",
+      "name": "Data Validation Pipeline"
+    },
+    "diagram": {
+      "id": "diag-validation-flowchart",
+      "type": "flowchart",
+      "name": "Data Validation Pipeline Flow"
+    },
+    "groups": [
+      {
+        "id": "grp-pipeline",
+        "label": "Validation Pipeline",
+        "kind": "region",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-review",
+        "label": "Exception Handling",
+        "kind": "region",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-ingest",
+        "label": "Ingest Records",
+        "kind": "service",
+        "groupId": "grp-pipeline",
+        "notes": "Entry point of the pipeline."
+      },
+      {
+        "id": "node-schema-check",
+        "label": "Schema Check",
+        "kind": "other",
+        "groupId": "grp-pipeline",
+        "shape": "decision",
+        "notes": "Branch point: valid records continue, invalid records are quarantined."
+      },
+      {
+        "id": "node-dedupe",
+        "label": "Dedupe",
+        "kind": "service",
+        "groupId": "grp-pipeline",
+        "notes": "Removes duplicate records."
+      },
+      {
+        "id": "node-enrich",
+        "label": "Enrich",
+        "kind": "service",
+        "groupId": "grp-pipeline",
+        "notes": "Enriches records from a reference dataset."
+      },
+      {
+        "id": "node-reference-dataset",
+        "label": "Reference Dataset",
+        "kind": "database",
+        "groupId": "grp-pipeline",
+        "notes": "Source used for enrichment."
+      },
+      {
+        "id": "node-warehouse",
+        "label": "Warehouse",
+        "kind": "database",
+        "groupId": "grp-pipeline",
+        "notes": "Final load target."
+      },
+      {
+        "id": "node-quarantine",
+        "label": "Quarantine Invalid Records",
+        "kind": "storage",
+        "groupId": "grp-review",
+        "notes": "Holds records that failed validation for review."
+      },
+      {
+        "id": "node-review",
+        "label": "Review Quarantined Records",
+        "kind": "person",
+        "groupId": "grp-review",
+        "notes": "Manual review step implied by the description."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-ingest-schema",
+        "source": "node-ingest",
+        "target": "node-schema-check",
+        "label": "records",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-schema-dedupe",
+        "source": "node-schema-check",
+        "target": "node-dedupe",
+        "label": "valid",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-schema-quarantine",
+        "source": "node-schema-check",
+        "target": "node-quarantine",
+        "label": "invalid",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-dedupe-enrich",
+        "source": "node-dedupe",
+        "target": "node-enrich",
+        "label": "deduped records",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-reference-enrich",
+        "source": "node-reference-dataset",
+        "target": "node-enrich",
+        "label": "reference lookup",
+        "kind": "flow",
+        "style": "dotted",
+        "directed": true
+      },
+      {
+        "id": "edge-enrich-warehouse",
+        "source": "node-enrich",
+        "target": "node-warehouse",
+        "label": "load",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-quarantine-review",
+        "source": "node-quarantine",
+        "target": "node-review",
+        "label": "for review",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "assumptions": [
+      {
+        "text": "Schema check is modeled as a decision point that routes valid records onward and invalid records to quarantine."
+      },
+      {
+        "text": "Step order is ingest -> schema check -> dedupe -> enrich -> load into warehouse, as listed in the description."
+      },
+      {
+        "text": "A manual review step follows quarantine because the description says invalid records are quarantined 'for review'."
+      },
+      {
+        "text": "The reference dataset is modeled as a separate data store read during enrichment; no technology, hostname, or schema was specified."
+      },
+      {
+        "text": "No retry, error-handling, or reprocessing path out of quarantine was specified, so none is drawn."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-intake",
+        "caption": "Records enter the pipeline at ingest.",
+        "targetIds": [
+          "node-ingest"
+        ],
+        "highlightEdgeIds": [
+          "edge-ingest-schema"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-validate",
+        "caption": "Schema check branches records into valid and invalid paths.",
+        "targetIds": [
+          "node-schema-check"
+        ],
+        "highlightEdgeIds": [
+          "edge-schema-dedupe",
+          "edge-schema-quarantine"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-transform",
+        "caption": "Valid records are deduped, then enriched from the reference dataset.",
+        "targetIds": [
+          "node-dedupe",
+          "node-enrich",
+          "node-reference-dataset"
+        ],
+        "highlightEdgeIds": [
+          "edge-dedupe-enrich",
+          "edge-reference-enrich"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-load",
+        "caption": "Enriched records are loaded into the warehouse.",
+        "targetIds": [
+          "node-warehouse"
+        ],
+        "highlightEdgeIds": [
+          "edge-enrich-warehouse"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-quarantine",
+        "caption": "Invalid records are quarantined for review.",
+        "targetIds": [
+          "node-quarantine",
+          "node-review"
+        ],
+        "highlightEdgeIds": [
+          "edge-quarantine-review"
+        ],
+        "duration": 2000
+      }
+    ]
+  }
+}

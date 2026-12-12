@@ -68,4 +68,18 @@ export default tseslint.config(
       },
     },
   },
+  {
+    // Acceptance harnesses are plain Node scripts (fetch/setTimeout/timers).
+    files: ["tests/acceptance/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        console: "readonly",
+        process: "readonly",
+        setTimeout: "readonly",
+        fetch: "readonly",
+        URL: "readonly",
+        Buffer: "readonly",
+      },
+    },
+  },
 );

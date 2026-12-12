@@ -1,0 +1,151 @@
+{
+  "entry": {
+    "id": "arch-01",
+    "type": "architecture",
+    "difficulty": "simple",
+    "prompt": "A simple web application: a load balancer in front of two web servers, both writing to a single PostgreSQL database.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:34:32.508Z",
+    "diagramId": "9a6fa769-92e9-4b2c-bd7e-116364b19f85",
+    "jobId": "b28ec910-27d9-4c4e-962e-c148694560fc",
+    "durationMs": 70508,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 68621401800,
+      "promptEvalCount": 2698,
+      "evalCount": 1260,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 4,
+    "edgeCount": 4,
+    "groupCount": 2,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-simple-web-app",
+      "name": "Simple Web Application"
+    },
+    "diagram": {
+      "id": "diag-simple-web-app-arch",
+      "type": "architecture",
+      "name": "Load-balanced web tier with shared PostgreSQL"
+    },
+    "groups": [
+      {
+        "id": "grp-web-tier",
+        "label": "Web Tier",
+        "kind": "cluster",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-data-tier",
+        "label": "Data Tier",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-load-balancer",
+        "label": "Load Balancer",
+        "kind": "service",
+        "groupId": null,
+        "shape": "loadbalancer",
+        "icon": "load-balancer",
+        "notes": "Single entry point distributing traffic to the web servers."
+      },
+      {
+        "id": "node-web-server-1",
+        "label": "Web Server 1",
+        "kind": "service",
+        "groupId": "grp-web-tier",
+        "shape": "server",
+        "icon": "server",
+        "notes": "Application instance behind the load balancer."
+      },
+      {
+        "id": "node-web-server-2",
+        "label": "Web Server 2",
+        "kind": "service",
+        "groupId": "grp-web-tier",
+        "shape": "server",
+        "icon": "server",
+        "notes": "Application instance behind the load balancer."
+      },
+      {
+        "id": "node-postgres",
+        "label": "PostgreSQL",
+        "kind": "database",
+        "groupId": "grp-data-tier",
+        "shape": "database",
+        "icon": "database",
+        "notes": "Single shared relational database for both web servers."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-lb-to-web-1",
+        "source": "node-load-balancer",
+        "target": "node-web-server-1",
+        "label": "forward request",
+        "kind": "traffic",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-lb-to-web-2",
+        "source": "node-load-balancer",
+        "target": "node-web-server-2",
+        "label": "forward request",
+        "kind": "traffic",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-web-1-to-postgres",
+        "source": "node-web-server-1",
+        "target": "node-postgres",
+        "label": "write",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-web-2-to-postgres",
+        "source": "node-web-server-2",
+        "target": "node-postgres",
+        "label": "write",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "Exactly two web server instances are shown, matching the description; no auto-scaling group is modelled."
+      },
+      {
+        "text": "No external client, CDN, DNS or identity components were specified, so none are drawn; traffic is shown entering at the load balancer."
+      },
+      {
+        "text": "Both web servers connect to a single PostgreSQL instance directly; no connection pooler, replica or cache layer was specified."
+      },
+      {
+        "text": "Grouping into 'Web Tier' and 'Data Tier' is a presentational grouping only and implies no network segmentation."
+      }
+    ]
+  }
+}

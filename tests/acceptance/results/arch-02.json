@@ -1,0 +1,190 @@
+{
+  "entry": {
+    "id": "arch-02",
+    "type": "architecture",
+    "difficulty": "simple",
+    "prompt": "Three-tier classic architecture: public subnet with a load balancer, private app subnet with two application servers, private data subnet with a relational database.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:35:43.046Z",
+    "diagramId": "80a0b5bf-c27e-4cf3-afef-7f0243f7384d",
+    "jobId": "e6160806-d78d-4069-b747-d1c6ee9b1c15",
+    "durationMs": 32207,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 32100402300,
+      "promptEvalCount": 2703,
+      "evalCount": 1548,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 4,
+    "edgeCount": 4,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-three-tier-classic",
+      "name": "Three-Tier Classic Architecture"
+    },
+    "diagram": {
+      "id": "diag-three-tier-classic",
+      "type": "architecture",
+      "name": "Public / Private App / Private Data Tiers"
+    },
+    "groups": [
+      {
+        "id": "grp-public-subnet",
+        "label": "Public Subnet",
+        "kind": "subnet",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-private-app-subnet",
+        "label": "Private App Subnet",
+        "kind": "subnet",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-private-data-subnet",
+        "label": "Private Data Subnet",
+        "kind": "subnet",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-load-balancer",
+        "label": "Load Balancer",
+        "kind": "service",
+        "groupId": "grp-public-subnet",
+        "shape": "loadBalancer",
+        "notes": "Single entry point placed in the public subnet."
+      },
+      {
+        "id": "node-app-server-1",
+        "label": "Application Server 1",
+        "kind": "service",
+        "groupId": "grp-private-app-subnet",
+        "shape": "compute",
+        "notes": "First of two application servers in the private app subnet."
+      },
+      {
+        "id": "node-app-server-2",
+        "label": "Application Server 2",
+        "kind": "service",
+        "groupId": "grp-private-app-subnet",
+        "shape": "compute",
+        "notes": "Second of two application servers in the private app subnet."
+      },
+      {
+        "id": "node-relational-database",
+        "label": "Relational Database",
+        "kind": "database",
+        "groupId": "grp-private-data-subnet",
+        "shape": "database",
+        "notes": "Single relational database in the private data subnet."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-lb-to-app-1",
+        "source": "node-load-balancer",
+        "target": "node-app-server-1",
+        "label": "forward request",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-lb-to-app-2",
+        "source": "node-load-balancer",
+        "target": "node-app-server-2",
+        "label": "forward request",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-app-1-to-db",
+        "source": "node-app-server-1",
+        "target": "node-relational-database",
+        "label": "data access",
+        "kind": "dataAccess",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-app-2-to-db",
+        "source": "node-app-server-2",
+        "target": "node-relational-database",
+        "label": "data access",
+        "kind": "dataAccess",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "The three subnets are treated as peer network boundaries; no VPC, region, CIDR blocks, ports or routing rules were specified."
+      },
+      {
+        "text": "Traffic direction is assumed to be load balancer -> application servers -> relational database; no client or internet node was described."
+      },
+      {
+        "text": "Exactly two application servers and one relational database, as stated; no replication, caching or queue tier was added."
+      },
+      {
+        "text": "Left-to-right layout is used to express the tier order (public, app, data)."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-entry",
+        "caption": "Inbound traffic enters through the load balancer in the public subnet.",
+        "targetIds": [
+          "node-load-balancer"
+        ],
+        "highlightEdgeIds": [],
+        "duration": 2500
+      },
+      {
+        "id": "scene-fanout",
+        "caption": "The load balancer forwards requests to the two application servers in the private app subnet.",
+        "targetIds": [
+          "node-app-server-1",
+          "node-app-server-2"
+        ],
+        "highlightEdgeIds": [
+          "edge-lb-to-app-1",
+          "edge-lb-to-app-2"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-data",
+        "caption": "Application servers read and write to the relational database in the private data subnet.",
+        "targetIds": [
+          "node-relational-database"
+        ],
+        "highlightEdgeIds": [
+          "edge-app-1-to-db",
+          "edge-app-2-to-db"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

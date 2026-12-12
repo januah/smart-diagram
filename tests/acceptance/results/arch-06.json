@@ -1,0 +1,227 @@
+{
+  "entry": {
+    "id": "arch-06",
+    "type": "architecture",
+    "difficulty": "complex",
+    "prompt": "Multi-region active-active architecture: a global load balancer in front of two regions, each region having its own VPC with public and private subnets, application servers, a regional database, and inter-region database replication.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T08:23:06.338Z",
+    "diagramId": "eb51763e-4227-469d-be5d-a26124671798",
+    "jobId": "dd62f78e-8156-470d-95ed-f792a08c96d5",
+    "durationMs": 76482,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 76027244500,
+      "promptEvalCount": 2718,
+      "evalCount": 2032,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 5,
+    "edgeCount": 6,
+    "groupCount": 9,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "prj-multi-region-active-active",
+      "name": "Multi-Region Active-Active Architecture"
+    },
+    "diagram": {
+      "id": "dgm-arch-multi-region",
+      "type": "architecture",
+      "name": "Global Load Balanced Active-Active Regions"
+    },
+    "groups": [
+      {
+        "id": "grp-global-edge",
+        "label": "Global Edge",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-region-a",
+        "label": "Region A",
+        "kind": "region",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-vpc-a",
+        "label": "VPC A",
+        "kind": "vpc",
+        "parentId": "grp-region-a",
+        "properties": {}
+      },
+      {
+        "id": "grp-pub-a",
+        "label": "Public Subnet A",
+        "kind": "subnet",
+        "parentId": "grp-vpc-a",
+        "properties": {}
+      },
+      {
+        "id": "grp-priv-a",
+        "label": "Private Subnet A",
+        "kind": "subnet",
+        "parentId": "grp-vpc-a",
+        "properties": {}
+      },
+      {
+        "id": "grp-region-b",
+        "label": "Region B",
+        "kind": "region",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-vpc-b",
+        "label": "VPC B",
+        "kind": "vpc",
+        "parentId": "grp-region-b",
+        "properties": {}
+      },
+      {
+        "id": "grp-pub-b",
+        "label": "Public Subnet B",
+        "kind": "subnet",
+        "parentId": "grp-vpc-b",
+        "properties": {}
+      },
+      {
+        "id": "grp-priv-b",
+        "label": "Private Subnet B",
+        "kind": "subnet",
+        "parentId": "grp-vpc-b",
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-global-lb",
+        "label": "Global Load Balancer",
+        "kind": "service",
+        "groupId": "grp-global-edge",
+        "shape": "loadBalancer",
+        "notes": "Single global entry point distributing traffic to both regions."
+      },
+      {
+        "id": "node-app-a",
+        "label": "Application Servers (Region A)",
+        "kind": "service",
+        "groupId": "grp-priv-a",
+        "shape": "compute",
+        "notes": "Application tier hosted in the private subnet of Region A."
+      },
+      {
+        "id": "node-db-a",
+        "label": "Regional Database A",
+        "kind": "database",
+        "groupId": "grp-priv-a",
+        "shape": "database",
+        "notes": "Region A local database."
+      },
+      {
+        "id": "node-app-b",
+        "label": "Application Servers (Region B)",
+        "kind": "service",
+        "groupId": "grp-priv-b",
+        "shape": "compute",
+        "notes": "Application tier hosted in the private subnet of Region B."
+      },
+      {
+        "id": "node-db-b",
+        "label": "Regional Database B",
+        "kind": "database",
+        "groupId": "grp-priv-b",
+        "shape": "database",
+        "notes": "Region B local database."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-glb-app-a",
+        "source": "node-global-lb",
+        "target": "node-app-a",
+        "label": "routes traffic",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-glb-app-b",
+        "source": "node-global-lb",
+        "target": "node-app-b",
+        "label": "routes traffic",
+        "kind": "request",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-app-a-db-a",
+        "source": "node-app-a",
+        "target": "node-db-a",
+        "label": "reads / writes",
+        "kind": "dataAccess",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-app-b-db-b",
+        "source": "node-app-b",
+        "target": "node-db-b",
+        "label": "reads / writes",
+        "kind": "dataAccess",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-repl-a-to-b",
+        "source": "node-db-a",
+        "target": "node-db-b",
+        "label": "inter-region replication",
+        "kind": "replication",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-repl-b-to-a",
+        "source": "node-db-b",
+        "target": "node-db-a",
+        "label": "inter-region replication",
+        "kind": "replication",
+        "style": "dashed",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "Two regions are modeled (Region A and Region B); the description does not name them."
+      },
+      {
+        "text": "Each region contains exactly one VPC with one public and one private subnet; no CIDR blocks, ports or hostnames were specified."
+      },
+      {
+        "text": "Application servers are placed in the private subnets and are only reachable through the global load balancer."
+      },
+      {
+        "text": "Public subnets are shown as empty containers because the description does not specify what runs in them."
+      },
+      {
+        "text": "Inter-region database replication is modeled as bidirectional (active-active) between the two regional databases."
+      },
+      {
+        "text": "The global load balancer is a single logical component; its internal redundancy and health-check/failover mechanics are out of scope."
+      }
+    ]
+  }
+}

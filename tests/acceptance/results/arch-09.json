@@ -1,0 +1,328 @@
+{
+  "entry": {
+    "id": "arch-09",
+    "type": "architecture",
+    "difficulty": "complex",
+    "prompt": "Zero-trust service mesh: a service mesh control plane, mutual TLS between services, an identity provider issuing certificates, a policy decision point, and three business services each with a sidecar proxy.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:44:29.771Z",
+    "diagramId": "58d0d311-34e0-485c-9f40-6fd92ba47849",
+    "jobId": "a9bc009b-b5a2-4367-9001-cf0707893de6",
+    "durationMs": 98555,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 97694950400,
+      "promptEvalCount": 2713,
+      "evalCount": 2850,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 9,
+    "edgeCount": 13,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "prj-zero-trust-mesh",
+      "name": "Zero-Trust Service Mesh"
+    },
+    "diagram": {
+      "id": "dgm-zero-trust-mesh-arch",
+      "type": "architecture",
+      "name": "Zero-Trust Service Mesh Architecture"
+    },
+    "groups": [
+      {
+        "id": "grp-control-plane",
+        "label": "Mesh Control Plane",
+        "kind": "cluster",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-trust-domain",
+        "label": "Identity & Trust Domain",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-data-plane",
+        "label": "Business Service Data Plane",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-control-plane",
+        "label": "Service Mesh Control Plane",
+        "kind": "service",
+        "groupId": "grp-control-plane",
+        "shape": "service",
+        "notes": "Distributes configuration, identity and policy to sidecar proxies."
+      },
+      {
+        "id": "node-idp",
+        "label": "Identity Provider",
+        "kind": "external",
+        "groupId": "grp-trust-domain",
+        "shape": "external",
+        "notes": "Issues the certificates used for mutual TLS between services."
+      },
+      {
+        "id": "node-pdp",
+        "label": "Policy Decision Point",
+        "kind": "service",
+        "groupId": "grp-control-plane",
+        "shape": "service",
+        "notes": "Evaluates access decisions for service-to-service calls."
+      },
+      {
+        "id": "node-svc-a",
+        "label": "Business Service A",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service"
+      },
+      {
+        "id": "node-sidecar-a",
+        "label": "Sidecar Proxy A",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service",
+        "notes": "Terminates mutual TLS for Business Service A."
+      },
+      {
+        "id": "node-svc-b",
+        "label": "Business Service B",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service"
+      },
+      {
+        "id": "node-sidecar-b",
+        "label": "Sidecar Proxy B",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service",
+        "notes": "Terminates mutual TLS for Business Service B."
+      },
+      {
+        "id": "node-svc-c",
+        "label": "Business Service C",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service"
+      },
+      {
+        "id": "node-sidecar-c",
+        "label": "Sidecar Proxy C",
+        "kind": "service",
+        "groupId": "grp-data-plane",
+        "shape": "service",
+        "notes": "Terminates mutual TLS for Business Service C."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-idp-issues-certs",
+        "source": "node-idp",
+        "target": "node-control-plane",
+        "label": "issues certificates",
+        "kind": "trust",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-cp-config-a",
+        "source": "node-control-plane",
+        "target": "node-sidecar-a",
+        "label": "config / identity",
+        "kind": "control",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-cp-config-b",
+        "source": "node-control-plane",
+        "target": "node-sidecar-b",
+        "label": "config / identity",
+        "kind": "control",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-cp-config-c",
+        "source": "node-control-plane",
+        "target": "node-sidecar-c",
+        "label": "config / identity",
+        "kind": "control",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-pdp-policy-a",
+        "source": "node-pdp",
+        "target": "node-sidecar-a",
+        "label": "policy decision",
+        "kind": "policy",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-pdp-policy-b",
+        "source": "node-pdp",
+        "target": "node-sidecar-b",
+        "label": "policy decision",
+        "kind": "policy",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-pdp-policy-c",
+        "source": "node-pdp",
+        "target": "node-sidecar-c",
+        "label": "policy decision",
+        "kind": "policy",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge-mtls-a-b",
+        "source": "node-sidecar-a",
+        "target": "node-sidecar-b",
+        "label": "mutual TLS",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-mtls-a-c",
+        "source": "node-sidecar-a",
+        "target": "node-sidecar-c",
+        "label": "mutual TLS",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-mtls-b-c",
+        "source": "node-sidecar-b",
+        "target": "node-sidecar-c",
+        "label": "mutual TLS",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-svc-a-sidecar-a",
+        "source": "node-svc-a",
+        "target": "node-sidecar-a",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-svc-b-sidecar-b",
+        "source": "node-svc-b",
+        "target": "node-sidecar-b",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-svc-c-sidecar-c",
+        "source": "node-svc-c",
+        "target": "node-sidecar-c",
+        "kind": "data",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "assumptions": [
+      {
+        "text": "The three business services are unnamed in the description and are modelled generically as Business Service A, B and C."
+      },
+      {
+        "text": "Each business service is assumed to have exactly one sidecar proxy that terminates mutual TLS on its behalf."
+      },
+      {
+        "text": "The Policy Decision Point is modelled as a control-plane component that returns access decisions to the sidecar proxies."
+      },
+      {
+        "text": "The Identity Provider is external to the mesh and issues the certificates consumed by the control plane and sidecars."
+      },
+      {
+        "text": "Service-to-service traffic flows sidecar-to-sidecar over mutual TLS; no hostnames, ports, CIDR blocks or protocols beyond mutual TLS were specified."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-trust-bootstrap",
+        "caption": "The Identity Provider issues certificates that the mesh control plane distributes to every sidecar proxy.",
+        "targetIds": [
+          "node-idp",
+          "node-control-plane",
+          "node-sidecar-a",
+          "node-sidecar-b",
+          "node-sidecar-c"
+        ],
+        "highlightEdgeIds": [
+          "edge-idp-issues-certs",
+          "edge-cp-config-a",
+          "edge-cp-config-b",
+          "edge-cp-config-c"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-policy",
+        "caption": "The Policy Decision Point evaluates and returns access decisions to the sidecar proxies.",
+        "targetIds": [
+          "node-pdp",
+          "node-sidecar-a",
+          "node-sidecar-b",
+          "node-sidecar-c"
+        ],
+        "highlightEdgeIds": [
+          "edge-pdp-policy-a",
+          "edge-pdp-policy-b",
+          "edge-pdp-policy-c"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-mutual-tls",
+        "caption": "Business services communicate only through their sidecar proxies over mutual TLS.",
+        "targetIds": [
+          "node-svc-a",
+          "node-sidecar-a",
+          "node-svc-b",
+          "node-sidecar-b",
+          "node-svc-c",
+          "node-sidecar-c"
+        ],
+        "highlightEdgeIds": [
+          "edge-mtls-a-b",
+          "edge-mtls-a-c",
+          "edge-mtls-b-c",
+          "edge-svc-a-sidecar-a",
+          "edge-svc-b-sidecar-b",
+          "edge-svc-c-sidecar-c"
+        ],
+        "duration": 3000
+      }
+    ]
+  }
+}

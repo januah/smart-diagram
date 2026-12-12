@@ -1,0 +1,212 @@
+{
+  "entry": {
+    "id": "flow-02",
+    "type": "flowchart",
+    "difficulty": "simple",
+    "prompt": "Order fulfillment flow: receive order, check inventory, if in stock ship it, otherwise backorder and notify the customer.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:50:05.469Z",
+    "diagramId": "eaae5e0f-3228-4c18-ba6d-1b0f85bd0e7d",
+    "jobId": "bf5c71bb-a670-480c-a83b-0f97b0b132b5",
+    "durationMs": 102545,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 102178543000,
+      "promptEvalCount": 2700,
+      "evalCount": 1084,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 6,
+    "edgeCount": 5,
+    "groupCount": 1,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "order-fulfillment",
+      "name": "Order Fulfillment"
+    },
+    "diagram": {
+      "id": "order-fulfillment-flow",
+      "type": "flowchart",
+      "name": "Order Fulfillment Flow"
+    },
+    "groups": [
+      {
+        "id": "grp-fulfillment",
+        "label": "Order Fulfillment Process",
+        "kind": "lane",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node-receive-order",
+        "label": "Receive Order",
+        "kind": "other",
+        "groupId": "grp-fulfillment",
+        "shape": "start",
+        "notes": "Entry point of the fulfillment flow."
+      },
+      {
+        "id": "node-check-inventory",
+        "label": "Check Inventory",
+        "kind": "service",
+        "groupId": "grp-fulfillment",
+        "shape": "process",
+        "notes": "Determines whether the ordered item is in stock."
+      },
+      {
+        "id": "node-stock-decision",
+        "label": "In Stock?",
+        "kind": "other",
+        "groupId": "grp-fulfillment",
+        "shape": "decision",
+        "notes": "Branch point: in stock vs. not in stock."
+      },
+      {
+        "id": "node-ship-order",
+        "label": "Ship Order",
+        "kind": "service",
+        "groupId": "grp-fulfillment",
+        "shape": "process",
+        "notes": "Taken when the item is in stock."
+      },
+      {
+        "id": "node-backorder",
+        "label": "Backorder",
+        "kind": "service",
+        "groupId": "grp-fulfillment",
+        "shape": "process",
+        "notes": "Taken when the item is not in stock."
+      },
+      {
+        "id": "node-notify-customer",
+        "label": "Notify Customer",
+        "kind": "person",
+        "groupId": "grp-fulfillment",
+        "shape": "process",
+        "notes": "Customer communication for backordered items."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-receive-to-check",
+        "source": "node-receive-order",
+        "target": "node-check-inventory",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-check-to-decision",
+        "source": "node-check-inventory",
+        "target": "node-stock-decision",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-decision-to-ship",
+        "source": "node-stock-decision",
+        "target": "node-ship-order",
+        "label": "in stock",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-decision-to-backorder",
+        "source": "node-stock-decision",
+        "target": "node-backorder",
+        "label": "not in stock",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-backorder-to-notify",
+        "source": "node-backorder",
+        "target": "node-notify-customer",
+        "label": "",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "A decision node was added to represent the 'if in stock' branch described in the text."
+      },
+      {
+        "text": "No explicit end/terminal state was specified, so the flow ends at 'Ship Order' and 'Notify Customer'."
+      },
+      {
+        "text": "'Notify Customer' is modeled as a person-facing step following the backorder step, since the description ties notification to the backorder path."
+      },
+      {
+        "text": "No systems, channels, or notification media were specified, so no external services were added."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-1",
+        "caption": "An order is received.",
+        "targetIds": [
+          "node-receive-order"
+        ],
+        "highlightEdgeIds": [],
+        "duration": 2000
+      },
+      {
+        "id": "scene-2",
+        "caption": "Inventory is checked for the ordered item.",
+        "targetIds": [
+          "node-check-inventory"
+        ],
+        "highlightEdgeIds": [
+          "edge-receive-to-check"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-3",
+        "caption": "If the item is in stock, the order ships.",
+        "targetIds": [
+          "node-stock-decision",
+          "node-ship-order"
+        ],
+        "highlightEdgeIds": [
+          "edge-check-to-decision",
+          "edge-decision-to-ship"
+        ],
+        "duration": 2000
+      },
+      {
+        "id": "scene-4",
+        "caption": "Otherwise the order is backordered and the customer is notified.",
+        "targetIds": [
+          "node-backorder",
+          "node-notify-customer"
+        ],
+        "highlightEdgeIds": [
+          "edge-decision-to-backorder",
+          "edge-backorder-to-notify"
+        ],
+        "duration": 2000
+      }
+    ]
+  }
+}

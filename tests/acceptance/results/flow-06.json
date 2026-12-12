@@ -1,0 +1,308 @@
+{
+  "entry": {
+    "id": "flow-06",
+    "type": "flowchart",
+    "difficulty": "complex",
+    "prompt": "Loan application approval: submit application, credit check, if score below threshold reject, if between thresholds send to manual underwriting, underwriter approves or rejects, approved loans go to disbursement, rejected loans get a reason code email.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:58:10.083Z",
+    "diagramId": "8fb37fbc-c917-41f4-ac65-a79778cc1d29",
+    "jobId": "51a90600-f51e-4458-8d91-07067b3d706f",
+    "durationMs": 156778,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 156085172800,
+      "promptEvalCount": 2722,
+      "evalCount": 3628,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 9,
+    "edgeCount": 10,
+    "groupCount": 3,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-loan-approval",
+      "name": "Loan Application Approval"
+    },
+    "diagram": {
+      "id": "diag-loan-approval-flow",
+      "type": "flowchart",
+      "name": "Loan Application Approval Flow"
+    },
+    "groups": [
+      {
+        "id": "grp_intake",
+        "label": "Application Intake",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp_assessment",
+        "label": "Credit Assessment & Decisioning",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp_outcomes",
+        "label": "Outcomes",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "node_submit_application",
+        "label": "Submit Application",
+        "kind": "service",
+        "groupId": "grp_intake",
+        "shape": "rounded",
+        "notes": "Applicant submits a loan application."
+      },
+      {
+        "id": "node_credit_check",
+        "label": "Credit Check",
+        "kind": "service",
+        "groupId": "grp_assessment",
+        "shape": "rect",
+        "notes": "Produces the credit score used for routing."
+      },
+      {
+        "id": "node_decision_below_threshold",
+        "label": "Score below threshold?",
+        "kind": "other",
+        "groupId": "grp_assessment",
+        "shape": "diamond",
+        "notes": "First routing decision on the credit score."
+      },
+      {
+        "id": "node_decision_between_thresholds",
+        "label": "Score between thresholds?",
+        "kind": "other",
+        "groupId": "grp_assessment",
+        "shape": "diamond",
+        "notes": "Second routing decision on the credit score."
+      },
+      {
+        "id": "node_manual_underwriting",
+        "label": "Manual Underwriting",
+        "kind": "person",
+        "groupId": "grp_assessment",
+        "shape": "rect",
+        "notes": "Underwriter reviews the application manually."
+      },
+      {
+        "id": "node_decision_underwriter",
+        "label": "Underwriter decision?",
+        "kind": "other",
+        "groupId": "grp_assessment",
+        "shape": "diamond",
+        "notes": "Approve or reject outcome of manual underwriting."
+      },
+      {
+        "id": "node_disbursement",
+        "label": "Disbursement",
+        "kind": "service",
+        "groupId": "grp_outcomes",
+        "shape": "rect",
+        "notes": "Approved loans are paid out."
+      },
+      {
+        "id": "node_reject_application",
+        "label": "Reject Application",
+        "kind": "service",
+        "groupId": "grp_outcomes",
+        "shape": "rect",
+        "notes": "Rejected loans are recorded with a reason code."
+      },
+      {
+        "id": "node_reason_code_email",
+        "label": "Reason Code Email",
+        "kind": "service",
+        "groupId": "grp_outcomes",
+        "shape": "rect",
+        "notes": "Notification of rejection with reason code."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge_submit_to_creditcheck",
+        "source": "node_submit_application",
+        "target": "node_credit_check",
+        "label": "application received",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_creditcheck_to_below",
+        "source": "node_credit_check",
+        "target": "node_decision_below_threshold",
+        "label": "score available",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_below_to_reject",
+        "source": "node_decision_below_threshold",
+        "target": "node_reject_application",
+        "label": "yes: below threshold",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_below_to_between",
+        "source": "node_decision_below_threshold",
+        "target": "node_decision_between_thresholds",
+        "label": "no",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_between_to_underwriting",
+        "source": "node_decision_between_thresholds",
+        "target": "node_manual_underwriting",
+        "label": "yes: between thresholds",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_between_to_disbursement",
+        "source": "node_decision_between_thresholds",
+        "target": "node_disbursement",
+        "label": "no: above thresholds",
+        "kind": "flow",
+        "style": "dashed",
+        "directed": true
+      },
+      {
+        "id": "edge_underwriting_to_decision",
+        "source": "node_manual_underwriting",
+        "target": "node_decision_underwriter",
+        "label": "review complete",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_underwriter_approve",
+        "source": "node_decision_underwriter",
+        "target": "node_disbursement",
+        "label": "approved",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_underwriter_reject",
+        "source": "node_decision_underwriter",
+        "target": "node_reject_application",
+        "label": "rejected",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge_reject_to_email",
+        "source": "node_reject_application",
+        "target": "node_reason_code_email",
+        "label": "reason code assigned",
+        "kind": "flow",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "TB"
+    },
+    "assumptions": [
+      {
+        "text": "The description does not state what happens when the score is above both thresholds; it is modeled as an auto-approval path straight to disbursement (shown as a dashed edge)."
+      },
+      {
+        "text": "Threshold evaluation is modeled as two sequential decision points (below threshold, then between thresholds) rather than a single multi-way branch."
+      },
+      {
+        "text": "Both rejection paths (score below threshold and underwriter rejection) converge on a single 'Reject Application' step that assigns the reason code."
+      },
+      {
+        "text": "No external systems (credit bureau, email provider, payment platform) were specified, so credit check, disbursement and the reason code email are modeled as process steps rather than external actors."
+      },
+      {
+        "text": "The underwriter decision has exactly two outcomes: approved or rejected."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene_intake",
+        "caption": "Application intake and credit check",
+        "targetIds": [
+          "node_submit_application",
+          "node_credit_check"
+        ],
+        "highlightEdgeIds": [
+          "edge_submit_to_creditcheck",
+          "edge_creditcheck_to_below"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene_auto_reject",
+        "caption": "Score below threshold leads to rejection and a reason code email",
+        "targetIds": [
+          "node_decision_below_threshold",
+          "node_reject_application",
+          "node_reason_code_email"
+        ],
+        "highlightEdgeIds": [
+          "edge_below_to_reject",
+          "edge_reject_to_email"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene_manual_underwriting",
+        "caption": "Score between thresholds is routed to manual underwriting",
+        "targetIds": [
+          "node_decision_between_thresholds",
+          "node_manual_underwriting",
+          "node_decision_underwriter"
+        ],
+        "highlightEdgeIds": [
+          "edge_between_to_underwriting",
+          "edge_underwriting_to_decision"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene_outcomes",
+        "caption": "Approved loans go to disbursement; rejected loans receive a reason code email",
+        "targetIds": [
+          "node_disbursement",
+          "node_reject_application",
+          "node_reason_code_email"
+        ],
+        "highlightEdgeIds": [
+          "edge_underwriter_approve",
+          "edge_underwriter_reject",
+          "edge_reject_to_email"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

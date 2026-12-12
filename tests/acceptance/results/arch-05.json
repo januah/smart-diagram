@@ -1,0 +1,219 @@
+{
+  "entry": {
+    "id": "arch-05",
+    "type": "architecture",
+    "difficulty": "medium",
+    "prompt": "Kubernetes deployment: an ingress controller routes to a deployment of three pods, one pod talks to a secrets manager, and a persistent volume claim backs a stateful cache pod.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:37:39.709Z",
+    "diagramId": "904b6694-9931-4058-855d-f3662b8feac8",
+    "jobId": "15ed7d99-6380-494c-b34c-28c6c09be581",
+    "durationMs": 42253,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 41629054100,
+      "promptEvalCount": 2709,
+      "evalCount": 1968,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 5,
+    "groupCount": 2,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "k8s-deployment-overview",
+      "name": "Kubernetes Deployment Overview"
+    },
+    "diagram": {
+      "id": "k8s-arch-main",
+      "type": "architecture",
+      "name": "Ingress, Pod Deployment, Secrets and Persistent Cache"
+    },
+    "groups": [
+      {
+        "id": "grp-cluster",
+        "label": "Kubernetes Cluster",
+        "kind": "cluster",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-deployment",
+        "label": "Deployment (3 pods)",
+        "kind": "cluster",
+        "parentId": "grp-cluster",
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "ingress-controller",
+        "label": "Ingress Controller",
+        "kind": "service",
+        "groupId": "grp-cluster",
+        "shape": "gateway",
+        "notes": "Entry point for inbound traffic into the cluster."
+      },
+      {
+        "id": "pod-a",
+        "label": "Pod 1",
+        "kind": "service",
+        "groupId": "grp-deployment",
+        "notes": "Replica of the described deployment."
+      },
+      {
+        "id": "pod-b",
+        "label": "Pod 2",
+        "kind": "service",
+        "groupId": "grp-deployment",
+        "notes": "Replica of the described deployment."
+      },
+      {
+        "id": "pod-c",
+        "label": "Pod 3",
+        "kind": "service",
+        "groupId": "grp-deployment",
+        "notes": "Replica of the described deployment."
+      },
+      {
+        "id": "secrets-manager",
+        "label": "Secrets Manager",
+        "kind": "external",
+        "groupId": null,
+        "notes": "Source of secrets consumed by one pod of the deployment."
+      },
+      {
+        "id": "pvc-cache",
+        "label": "Persistent Volume Claim",
+        "kind": "storage",
+        "groupId": "grp-cluster",
+        "notes": "Persistent storage backing the stateful cache pod."
+      },
+      {
+        "id": "cache-pod",
+        "label": "Stateful Cache Pod",
+        "kind": "service",
+        "groupId": "grp-cluster",
+        "notes": "Stateful workload using the persistent volume claim."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-ingress-pod-a",
+        "source": "ingress-controller",
+        "target": "pod-a",
+        "label": "routes",
+        "kind": "traffic",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-ingress-pod-b",
+        "source": "ingress-controller",
+        "target": "pod-b",
+        "label": "routes",
+        "kind": "traffic",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-ingress-pod-c",
+        "source": "ingress-controller",
+        "target": "pod-c",
+        "label": "routes",
+        "kind": "traffic",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-pod-a-secrets",
+        "source": "pod-a",
+        "target": "secrets-manager",
+        "label": "retrieves secrets",
+        "kind": "dependency",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-pvc-cache",
+        "source": "pvc-cache",
+        "target": "cache-pod",
+        "label": "backs storage",
+        "kind": "storage",
+        "style": "solid",
+        "directed": true
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "warnings": [],
+    "assumptions": [
+      {
+        "text": "The secrets manager is modeled as an external dependency; the description does not state whether it runs inside or outside the cluster."
+      },
+      {
+        "text": "The three pods are treated as interchangeable replicas of a single deployment, and the ingress controller routes to all of them."
+      },
+      {
+        "text": "Only one pod of the deployment is described as consuming secrets; that pod is shown as 'Pod 1'."
+      },
+      {
+        "text": "The persistent volume claim is consumed by the stateful cache pod as its backing storage volume."
+      },
+      {
+        "text": "No hostnames, ports, CIDR blocks, namespaces or replica counts beyond the stated three pods were specified, so none are shown."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-ingress",
+        "caption": "Ingress controller receives inbound traffic and routes it to the deployment pods.",
+        "targetIds": [
+          "ingress-controller",
+          "pod-a",
+          "pod-b",
+          "pod-c"
+        ],
+        "highlightEdgeIds": [
+          "edge-ingress-pod-a",
+          "edge-ingress-pod-b",
+          "edge-ingress-pod-c"
+        ],
+        "duration": 3000
+      },
+      {
+        "id": "scene-secrets",
+        "caption": "One pod retrieves its secrets from the secrets manager.",
+        "targetIds": [
+          "pod-a",
+          "secrets-manager"
+        ],
+        "highlightEdgeIds": [
+          "edge-pod-a-secrets"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-storage",
+        "caption": "The persistent volume claim backs the stateful cache pod.",
+        "targetIds": [
+          "pvc-cache",
+          "cache-pod"
+        ],
+        "highlightEdgeIds": [
+          "edge-pvc-cache"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}

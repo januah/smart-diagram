@@ -1,0 +1,267 @@
+{
+  "entry": {
+    "id": "arch-08",
+    "type": "architecture",
+    "difficulty": "complex",
+    "prompt": "Hybrid cloud connectivity: an on-premises data center connects through a transit gateway and VPN to a VPC, the VPC peering with a second VPC hosting a legacy mainframe, and both environments share a central identity service.",
+    "model": "qwen4-35b-256k:latest",
+    "startedAt": "2026-12-12T07:42:09.049Z",
+    "diagramId": "ea9b5468-1c8e-48ff-9803-5471972db46f",
+    "jobId": "57599141-5ba4-4297-a663-4b93e6038fea",
+    "durationMs": 140721,
+    "jobStatus": "completed",
+    "diagnostics": null,
+    "metrics": {
+      "model": "qwen4-35b-256k:latest",
+      "attempts": 0,
+      "durationMs": 139147881900,
+      "promptEvalCount": 2723,
+      "evalCount": 3328,
+      "validationValid": true
+    },
+    "valid": true,
+    "nodeCount": 7,
+    "edgeCount": 7,
+    "groupCount": 4,
+    "warnings": 0
+  },
+  "document": {
+    "schemaVersion": 1,
+    "project": {
+      "id": "proj-hybrid-connectivity",
+      "name": "Hybrid Cloud Connectivity"
+    },
+    "diagram": {
+      "id": "diag-hybrid-arch",
+      "type": "architecture",
+      "name": "On-Premises to VPC Hybrid Connectivity"
+    },
+    "groups": [
+      {
+        "id": "grp-onprem",
+        "label": "On-Premises Data Center",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-vpc-workloads",
+        "label": "VPC (Peered)",
+        "kind": "vpc",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-vpc-legacy",
+        "label": "VPC (Legacy Mainframe)",
+        "kind": "vpc",
+        "parentId": null,
+        "properties": {}
+      },
+      {
+        "id": "grp-identity",
+        "label": "Shared Identity",
+        "kind": "boundary",
+        "parentId": null,
+        "properties": {}
+      }
+    ],
+    "nodes": [
+      {
+        "id": "onprem-dc",
+        "label": "On-Premises Data Center",
+        "kind": "other",
+        "groupId": "grp-onprem",
+        "shape": "rect",
+        "notes": "Source environment of the hybrid connection."
+      },
+      {
+        "id": "transit-gateway",
+        "label": "Transit Gateway",
+        "kind": "service",
+        "groupId": null,
+        "shape": "rect",
+        "notes": "Central transit hub between on-premises and VPC connectivity."
+      },
+      {
+        "id": "vpn-connection",
+        "label": "VPN",
+        "kind": "service",
+        "groupId": null,
+        "shape": "rect",
+        "notes": "Encrypted path between the transit gateway and the VPC."
+      },
+      {
+        "id": "vpc-primary",
+        "label": "VPC",
+        "kind": "group",
+        "groupId": "grp-vpc-workloads",
+        "shape": "rect",
+        "notes": "VPC reached over the VPN and peered to the legacy VPC."
+      },
+      {
+        "id": "vpc-legacy",
+        "label": "VPC (Legacy)",
+        "kind": "group",
+        "groupId": "grp-vpc-legacy",
+        "shape": "rect",
+        "notes": "Second VPC, peered with the primary VPC, hosting the legacy mainframe."
+      },
+      {
+        "id": "legacy-mainframe",
+        "label": "Legacy Mainframe",
+        "kind": "other",
+        "groupId": "grp-vpc-legacy",
+        "shape": "rect",
+        "notes": "Legacy workload hosted in the second VPC."
+      },
+      {
+        "id": "identity-service",
+        "label": "Central Identity Service",
+        "kind": "service",
+        "groupId": "grp-identity",
+        "shape": "rect",
+        "notes": "Shared by both environments."
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge-onprem-tgw",
+        "source": "onprem-dc",
+        "target": "transit-gateway",
+        "label": "connects through",
+        "kind": "connectivity",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-tgw-vpn",
+        "source": "transit-gateway",
+        "target": "vpn-connection",
+        "label": "VPN",
+        "kind": "connectivity",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-vpn-vpc",
+        "source": "vpn-connection",
+        "target": "vpc-primary",
+        "label": "VPN termination",
+        "kind": "connectivity",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-vpc-peering",
+        "source": "vpc-primary",
+        "target": "vpc-legacy",
+        "label": "VPC peering",
+        "kind": "peering",
+        "style": "solid",
+        "directed": false
+      },
+      {
+        "id": "edge-vpc-mainframe",
+        "source": "vpc-legacy",
+        "target": "legacy-mainframe",
+        "label": "hosts",
+        "kind": "hosting",
+        "style": "solid",
+        "directed": true
+      },
+      {
+        "id": "edge-identity-onprem",
+        "source": "identity-service",
+        "target": "onprem-dc",
+        "label": "shared identity",
+        "kind": "identity",
+        "style": "dashed",
+        "directed": false
+      },
+      {
+        "id": "edge-identity-vpc",
+        "source": "identity-service",
+        "target": "vpc-primary",
+        "label": "shared identity",
+        "kind": "identity",
+        "style": "dashed",
+        "directed": false
+      }
+    ],
+    "layout": {
+      "pins": [],
+      "direction": "LR"
+    },
+    "assumptions": [
+      {
+        "text": "The description names no hostnames, CIDR blocks, ports, regions or protocols, so none are shown; connectivity is drawn as logical links only."
+      },
+      {
+        "text": "The transit gateway and the VPN are modelled as two separate connectivity components in series, as described ('through a transit gateway and VPN')."
+      },
+      {
+        "text": "The central identity service is shown as shared with the on-premises data center and the peered VPC; no specific workloads inside either VPC were described."
+      },
+      {
+        "text": "VPC peering is drawn as an undirected link because the description does not state directionality or route propagation."
+      }
+    ],
+    "scenes": [
+      {
+        "id": "scene-onprem-uplink",
+        "caption": "On-premises data center connects through the transit gateway.",
+        "targetIds": [
+          "onprem-dc",
+          "transit-gateway"
+        ],
+        "highlightEdgeIds": [
+          "edge-onprem-tgw"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-vpn-entry",
+        "caption": "The transit gateway reaches the VPC over the VPN.",
+        "targetIds": [
+          "transit-gateway",
+          "vpn-connection",
+          "vpc-primary"
+        ],
+        "highlightEdgeIds": [
+          "edge-tgw-vpn",
+          "edge-vpn-vpc"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-peering",
+        "caption": "The VPC peers with the second VPC hosting the legacy mainframe.",
+        "targetIds": [
+          "vpc-primary",
+          "vpc-legacy",
+          "legacy-mainframe"
+        ],
+        "highlightEdgeIds": [
+          "edge-vpc-peering",
+          "edge-vpc-mainframe"
+        ],
+        "duration": 2500
+      },
+      {
+        "id": "scene-identity",
+        "caption": "Both environments share the central identity service.",
+        "targetIds": [
+          "identity-service",
+          "onprem-dc",
+          "vpc-primary"
+        ],
+        "highlightEdgeIds": [
+          "edge-identity-onprem",
+          "edge-identity-vpc"
+        ],
+        "duration": 2500
+      }
+    ]
+  }
+}
