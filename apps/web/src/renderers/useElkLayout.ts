@@ -90,23 +90,34 @@ function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
   }
 }
 
-function flatten(elkNode: ElkNode, parentId: string | undefined, out: LayoutResult) {
-  if (elkNode.x !== undefined && elkNode.y !== undefined) {
+// Classify ELK output nodes as group frames vs leaf nodes by DOCUMENT membership,
+// not by ELK's output shape: ELK returns `children: []` for both leaf nodes and
+// childless compound groups (verified: a group with zero member nodes comes back
+// with an empty children array), so keying off `children.length > 0` misclassifies
+// empty groups as leaf nodes — producing duplicate ids when the canvas also builds
+// frames from document.groups (React duplicate-key warning).
+function flatten(
+  elkNode: ElkNode,
+  parentId: string | undefined,
+  out: LayoutResult,
+  groupIds: Set<string>,
+) {
+  if (elkNode.x !== undefined && elkNode.y !== undefined && elkNode.id !== 'root') {
     const box = {
       x: elkNode.x,
       y: elkNode.y,
       width: elkNode.width ?? 0,
       height: elkNode.height ?? 0,
     };
-    if (elkNode.children && elkNode.children.length > 0 && elkNode.id !== 'root') {
+    if (groupIds.has(elkNode.id)) {
       // Compound node: a group frame.
       out.groups.push({ id: elkNode.id, parentId, ...box });
-    } else if (elkNode.id !== 'root') {
+    } else {
       out.nodes.push({ id: elkNode.id, parentId, ...box });
     }
   }
   for (const child of elkNode.children ?? []) {
-    flatten(child, elkNode.id === 'root' ? parentId : elkNode.id, out);
+    flatten(child, elkNode.id === 'root' ? parentId : elkNode.id, out, groupIds);
   }
 }
 
@@ -158,7 +169,8 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
         return;
       }
       const out: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height: 0 };
-      flatten(response.graph, undefined, out);
+      const groupIds = new Set(document.groups.map((g) => g.id));
+      flatten(response.graph, undefined, out, groupIds);
       extractEdges(response.graph, out);
       out.width = response.graph.width ?? 0;
       out.height = response.graph.height ?? 0;

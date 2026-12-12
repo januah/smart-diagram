@@ -2,7 +2,16 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: FR-10 chat refine preview/apply/reject (AC-04) — COMPLETE 2026-12-11
+## Current status: FR-04 minimap COMPLETE (browser-verified) + duplicate-key bug fixed — 2026-12-12
+
+### Completed 2026-12-12 — FR-04 minimap browser verification + 2 real bugs fixed
+Commit 71eb1e3 added the minimap (React Flow `MiniMap` + toolbar toggle, present-mode suppression) and an e2e spec; this session verified it in a real browser and fixed two genuine defects the verification surfaced:
+- [x] **Bug 1 — duplicate React key `sg-payment-api` (console warning, pre-existing latent)**: ELK returns `children: []` for BOTH leaf nodes and childless compound groups (verified with a standalone ELK probe: `sg-empty` comes back `x/y` set, `children: []`). `flatten` in `apps/web/src/renderers/useElkLayout.ts` classified nodes by `children.length > 0`, so a security group with zero member nodes (`sg-payment-api` in the d-vpc fixture) was misclassified as a leaf node while `groupNodes` (built from `document.groups`) also rendered it → duplicate ids in `rfNodes` → React "two children with the same key" warning. Fixed by classifying with a `groupIds: Set<string>` derived from the document, not ELK's output shape. This bug predates the minimap (it also fired in the playback spec's console-hygiene check) but was only *noticed* once the minimap started rendering node rectangles.
+- [x] **Bug 2 — `@xyflow/react` 13.0.3 MiniMap render loop**: the 13.0.3 bundle's MiniMap selector `e => e.nodes.map(n => n.id)` returns a fresh array per call; combined with zustand v5 `useSyncExternalStore` semantics this produced continuous re-renders (the duplicate-key warning fired on every store update). Upgraded to **13.1.0** (`npm install @xyflow/react@13.1.0 -w apps/web`); the warning is gone with the fresh bundle. npm audit still 0 vulnerabilities. NOTE: after a dependency upgrade the Vite dev server must be restarted — the stale `node_modules/.vite/deps` cache kept serving the old bundle and masked the fix until restart.
+- [x] **Spec fix — `tests/e2e/minimap.spec.mjs` present-mode assertion**: the fullscreen present overlay sits *above* the still-mounted editor canvas, so a whole-DOM `.react-flow__minimap` count can never be 0 while presenting. Scoped the check to the overlay (`div.fixed.inset-0.z-50`), which is what "present mode hides the minimap" actually means.
+- [x] **Verify**: typecheck + lint clean; **176/176 tests**; all five browser specs green — minimap 8/8, playback 30/30, interactive 21/21, renderers 18/18, templates 13/13 (90 checks total). FR-04 residual gap "no minimap" closed; node resize remains the only open FR-04 item.
+
+## Previous status: FR-10 chat refine preview/apply/reject (AC-04) — COMPLETE 2026-12-11
 
 ### Completed 2026-12-11 — FR-10 chat refine preview/apply/reject (AC-04)
 PRD FR-10: "AI edit via chat: add/remove/relabel/reconnect/group elements; preview changes, apply or reject; scope to selection where requested." AC-04: "Targeted AI edit changes only requested elements or explicitly previewed dependencies; unrelated pinned positions remain unchanged; reject restores original."
@@ -173,7 +182,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - [x] ~~FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04~~ — DONE 2026-12-11 (see completed section below)
 
 ### C. P0 residual gaps
-- [ ] FR-04 partial: no minimap, no node resize on canvas (pan/zoom/fit/select/multi-select/drag/delete/undo/redo done)
+- [ ] FR-04 partial: no node resize on canvas (pan/zoom/fit/select/multi-select/drag/delete/undo/redo + minimap done)
 - [ ] FR-05 partial: Inspector "Shape"/"Color" controls dropped (no document backing); re-add only when schema carries style
 - [ ] FR-01 partial: duplicate/archive actions not verified against the API surface
 
@@ -215,6 +224,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - 2026-12-08 — Mermaid import: track *explicitly declared* node ids in their own set. Sharing one set with edge endpoints makes the implicit-node backfill dead code (every endpoint is already "known"), so bare `a --> b` silently produced zero nodes.
 - 2026-12-08 — `@smart-diagram/shared` resolves to `dist/`, so tests exercise the compiled output. After editing `packages/shared/src/**`, run `npm run build -w packages/shared` before `npm test` or you test the previous build.
 - 2026-12-08 — web `client.ts` type re-exports: a type name listed only in an `export type { ... } from` block is NOT in scope for the module's own value expressions (TS2304 "Cannot find name" under the bundler resolver). Import such types in the value `import type` block and re-export them separately.
+- 2026-12-12 — ELK output shape: ELK returns `children: []` for leaf nodes AND for childless compound groups, so `flatten` must classify group frames by document membership (`groupIds` set), never by `children.length`. A childless group (e.g. an empty security group) rendered as both a frame and a leaf node produced duplicate React keys.
 
 ## Known issues
 - ~~Web `api/client.ts` uses API_BASE='/api/v1' but server mounts /api~~ — RESOLVED 2026-12-06; both prefixes now serve every endpoint.
@@ -223,3 +233,4 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - SQLite mentioned in PRD §5.1 but implementation uses PostgreSQL (db/config.ts) — pre-existing divergence, not this batch.
 - ELK browser worker bundle is 1.47 MB unbundled in the web build; consider minifying or splitting.
 - Client-side `exportDiagram.ts` `buildPdf` writes `/Width 0 /Height 0` in the image XObject header; server-side `exports/pdf.ts` gets this right. Only affects the demo-route fallback path.
+- After upgrading a dependency, restart the Vite dev server: the `node_modules/.vite/deps` cache keeps serving the old optimized bundle and can mask (or fake) browser-verification results.

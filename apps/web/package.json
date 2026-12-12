@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@smart-diagram/shared": "*",
-    "@xyflow/react": "^13.0.3",
+    "@xyflow/react": "^13.1.0",
     "elkjs": "^0.12.2",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",

@@ -66,10 +66,13 @@ async function run() {
   check("minimap restored after second toggle", (await page.locator(".react-flow__minimap").count()) === 1);
 
   /* ---------- 3. Present mode has no minimap ---------- */
+  // The fullscreen overlay sits above the still-mounted editor canvas, so the
+  // check must be scoped to the overlay itself, not the whole DOM.
   console.log("\nPresent mode renders no minimap");
   await page.locator('button:has-text("Present")').first().click();
   await page.waitForTimeout(1000);
-  const minimapInPresent = await page.locator(".react-flow__minimap").count();
+  const presentOverlay = page.locator("div.fixed.inset-0.z-50");
+  const minimapInPresent = await presentOverlay.locator(".react-flow__minimap").count();
   check("present mode hides the minimap", minimapInPresent === 0, `count=${minimapInPresent}`);
   await page.keyboard.press("Escape");
   await page.waitForTimeout(500);
