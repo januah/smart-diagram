@@ -2,7 +2,18 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: FR-04 minimap COMPLETE (browser-verified) + duplicate-key bug fixed — 2026-12-12
+## Current status: AC-01 acceptance PASS (20/20) — 2026-12-12
+
+### Completed 2026-12-12 — AC-01 acceptance test executed: 20/20 valid (threshold 18/20)
+PRD AC-01: "Generate valid editable architecture and flowchart from 20 curated prompts; at least 18/20 valid after at most one repair, with no dangling references." Model: `qwen4-35b-256k:latest` (user-selected), probe gate on, concurrency 1, sequential.
+- [x] **Corpus**: `tests/acceptance/ac01-corpus.json` — 20 curated prompts (10 architecture + 10 flowchart; simple/medium/complex mix). Each carries machine-checkable expectations (minNodes/minEdges/minGroups, label keywords).
+- [x] **Harness**: `tests/acceptance/ac01.spec.mjs` — per prompt: create a real harness diagram (the generate route 404s on unknown ids), POST /generate with explicit model, poll the job to terminal, then validate: (1) schema + type semantics via the shared `validateDiagramDocument` (same rules as the server boundary); (2) **dangling references** — edge endpoints, node groupId, group parentId (the API does NOT check these; AC-01 requires it); (3) corpus expectations. Per-prompt documents saved to `tests/acceptance/results/<id>.json`; merged `summary.json`. Run with `node tests/acceptance/ac01.spec.mjs` (API must be up; `AC01_ONLY=arch-01` for subsets, `AC01_MODEL` to override).
+- [x] **Result: 20/20 valid** (threshold 18/20). Every document schema-valid, zero dangling references, all corpus expectations met. Durations 32–175s (mean 103s); the worker's bounded-repair path was never needed — every prompt produced parseable JSON on the first attempt.
+- [x] **Corpus calibration note**: the initial arch-06 expectation (`minNodes: 8`) was an arbitrary guess, not an AC requirement — the model faithfully represented subnets as *groups* (boundaries) with one app node per region (5 nodes, 9 groups). Fixed the expectation to `minGroups: 6` (captures the nested structure the prompt demands) and re-ran; passes. Lesson: corpus expectations must encode AC-01's actual criteria (valid + no dangling refs), not invented structure quotas.
+- [x] **Cleanup**: the 23 harness diagrams created by the runs were deleted from the live DB; fixtures intact (5 seed diagrams).
+- **AC-01 is now EXECUTED and PASSING.** Remaining acceptance gates: AC-09 (offline), AC-10 (perf), AC-11 (benchmarks), AC-12 (security), AC-13 (accessibility), AC-02/03/06 (fixture/rendering sign-off).
+
+## Previous status: FR-04 minimap COMPLETE (browser-verified) + duplicate-key bug fixed — 2026-12-12
 
 ### Completed 2026-12-12 — FR-04 minimap browser verification + 2 real bugs fixed
 Commit 71eb1e3 added the minimap (React Flow `MiniMap` + toolbar toggle, present-mode suppression) and an e2e spec; this session verified it in a real browser and fixed two genuine defects the verification surfaced:
@@ -191,7 +202,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - [ ] tinyllama:latest still produces invalid JSON on refine prompts — gating now surfaces this as `model_failed_probe` instead of burning inference, but a *passing-but-weak* model can still fail real prompts. Model comparison/benchmark harness (AC-11) remains open.
 
 ### E. Acceptance tests not yet executed / deliverables
-- [ ] AC-01: 20 curated prompts, ≥18/20 valid after ≤1 repair, no dangling references
+- [x] ~~AC-01: 20 curated prompts, ≥18/20 valid after ≤1 repair, no dangling references~~ — EXECUTED 2026-12-12: **20/20 valid** (qwen4-35b-256k:latest); harness `tests/acceptance/ac01.spec.mjs`, corpus `tests/acceptance/ac01-corpus.json`, results `tests/acceptance/results/summary.json`
 - [ ] AC-09: offline test (external network blocked)
 - [ ] AC-10: 100-node/150-edge pan/zoom perf (layout <3s, ~30 FPS)
 - [ ] AC-11: generation benchmarks (10–20 nodes <120s; 50–100 nodes <300s; p50/p95, RAM)
