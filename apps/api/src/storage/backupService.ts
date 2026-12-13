@@ -184,15 +184,21 @@ export function parseBackupEnvelope(raw: unknown): BackupEnvelope {
 /**
  * Validate an attachment storage key to prevent path traversal.
  * Returns true if the key is safe, throws BackupFormatError otherwise.
+ *
+ * Storage keys use the format `projects/{projectId}/{filename}`, so `/` is
+ * allowed. We reject `\` (Windows path separator), `:` (UNC prefix / Windows
+ * drive letter), and `..` (parent traversal).
  */
 function validateStorageKey(storageKey: string): void {
   // eslint-disable-next-line no-control-regex
   if (!storageKey || storageKey.length > 255) {
     throw new BackupFormatError("storage key is empty or too long");
   }
-  if (storageKey.includes("/") || storageKey.includes("\\") || storageKey.includes(":")) {
+  // Reject backslash (Windows path separator) and colon (UNC prefix / drive letter).
+  if (storageKey.includes("\\") || storageKey.includes(":")) {
     throw new BackupFormatError("storage key contains disallowed separators");
   }
+  // Reject path traversal (..) anywhere in the key.
   if (storageKey.includes("..")) {
     throw new BackupFormatError("storage key contains path traversal (..)");
   }

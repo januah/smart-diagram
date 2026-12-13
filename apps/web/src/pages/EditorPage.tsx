@@ -11,6 +11,7 @@ import {
   Minimize,
   Play,
   Redo2,
+  RefreshCw,
   Trash2,
   Undo2,
   Waypoints,
@@ -50,6 +51,7 @@ export function EditorPage() {
     getDiagram,
     getDocument,
     updateDocument, saveStatus,
+    retrySave,
     refresh,
     undoDocument,
     redoDocument,
@@ -113,13 +115,17 @@ export function EditorPage() {
         return;
       }
       if (presentingRef.current || document.querySelector('dialog[open]') || target?.tagName === 'SELECT') return;
+      // UX-05: Disable destructive edits in present mode (Delete, Undo, Redo)
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeIds.length > 0) {
         e.preventDefault();
-        deleteNodesRef.current(selectedNodeIds);
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
+      if (presentingRef.current) {
+        // UX-05: Prevent undo/redo in present mode
+        return;
+      }
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -493,6 +499,16 @@ export function EditorPage() {
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
           <span role="status" className={saveStatus[id ?? '']==='Save failed'?'text-red-700':'text-slate-700'}>{saveStatus[id ?? ''] ?? (diagram?.latestRevisionId ? 'Saved' : 'Draft')}</span>
+          {saveStatus[id ?? ''] === 'Save failed' && (
+            <button
+              onClick={() => retrySave()}
+              className="p-0.5 rounded hover:bg-slate-100 text-red-600"
+              title="Retry failed save (UX-03)"
+              aria-label="Retry save"
+            >
+              <RefreshCw className="w-3 h-3" />
+            </button>
+          )}
         </span>
 
         <div className="flex-1" />

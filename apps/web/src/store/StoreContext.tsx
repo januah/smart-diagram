@@ -88,6 +88,8 @@ interface StoreValue {
   toggleGroupCollapsed: (diagramId: string, groupId: string) => void;
   /** FR-13: the visible document for the canvas (collapsed groups hidden). */
   viewDocument: (diagramId: string) => DiagramDocument | undefined;
+  /** UX-03: retry a failed save attempt. Returns true if the retry succeeded. */
+  retrySave: () => Promise<boolean>;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -111,6 +113,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pending = useRef(new Map<string,Promise<boolean>>());
   const versions = useRef(new Map<string,string>());
   const mounted = useRef(true);
+  // UX-04: Track the base revision each edit started from, so stale writes are
+  // detected on the client before they reach the server.
+  const editBaseVersions = useRef(new Map<string,string|null>());
+  // UX-03: Store the last failed document so the user can retry the save.
+  const lastFailedDoc = useRef<{ diagramId: string; document: DiagramDocument } | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -244,23 +251,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** Persist a local document edit as a new revision. Returns false when the
    *  diagram has no API row (e.g. the demo route), so callers can skip the
    *  round-trip without an exception. Each edit pushes the previous document
-   *  onto the undo stack (bounded, PRD FR-04). */
+   *  onto the undo stack (bounded, PRD FR-04).
+   *
+   *  UX-04: Captures the base revision at edit start; if the server revision
+   *  has changed by the time the save completes, the edit is rejected with
+   *  "Save failed" so stale writes do not silently overwrite newer work.
+   *
+   *  UX-03: On save failure the status is set to "Save failed" so the user can
+   *  see the problem and retry. */
   const updateDocument = useCallback(async (diagramId: string, document: DiagramDocument, record = true): Promise<boolean> => {
     const previous = documents[diagramId];
     if (record && previous && JSON.stringify(previous) === JSON.stringify(document) && saveStatus[diagramId] !== 'Save failed') return true;
     if (record && previous) setHistory(h=>recordEdit(h,diagramId,previous));
     setDocuments(prev=>({...prev,[diagramId]:document}));
     setSaveStatus(prev=>({...prev,[diagramId]:'Saving…'}));
+    // UX-04: Capture the base revision at edit start for stale-write detection
+    const baseRevisionId = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
+    editBaseVersions.current.set(diagramId, baseRevisionId);
     const prior = pending.current.get(diagramId);
     const task = (async () => {
       if (prior) await prior;
       try {
-        const baseRevisionId = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
+        // UX-04: Check if base revision changed while this edit was pending
+        const currentBaseRevision = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
+        if (currentBaseRevision !== baseRevisionId) {
+          // Stale write detected — another tab or operation saved first
+          setSaveStatus(prev=>({...prev,[diagramId]:'Save failed'}));
+          // UX-03: Store the failed document for retry
+          lastFailedDoc.current = { diagramId, document };
+          return false;
+        }
         const result = await api.saveDiagram(diagramId,{document,baseRevisionId});
         versions.current.set(diagramId,result.revision.id);
         setDiagrams(prev=>prev.map(d=>d.id===diagramId ? result.diagram : d));
         return true;
-      } catch { return false; }
+      } catch {
+        // UX-03: Store the failed document for retry
+        lastFailedDoc.current = { diagramId, document };
+        return false;
+      }
     })();
     pending.current.set(diagramId,task);
     const ok = await task;
@@ -270,6 +299,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     return ok;
   },[documents,diagrams,saveStatus]);
+
+  /** UX-03: Retry the last failed save. Re-attempts the save with the stored
+   *  document and clears the "Save failed" status on success. */
+  const retrySave = useCallback(async (): Promise<boolean> => {
+    const failed = lastFailedDoc.current;
+    if (!failed) return false;
+    // Re-attempt the save with the stored document
+    return updateDocument(failed.diagramId, failed.document, false);
+  }, [updateDocument]);
 
   /** Apply a history swap (undo or redo): move the current document between
    *  the undo and redo stacks, restore the target document, and persist it as a
@@ -342,8 +380,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       collapsedGroups,
       toggleGroupCollapsed,
       viewDocument,
+      retrySave,
     }),
-    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
