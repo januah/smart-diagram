@@ -131,8 +131,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const list = await api.getModels();
       const settings = await api.getSettings().catch(() => null);
       if (!mounted.current) return;
-      setConnection(list.length ? "Ollama connected" : "No models installed");
-      setModels(list.map((m) => toModelUiState(m, settings?.activeModel ?? null)));
+      if (list.length) {
+        setConnection("Ollama connected");
+        setModels(list.map((m) => toModelUiState(m, settings?.activeModel ?? null)));
+      } else {
+        // Ollama is reachable but has no models installed — distinct from unreachable
+        setConnection("Ollama reachable · No models installed");
+        setModels([]);
+      }
     } catch {
       if (mounted.current) { setModels([]); setConnection("Ollama unreachable"); }
     }

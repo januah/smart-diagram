@@ -319,7 +319,8 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
    *  produces a validated proposal, which is held as a PREVIEW (FR-10/AC-04):
    *  the user explicitly applies or rejects it. Selection scoping: when nodes
    *  are selected, their ids are sent as selectedIds so the model refines
-   *  around them. */
+   *  around them. UX-11: include the current document so the model understands
+   *  the context and doesn't fabricate changes. */
   const startRefine = async () => {
     if (!diagramId) {
       setError('Open a diagram first — refinement needs a target diagram.');
@@ -335,12 +336,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setProposalDiff(null);
     base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
+    // UX-11: include the current document so the model understands context
+    const currentDoc = diagramId ? getDocument(diagramId) : undefined;
     try {
       const started = await api.startRefine(diagramId, {
         instruction: trimmed,
         baseRevisionId: base.current ?? undefined,
         ...(model ? { model } : {}),
         ...(selectedIds.length > 0 ? { selectedIds } : {}),
+        ...(currentDoc ? { currentDocument: currentDoc } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
       closeStream.current?.();

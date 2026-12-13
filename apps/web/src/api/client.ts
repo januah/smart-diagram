@@ -106,6 +106,8 @@ export interface RefineRequest {
   baseRevisionId?: string;
   selectedIds?: string[];
   model?: string;
+  /** UX-11: include the current document so the model understands the context. */
+  currentDocument?: DiagramDocument;
 }
 
 /** POST /diagrams/:id/apply body (PRD §8: apply validated proposal atomically). */
