@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {seedDocuments} from '@smart-diagram/shared';
 import {once} from 'node:events';
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'sd-flow-'));
+const liveModel=process.argv[2];
 const prompts=[];
 const model=http.createServer(async (req,res)=>{
   res.setHeader('Content-Type','application/json');
@@ -16,6 +17,12 @@ const model=http.createServer(async (req,res)=>{
   let raw='';
   for await(const chunk of req)raw+=chunk;
   prompts.push(JSON.parse(raw).messages.at(-1).content);
+  if(liveModel){
+    const result=await fetch('http://127.0.0.1:11434/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...JSON.parse(raw),model:liveModel})});
+    res.writeHead(result.status);
+    res.end(await result.text());
+    return;
+  }
   res.end(JSON.stringify({done:true,message:{role:'assistant',content:JSON.stringify(seedDocuments['d-order-flow'])}}));
 });
 const start=async server=>{
@@ -25,7 +32,7 @@ const start=async server=>{
 };
 Object.assign(process.env,{OLLAMA_URL:await start(model),OLLAMA_MODEL:'fixture',SETTINGS_FILE:path.join(temp,'settings.json'),DATA_DIR:temp});
 const {bootstrapTestDb,teardownTestDb,cleanDatabase}=await import('../helpers/db.ts');
-const db=await bootstrapTestDb('smart_diagram_test_creation_workflow');
+const db=await bootstrapTestDb(liveModel?'smart_diagram_test_creation_live':'smart_diagram_test_creation_workflow');
 let server,web,browser,p;
 try {
   await cleanDatabase(db.pool);
@@ -49,20 +56,21 @@ try {
   await p.getByLabel('Project name').fill('Checkout');
   await p.getByLabel('Diagram name').fill('Orders');
   await btn('Create').click();
-  await p.getByLabel('Describe the diagram').fill('Create a flowchart');
+  await p.getByLabel('Describe the diagram').fill('Create a flowchart with exactly three nodes Receive order, Check stock, Ship order and two directed edges. No groups or scenes.');
   await p.locator('input[type=file]').first().setInputFiles({name:'queue.txt',mimeType:'text/plain',buffer:Buffer.from('Apricot-4137')});
   await p.getByText('Preview queue.txt').waitFor();
   await p.getByTitle('Hide prompt panel').click();
   await p.getByTitle('Show prompt panel').click();
   await p.getByTitle('Start a generation job').click();
-  await btn('Apply').click();
-  await p.locator('[data-node-id="start"]').first().waitFor();
+  await btn('Apply').click({timeout:liveModel?340000:7000});
+  await p.locator('[data-node-id]').first().waitFor();
   assert(prompts.some(s=>s.includes('Apricot-4137')&&s.includes('Generate a flowchart')));
   assert.equal((await doc()).diagram.id,p.url().split('/').at(-1));
   assert.equal((await doc()).diagram.name,'Orders');
   await p.reload();
-  await p.locator('[data-node-id="start"]').first().waitFor();
-  assert.equal((await doc()).nodes.length,6);
+  await p.locator('[data-node-id]').first().waitFor();
+  assert.equal((await doc()).nodes.length,liveModel?3:6);
+  console.log("Round trip", (await doc()).nodes.map(n=>n.label));
   await p.getByRole('link',{name:'Dashboard'}).first().click();
   await p.getByTestId('template-use-generic-three-tier').click();
   await btn('Cancel').click();
@@ -70,10 +78,104 @@ try {
   await btn('Create').click();
   await p.locator('[data-node-id]').first().waitFor();
   assert.equal((await doc()).nodes.length,6);
+  const home=()=>p.getByRole('link',{name:'Dashboard'}).first().click();
+  const submit=async name=>{
+    const response=p.waitForResponse(r=>r.url().endsWith('/revisions') && r.request().method()==='POST');
+    await btn(name).click();
+    assert.equal((await response).status(),201);
+    await p.getByRole('dialog').waitFor({state:'hidden'});
+  };
+  p.on('dialog',d=>d.accept());
+  await home();
+  await btn('New diagram').click();
+  await btn('Blank').click();
+  await p.getByLabel('Diagram name').fill('Manual');
+  await btn('Create').click();
+  for(const name of ['Alpha','Beta']){
+    await btn('+ Add node').click();
+    await p.getByLabel('Node label').fill(name);
+    await submit('Create node');
+  }
+  await btn('Connections').click();
+  await p.getByLabel('Connection label').fill('writes');
+  await p.getByLabel('Line style').selectOption('dashed');
+  await submit('Create connection');
+  await btn('Groups').click();
+  await p.getByLabel('Group label').fill('Services');
+  await p.getByLabel('Alpha',{exact:true}).check();
+  await submit('Create group');
+  await btn('Edit node').click();
+  await p.getByLabel('Width',{exact:true}).fill('220');
+  await p.getByLabel('Node label').fill('Gamma');
+  await submit('Save changes');
+  assert.equal((await doc()).nodes[0].label,'Gamma');
+  await submitUndo('Undo (Ctrl+Z)');
+  assert.equal((await doc()).nodes[0].label,'Alpha');
+  await submitUndo('Redo (Ctrl+Y)');
+  async function submitUndo(title){
+    const response=p.waitForResponse(r=>r.url().endsWith('/revisions')&&r.request().method()==='POST');
+    await p.getByTitle(title).click();
+    assert.equal((await response).status(),201);
+    await p.getByText('Saved',{exact:true}).first().waitFor();
+  }
+  await p.reload();
+  await p.locator('[data-node-id]').first().waitFor();
+  const manual=await doc();
+  assert.equal(manual.nodes[0].label,'Gamma');
+  assert.equal(manual.nodes[0].groupId,manual.groups[0].id);
+  assert.equal(manual.edges[0].style,'dashed');
+  assert.equal(manual.layout.pins.find(pin=>pin.nodeId===manual.nodes[0].id).width,220);
+  console.log('PASS manual authoring and undo/redo');
+  await source.fill('{');
+  await p.getByRole('button',{name:/Diagnostics.*1/}).click();
+  await p.getByText(/Line 1, column/).first().waitFor();
+  await btn('Revert').click();
+  await btn('JSON source').click();
+  assert.deepEqual(await doc(),manual);
+  await btn('Revisions').click();
+  await btn('Compare').first().click();
+  await p.getByText(/Changes since version/).waitFor();
+  await btn('Restore').first().click();
+  await p.getByText('Restored as a new revision.').waitFor();
+  await p.reload();
+  await p.locator('[data-node-id]').first().waitFor();
+  assert.equal((await doc()).nodes[0].label,'Alpha');
+  await btn('Import').click();
+  await p.keyboard.press('Tab');
+  assert(await p.evaluate(()=>Boolean(document.activeElement.closest('dialog'))));
+  await p.keyboard.press('Escape');
+  await p.getByRole('dialog').waitFor({state:'hidden'});
+  console.log('PASS invalid JSON, revert, compare, restore and keyboard dialog');
+  await home();
+  await btn('Open Checkout').click();
+  await p.getByRole('link',{name:'Manual',exact:true}).first().waitFor();
+  await p.getByLabel('Search projects and diagrams').fill('Manual');
+  await btn('Duplicate').click();
+  await p.getByText('Manual copy',{exact:true}).first().waitFor();
+  await btn('Archive').first().click();
+  await btn('View archive').click();
+  await btn('Restore diagram').click();
+  await p.getByText('Nothing archived.').waitFor();
+  await p.getByRole('link',{name:'Settings'}).click();
+  await p.getByLabel('Server URL').waitFor();
+  const url=(await (await fetch(target+'/api/v1/settings')).json()).ollamaUrl;
+  await p.getByLabel('Server URL').fill('http://127.0.0.1:1');
+  await btn('Test').click();
+  await p.getByText('Unreachable',{exact:true}).waitFor();
+  assert.equal((await (await fetch(target+'/api/v1/settings')).json()).ollamaUrl,url);
+  await p.getByLabel('Server URL').fill(url);
+  await p.getByLabel('Context window').fill('8192');
+  await p.getByLabel('Show canvas grid').uncheck();
+  await btn('Save settings').click();
+  await p.getByText('Saved',{exact:true}).waitFor();
+  await p.reload();
+  await p.waitForFunction(()=>document.querySelector('[aria-label="Context window"]')?.value==='8192');
+  assert.equal(await p.getByLabel('Show canvas grid').isChecked(),false);
+  console.log('PASS project browsing, duplicate, archive, restore and settings');
   assert.deepEqual(errors,[]);
   console.log('PASS create, attachment context, Auto, review, Apply, identity and reopen');
 } catch(e) {
-  console.error(await p?.locator('body').innerText().catch(()=>''));throw e;
+  console.error((await p?.locator('body').innerText().catch(()=>''))?.slice(-1300));throw e;
 } finally {
   await browser?.close();
   await web?.close();

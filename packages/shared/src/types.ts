@@ -14,7 +14,7 @@ export interface ProjectDetail extends ProjectSummary {
   diagrams?: DiagramSummary[];
 }
 
-export type DiagramStatus = "draft" | "generated" | "validated" | "exported";
+export type DiagramStatus = "draft" | "generated" | "validated" | "exported" | "archived";
 
 export interface DiagramSummary {
   id: string;
@@ -28,6 +28,8 @@ export interface DiagramSummary {
 }
 
 export interface RevisionSummary {
+  changeSummary?: string;
+  revisionNo?: number;
   id: string;
   diagramId: string;
   createdAt: string;
@@ -138,6 +140,11 @@ export interface GenerationJobDetail extends GenerationJob {
 
 /** Settings editable via GET/PATCH /api/settings (PRD §8). */
 export interface AppSettings {
+  numCtx?: number;
+  numPredict?: number;
+  temperature?: number;
+  keepAlive?: string;
+  timeoutSeconds?: number;
   ollamaUrl: string;
   maxUploadMb: number;
   activeModel: string | null;

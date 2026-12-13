@@ -16,6 +16,7 @@ import type {
 import { applyTemplate, collapseDocument } from '@smart-diagram/shared';
 import type { ModelUiState } from './types';
 
+import { useLocation } from 'react-router-dom';
 import * as api from '../api/client';
 import {
   canRedo as canRedoHistory,
@@ -97,6 +98,7 @@ function toModelUiState(detail: api.OllamaModelDetail, activeModel: string | nul
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const {pathname} = useLocation();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [diagrams, setDiagrams] = useState<DiagramSummary[]>([]);
   const [models, setModels] = useState<ModelUiState[]>([]);
@@ -147,30 +149,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setDiagrams(loadedDiagrams);
     } else errors.push(describeError(diagramsResult.reason));
 
-    // Fetch the current document for each diagram so the editor renders live
-    // content instead of fixtures. Bounded: diagrams are user-created, and each
-    // fetch is a single request; failures leave the fixture document in place.
-    for (const d of loadedDiagrams) if (d.latestRevisionId && !pending.current.has(d.id)) versions.current.set(d.id,d.latestRevisionId);
-    const docs = await Promise.all(
-      loadedDiagrams.map(async (d) => {
-        try {
-          if (!d.latestRevisionId) return null;
-          const revision = await api.getRevision(d.id, d.latestRevisionId);
-          return [d.id, revision.document as DiagramDocument] as const;
-        } catch {
-          return null;
-        }
-      }),
-    );
-    if (!mounted.current) return;
-    setDocuments((prev) => {
-      const next = { ...prev };
-      for (const entry of docs) {
-        if (entry && !pending.current.has(entry[0])) next[entry[0]] = entry[1];
-      }
-      return next;
-    });
-
     setLoad({ loading: false, error: errors.length > 0 ? errors.join('; ') : null });
     void loadModels();
   }, [loadModels]);
@@ -178,6 +156,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Fetch the active revision only. A delayed response cannot replace a newer edit.
+  const activeId = pathname.match(/^\/diagrams\/([^/]+)/)?.[1];
+  const active = diagrams.find(d=>d.id===activeId);
+  useEffect(()=>{
+    if (!active?.latestRevisionId || pending.current.has(active.id)) return;
+    const {id,latestRevisionId} = active;
+    if (versions.current.get(id)===latestRevisionId) return;
+    let cancelled = false;
+    void api.getRevision(id,latestRevisionId).then(rev=>{
+      if(cancelled || pending.current.has(id)) return;
+      versions.current.set(id,latestRevisionId);
+      setDocuments(prev=>({...prev,[id]:rev.document as DiagramDocument}));
+      setHistory(prev=>{const copy={...prev};delete copy[id];return copy;});
+      setSaveStatus(prev=>({...prev,[id]:'Saved'}));
+    }).catch(err=>{if(!cancelled)setLoad({loading:false,error:describeError(err)});});
+    return ()=>{cancelled=true;};
+  },[active]);
 
   const createProject = useCallback(async (name: string, description?: string) => {
     const project = await api.createProject({ name, ...(description ? { description } : {}) });
@@ -227,6 +223,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
       const updated = await api.getDiagram(diagram.id);
       setDiagrams((prev) => [updated, ...prev.filter((d) => d.id !== updated.id)]);
+      if(updated.latestRevisionId)versions.current.set(updated.id,updated.latestRevisionId);
       setDocuments((prev) => ({ ...prev, [updated.id]: document }));
       return updated;
     },

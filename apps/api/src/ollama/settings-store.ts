@@ -21,6 +21,8 @@ const SETTINGS_FILE = process.env.SETTINGS_FILE?.trim() || join(DATA_DIR, "setti
 function defaultSettings(): AppSettings {
   return {
     ollamaUrl: env.ollamaUrl,
+    numCtx:32768, numPredict:4096, temperature:0.15, keepAlive:"5m",
+    timeoutSeconds: Math.ceil(env.ollamaTimeoutMs/1000),
     maxUploadMb: env.maxUploadMb,
     activeModel: env.activeModel !== "" ? env.activeModel : null,
     concurrency: env.generationConcurrency,
@@ -112,9 +114,21 @@ export function patchSettings(patch: Record<string, unknown>): { settings?: AppS
     }
   }
 
+  for (const [key,min,max] of [["numCtx",512,262144],["numPredict",64,65536],["temperature",0,1],["timeoutSeconds",1,3600]] as const) {
+    if (!(key in patch)) continue;
+    const value = patch[key];
+    if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max ||
+        (key!=="temperature" && !Number.isInteger(value))) errors.push(key+" is outside the allowed range");
+    else next[key]=value;
+  }
+  if ((next.numPredict ?? 4096) > (next.numCtx ?? 32768)) errors.push("Output budget exceeds context window");
+  if ("keepAlive" in patch) {
+    if (patch.keepAlive==="5m" || patch.keepAlive==="15m" || patch.keepAlive==="0") next.keepAlive=patch.keepAlive;
+    else errors.push("Invalid keep alive");
+  }
   if (errors.length > 0) return { error: errors.join("; ") };
 
   cached = next;
-  save();
+  try { save(); } catch (e) {cached=current; throw e;}
   return { settings: getSettings() };
 }

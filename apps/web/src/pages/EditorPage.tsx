@@ -44,6 +44,7 @@ let drillTrail: TrailEntry[] = [];
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  useEffect(()=>()=>{ if (!window.location.pathname.startsWith('/diagrams/')) drillTrail=[]; },[]);
   const {
     getDiagram,
     getDocument,
@@ -71,7 +72,7 @@ export function EditorPage() {
   const [rightOpen, setRightOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
   const [showMiniMap, setShowMiniMap] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
@@ -607,7 +608,7 @@ export function EditorPage() {
           {diagram && project && !load.loading && <div className="flex flex-wrap gap-3 px-4 py-2 bg-white border-b text-sm text-blue-700 [&>button:disabled]:text-slate-400">
             <GraphTools key={diagram.id} selected={selectedNodeId} document={storedDocument ?? {
               schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:'architecture'},project:{id:project.id,name:project.name},
-              groups:[], nodes:[], edges:[],layout:{pins:[]}
+              warnings:[],assumptions:[],groups:[], nodes:[], edges:[],layout:{pins:[]}
             }} save={doc=>updateDocument(diagram.id,doc)}/>
           </div>}
           <div className="flex-1 overflow-hidden p-3">

@@ -224,8 +224,8 @@ export const getHealth = (): Promise<unknown> => request('/health');
 /** GET /projects — list projects. The server responds with an envelope
  *  (`{projects: [...]}`); tolerate both shapes so the client never crashes on
  *  a contract variant. */
-export const listProjects = (): Promise<ProjectSummary[]> =>
-  request<{ projects?: ProjectSummary[] } | ProjectSummary[]>('/projects').then((body) =>
+export const listProjects = (archived = false): Promise<ProjectSummary[]> =>
+  request<{ projects?: ProjectSummary[] } | ProjectSummary[]>(archived ? '/projects?archived=true' : '/projects').then((body) =>
     Array.isArray(body) ? body : (body?.projects ?? []),
   );
 
@@ -412,6 +412,7 @@ export const getModels = (): Promise<OllamaModelDetail[]> =>
 export const previewAttachment = (project:string,id:string): Promise<{text:string}> =>
   request('/projects/'+encodeURIComponent(project)+'/attachments/'+encodeURIComponent(id)+'/preview');
 
+export const checkCapabilities = ():Promise<{structuredOutputOk?:boolean,message?:string}> => request('/ollama/capabilities');
 export const testConnection = (ollamaUrl: string): Promise<{count:number}> =>
   request('/ollama/test', { method:'POST', body:JSON.stringify({ollamaUrl}) });
 

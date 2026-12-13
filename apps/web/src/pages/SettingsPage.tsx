@@ -16,7 +16,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
     <div>
       <label className="text-xs font-medium text-slate-600 block mb-1">{label}</label>
       {children}
-      {hint && <p className="text-[11px] text-slate-400 mt-1">{hint}</p>}
+      {hint && <p className="text-[11px] text-slate-600 mt-1">{hint}</p>}
     </div>
   );
 }
@@ -26,13 +26,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  *  the live API (GET/PATCH /settings); storage & diagnostics buttons are still
  *  unwired (see TASKS.md). */
 export function SettingsPage() {
-  const { models, refresh } = useStore();
+  const { models, refresh, connection } = useStore();
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [maxUploadMb, setMaxUploadMb] = useState(10);
   const [enforceProbeGate, setEnforceProbeGate] = useState(true);
-  const [grid, setGrid] = useState(true);
-  const [logMetrics, setLogMetrics] = useState(false);
+  const [grid, setGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
+  const [budget,setBudget]=useState({numCtx:32768,numPredict:4096,temperature:0.15,keepAlive:'5m',timeoutSeconds:300});
+  const [diagnostic,setDiagnostic]=useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'ok' | 'fail' | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -49,6 +50,7 @@ export function SettingsPage() {
       .then((s) => {
         if (cancelled) return;
         setOllamaUrl(s.ollamaUrl);
+        setBudget({numCtx:s.numCtx??32768,numPredict:s.numPredict??4096,temperature:s.temperature??0.15,keepAlive:s.keepAlive??'5m',timeoutSeconds:s.timeoutSeconds??300});
         setMaxUploadMb(s.maxUploadMb);
         setEnforceProbeGate(s.enforceProbeGate);
         if (s.activeModel) setDefaultModel(s.activeModel);
@@ -57,18 +59,20 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [models]);
+  }, []);
 
   const saveSettings = async () => {
     setSaveState('saving');
     setSaveError(null);
     try {
       await api.patchSettings({
+        ...budget,
         ollamaUrl,
         maxUploadMb,
         enforceProbeGate,
         ...(defaultModel ? { activeModel: defaultModel } : {}),
       });
+      localStorage.setItem('sd-grid',grid?'on':'off');
       await refresh();
       setSaveState('saved');
     } catch (err) {
@@ -166,7 +170,7 @@ export function SettingsPage() {
         <div className="space-y-8 min-w-0">
           <section id="ollama" className="bg-white rounded-xl border border-slate-200">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-slate-400" />
+              <Cpu className="w-4 h-4 text-slate-600" />
               <h2 className="font-medium">Ollama connection</h2>
               <span
                 className={`ml-auto text-xs flex items-center gap-1 ${ollamaUp ? 'text-emerald-600' : 'text-red-600'}`}
@@ -174,14 +178,14 @@ export function SettingsPage() {
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
                 />{' '}
-                {ollamaUp ? 'Healthy' : 'Unreachable'}
+                {connection}
               </span>
             </div>
             <div className="p-5 space-y-4 text-sm">
               <Field label="Server URL" hint="Loopback only by default. Remote URLs must be explicitly trusted; Ollama is never exposed publicly.">
                 <div className="flex gap-2">
                   <input
-                    value={ollamaUrl}
+                    aria-label="Server URL" value={ollamaUrl}
                     onChange={(e) => { setTestResult(null); setOllamaUrl(e.target.value); }}
                     className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
                   />
@@ -210,7 +214,7 @@ export function SettingsPage() {
                   </button>
                 </div>
                 <table className="w-full text-xs">
-                  <thead className="text-slate-400 text-left">
+                  <thead className="text-slate-600 text-left">
                     <tr>
                       <th className="py-1.5 font-medium">Model</th>
                       <th className="font-medium">Size</th>
@@ -223,14 +227,14 @@ export function SettingsPage() {
                       <tr key={m.name}>
                         <td className="py-2 font-mono">{m.name}</td>
                         <td>{m.size !== undefined ? `${(m.size / 1e9).toFixed(1)} GB` : '—'}</td>
-                        <td className={m.structuredOutputOk ? 'text-emerald-600' : 'text-slate-400'}>
+                        <td className={m.structuredOutputOk ? 'text-emerald-600' : 'text-slate-600'}>
                           {m.structuredOutputOk ? 'probe: pass' : 'not probed'}
                         </td>
                         <td className="text-right">
                           <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
                             default
                             <input
-                              type="radio"
+                              type="radio" aria-label={"Default model "+m.name}
                               name="defaultModel"
                               checked={defaultModel === m.name}
                               onChange={() => setDefaultModel(m.name)}
@@ -242,7 +246,7 @@ export function SettingsPage() {
                     ))}
                   </tbody>
                 </table>
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className="text-[11px] text-slate-600 mt-1">
                   Only installed models are listed. No automatic downloads.
                 </p>
               </div>
@@ -251,31 +255,31 @@ export function SettingsPage() {
 
           <section id="generation" className="bg-white rounded-xl border border-slate-200">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-slate-400" />
+              <Sparkles className="w-4 h-4 text-slate-600" />
               <h2 className="font-medium">Generation</h2>
             </div>
             <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
               <Field label="Context window (num_ctx)" hint="Shared with OS, GPU and KV cache on 64 GB unified memory.">
-                <input type="number" defaultValue={32768} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Context window" value={budget.numCtx} onChange={e=>setBudget({...budget,numCtx:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </Field>
               <Field label="Max output tokens (num_predict)">
-                <input type="number" defaultValue={4096} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Max output tokens" value={budget.numPredict} onChange={e=>setBudget({...budget,numPredict:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </Field>
               <Field label="Temperature">
-                <input type="number" step="0.05" min="0" max="1" defaultValue={0.15} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" step="0.05" min="0" max="1" aria-label="Temperature" value={budget.temperature} onChange={e=>setBudget({...budget,temperature:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </Field>
               <Field label="Keep alive">
-                <select className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
+                <select aria-label="Keep alive" value={budget.keepAlive} onChange={e=>setBudget({...budget,keepAlive:e.target.value})} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
                   <option>5m</option>
                   <option>15m</option>
-                  <option>unload after job</option>
+                  <option value="0">unload after job</option>
                 </select>
               </Field>
               <Field label="Job deadline (seconds)">
-                <input type="number" defaultValue={300} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Job deadline" value={budget.timeoutSeconds} onChange={e=>setBudget({...budget,timeoutSeconds:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
               </Field>
               <label className="flex items-end pb-1 gap-2 cursor-pointer">
-                <input type="checkbox" defaultChecked className="accent-blue-600" /> One inference job at a time (queue the rest)
+                <input type="checkbox" disabled defaultChecked className="accent-blue-600" /> One inference job at a time (queue the rest)
               </label>
               <Field
                 label="Enforce probe gate"
@@ -296,16 +300,11 @@ export function SettingsPage() {
 
           <section id="appearance" className="bg-white rounded-xl border border-slate-200">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-              <Palette className="w-4 h-4 text-slate-400" />
+              <Palette className="w-4 h-4 text-slate-600" />
               <h2 className="font-medium">Appearance</h2>
             </div>
             <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
-              <Field label="Theme" hint="Exports always use the light theme in this release.">
-                <div className="flex gap-2">
-                  <button className="flex-1 px-3 py-1.5 rounded-lg border-2 border-blue-600 bg-blue-50 text-blue-700">Light</button>
-                  <button className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50">Dark</button>
-                </div>
-              </Field>
+              <Field label="Theme"><p>Light · Dark mode unavailable</p></Field>
               <label className="flex items-end pb-1 gap-2 cursor-pointer">
                 <input type="checkbox" checked={grid} onChange={(e) => setGrid(e.target.checked)} className="accent-blue-600" />
                 Show canvas grid
@@ -315,7 +314,7 @@ export function SettingsPage() {
 
           <section id="storage" className="bg-white rounded-xl border border-slate-200">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-slate-400" />
+              <HardDrive className="w-4 h-4 text-slate-600" />
               <h2 className="font-medium">Storage &amp; backup</h2>
             </div>
             <div className="p-5 space-y-4 text-sm">
@@ -323,17 +322,12 @@ export function SettingsPage() {
                 <Field label="Max attachment size (MB)">
                   <input
                     type="number"
-                    value={maxUploadMb}
+                    aria-label="Max attachment size" value={maxUploadMb}
                     onChange={(e) => setMaxUploadMb(Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
                   />
                 </Field>
-                <Field label="Revision retention">
-                  <select className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
-                    <option>Keep all revisions</option>
-                    <option>Keep last 100 per diagram</option>
-                  </select>
-                </Field>
+                <Field label="Revision retention"><p>All revisions are kept. Automatic deletion is unavailable.</p></Field>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
@@ -377,7 +371,7 @@ export function SettingsPage() {
                   {backupMessage}
                 </p>
               )}
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-600">
                 Backup exports the full dataset (projects, diagrams, revision history, attachment manifest) as a
                 single JSON envelope. Attachment blobs stay on disk under data/attachments and are not embedded.
                 At-rest encryption relies on OS disk encryption.
@@ -387,21 +381,19 @@ export function SettingsPage() {
 
           <section id="diagnostics" className="bg-white rounded-xl border border-slate-200">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-slate-400" />
+              <Activity className="w-4 h-4 text-slate-600" />
               <h2 className="font-medium">Diagnostics</h2>
             </div>
             <div className="p-5 space-y-3 text-sm">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={logMetrics} onChange={(e) => setLogMetrics(e.target.checked)} className="accent-blue-600" />
-                Log generation metrics (duration, prompt/eval tokens)
-              </label>
-              <p className="text-[11px] text-slate-400">
-                Prompts are never logged by default. No telemetry, no external calls — everything stays local.
-              </p>
-              <div className="flex gap-2 pt-1">
-                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Open log folder</button>
-                <button className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50">Run model capability probe</button>
-              </div>
+              <p>Check the saved model’s structured output capability.</p>
+              <button className="border rounded-lg px-3 py-2" onClick={async()=>{
+                setDiagnostic('Checking…');
+                try {
+                  const result=await api.checkCapabilities();
+                  setDiagnostic(result.structuredOutputOk?'Structured output supported':result.message ?? 'No successful probe. Check the saved model.');
+                } catch {setDiagnostic('Could not contact the model. Check your connection.');}
+              }}>Check model capability</button>
+              <p role="status">{diagnostic}</p>
             </div>
           </section>
 

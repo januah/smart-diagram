@@ -7,11 +7,12 @@ export type NavKey = 'dashboard' | 'editor' | 'settings';
 
 /** Shared app-shell top bar for chrome pages (dashboard, settings). */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
-  const { connection, models, diagrams } = useStore();
+  const { connection, models, diagrams, projects } = useStore();
   const ollamaUp = models.length > 0;
   // "Editor" points at the first real diagram; the dashboard handles the
   // empty case. A fake /diagrams/demo route would render an empty editor.
-  const editorTo = diagrams.length > 0 ? `/diagrams/${diagrams[0]!.id}` : '/';
+  const recent = diagrams.find(d=>d.status!=='archived' && projects.some(p=>p.id===d.projectId));
+  const editorTo = recent ? `/diagrams/${recent.id}` : '/';
   const editorActive = active === 'editor' || (editorTo !== '/' && window.location.pathname === editorTo);
 
   const link = (key: NavKey, to: string, label: string) => (
@@ -37,7 +38,7 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
         </NavLink>
         <nav className="sd-nav flex items-center gap-5 text-sm text-slate-600 flex-1 ml-4">
           {link('dashboard', '/', 'Dashboard')}
-          {link('editor', editorTo, 'Editor')}
+          {recent && link('editor', editorTo, 'Editor')}
           {link('settings', '/settings', 'Settings')}
         </nav>
         <div

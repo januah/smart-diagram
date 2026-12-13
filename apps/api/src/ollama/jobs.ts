@@ -241,10 +241,11 @@ async function runJob(jobId: string): Promise<void> {
       messages,
       // Native structured output (PRD §6.2 `format`); post-hoc validation still applies.
       format: diagramDocumentSchema,
-      temperature: 0.15,
-      numCtx: 32768,
-      numPredict: 4096,
-      keepAlive: "5m",
+      temperature: settings.temperature ?? 0.15,
+      numCtx: settings.numCtx ?? 32768,
+      numPredict: settings.numPredict ?? 4096,
+      keepAlive: settings.keepAlive ?? "5m",
+        timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
       signal: internal.controller.signal,
       settingsOllamaUrl: settings.ollamaUrl,
     });
@@ -255,7 +256,11 @@ async function runJob(jobId: string): Promise<void> {
       evalCount: result.evalCount,
     };
   } catch (err) {
-    if (err instanceof OllamaAbortError || wasCancelled()) {
+    if (err instanceof OllamaAbortError && !wasCancelled()) {
+      fail(internal,"timeout","The model timed out. Increase the deadline or simplify your request.");
+      releaseCount(); pump(); return;
+    }
+    if (wasCancelled()) {
       internal.detail.status = "cancelled";
       setStage(internal, "cancelled", "cancelled");
       releaseCount();
@@ -289,9 +294,10 @@ async function runJob(jobId: string): Promise<void> {
         messages: repairMessages,
         format: diagramDocumentSchema,
         temperature: 0.1,
-        numCtx: 32768,
-        numPredict: 4096,
-        keepAlive: "5m",
+        numCtx: settings.numCtx ?? 32768,
+        numPredict: settings.numPredict ?? 4096,
+        keepAlive: settings.keepAlive ?? "5m",
+        timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
         signal: internal.controller.signal,
         settingsOllamaUrl: settings.ollamaUrl,
       });

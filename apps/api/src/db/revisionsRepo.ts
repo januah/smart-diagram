@@ -38,6 +38,8 @@ function toSummary(row: RevisionRow): RevisionSummary {
   return {
     id: row.id,
     diagramId: row.diagram_id,
+    revisionNo: row.revision_no,
+    changeSummary: row.change_summary ?? undefined,
     createdAt: row.created_at.toISOString(),
   };
 }

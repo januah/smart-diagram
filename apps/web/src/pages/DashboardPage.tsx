@@ -1,3 +1,5 @@
+import * as api from '../api/client';
+import type { DiagramDocument } from '@smart-diagram/shared';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -34,6 +36,7 @@ const kindIcons: Record<string, { icon: typeof Box; color: string }> = {
 function formatUpdated(iso: string): string {
   const then = new Date(iso);
   const hours = Math.round((Date.now() - then.getTime()) / 3_600_000);
+  if (hours < 1) return 'Updated recently';
   if (hours < 24) return `Updated ${hours || 1} hour${hours === 1 ? '' : 's'} ago`;
   if (hours < 48) return 'Updated yesterday';
   return `Updated ${Math.round(hours / 24)} days ago`;
@@ -52,14 +55,10 @@ function ProjectCard({
 }) {
   const icon = projectIcons[project.id] ?? { icon: FolderPlus, bg: 'bg-slate-50', fg: 'text-slate-500' };
   const Icon = icon.icon;
-  const firstDiagram = diagrams[0];
+  const [expanded,setExpanded]=useState(false);
   return (
     <div className="relative bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 hover:shadow-sm transition">
-      <Link
-        to={firstDiagram ? `/diagrams/${firstDiagram.id}` : '#'}
-        className="block"
-        aria-label={firstDiagram ? `Open ${project.name}` : `${project.name} has no diagrams yet`}
-      >
+      <button type="button" onClick={()=>setExpanded(v=>!v)} className="block w-full text-left pr-14" aria-expanded={expanded} aria-label={'Open '+project.name}>
         <div className="flex items-start gap-4">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${icon.bg}`}>
             <Icon className={`w-5 h-5 ${icon.fg}`} />
@@ -68,21 +67,25 @@ function ProjectCard({
             <div className="flex items-center gap-2">
               <h3 className="font-medium truncate">{project.name}</h3>
               <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5">
-                {project.diagramCount} diagram{project.diagramCount === 1 ? '' : 's'}
+                {diagrams.length} diagram{diagrams.length === 1 ? '' : 's'}
               </span>
             </div>
             <p className="text-sm text-slate-500 mt-0.5">{project.description}</p>
-            <p className="text-xs text-slate-400 mt-2">{formatUpdated(project.updatedAt)}</p>
+            <p className="text-xs text-slate-600 mt-2">{formatUpdated(project.updatedAt)}</p>
           </div>
           <ChevronRight className="w-5 h-5 text-slate-300 self-center" />
         </div>
-      </Link>
+      </button>
+      {expanded && <div className="pl-14 pt-2 space-y-2 text-sm">
+        {diagrams.map(d=><Link key={d.id} className="block text-blue-700 hover:underline" to={'/diagrams/'+d.id}>{d.name}</Link>)}
+        {!diagrams.length && <p>No diagrams in this project.</p>}
+      </div>}
       <div className="absolute top-2 right-2">
         <button
           onClick={() => onRename(project)}
           title="Rename project"
           aria-label={`Rename ${project.name}`}
-          className="p-1.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-600"
         >
           <Pencil className="w-3.5 h-3.5" />
         </button>
@@ -90,7 +93,7 @@ function ProjectCard({
           onClick={() => onDelete(project)}
           title="Delete project"
           aria-label={`Delete ${project.name}`}
-          className="p-1.5 rounded text-slate-400 hover:bg-red-50 hover:text-red-500"
+          className="p-1.5 rounded text-slate-600 hover:bg-red-50 hover:text-red-500"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -118,6 +121,8 @@ export function DashboardPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const navigate = useNavigate();
 
+  const [archived,setArchived] = useState<Project[]|null>(null);
+  const live = diagrams.filter(d=>d.status!=='archived' && projects.some(p=>p.id===d.projectId));
   const q = query.trim().toLowerCase();
   const filteredProjects = projects.filter(
     (p) => p.name.toLowerCase().includes(q) || (p.description ?? '').toLowerCase().includes(q),
@@ -125,8 +130,8 @@ export function DashboardPage() {
   // The search box covers diagrams too (its placeholder promises both).
   // Sort by updatedAt descending so "Recent diagrams" means recent, regardless
   // of where the API ordered the list or where local mutations inserted rows.
-  const filteredDiagrams = diagrams
-    .filter((d) => d.name.toLowerCase().includes(q))
+  const filteredDiagrams = live
+    .filter((d) => d.name.toLowerCase().includes(q) || filteredProjects.some(p=>p.id===d.projectId))
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
 
   const runAction = async (fn: () => Promise<unknown>) => {
@@ -141,6 +146,23 @@ export function DashboardPage() {
     }
   };
 
+  const duplicate = async (d:DiagramSummary, project:Project, name=d.name+' copy') => {
+    const revision=d.latestRevisionId ? await api.getRevision(d.id,d.latestRevisionId) : null;
+    const copy=await api.createDiagram(project.id,{name,type:d.type});
+    if(revision) {
+      const doc=revision.document as DiagramDocument;
+      await api.saveDiagram(copy.id,{document:{...doc,
+        diagram:{...doc.diagram,id:copy.id,name},project:{id:project.id,name:project.name},
+        attachmentIds:project.id===d.projectId?doc.attachmentIds:[]},changeSummary:'Copied from '+d.name});
+    }
+  };
+  const toggleArchive = (id:string,kind:'project'|'diagram',hide:boolean) => runAction(async()=>{
+    if(kind==='project')await api.updateProject(id,{archived:hide});
+    else await api.updateDiagram(id,{status:hide?'archived':diagrams.find(d=>d.id===id)?.latestRevisionId?'validated':'draft'});
+    await refresh();
+    if(archived)setArchived(await api.listProjects(true));
+  });
+
   const handleRenameProject = (project: Project) => {
     const name = window.prompt('Project name', project.name);
     if (name === null) return;
@@ -150,7 +172,7 @@ export function DashboardPage() {
   };
 
   const handleDeleteProject = (project: Project) => {
-    const count = project.diagramCount;
+    const count = diagrams.filter(d=>d.projectId===project.id).length;
     const message =
       count > 0
         ? `Delete project “${project.name}” and its ${count} diagram${count === 1 ? '' : 's'}? This cannot be undone.`
@@ -189,7 +211,7 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <h1 className="text-xl font-semibold mr-auto">Projects</h1>
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={query}
@@ -250,13 +272,15 @@ export function DashboardPage() {
         </div>
       )}
 
-      <div className="mb-6">
-        <TemplateGallery
-          projects={projects}
-          busy={busy}
-          onUse={async (templateId, name) => openCreate('Template',name,templateId)}
-        />
-      </div>
+      <button className="mb-4 mr-5 text-sm text-blue-700" onClick={()=>document.getElementById('template-picker')?.scrollIntoView()}>Browse templates</button>
+      <button className="mb-4 text-sm text-blue-700" onClick={()=>void runAction(async()=>setArchived(archived?null:await api.listProjects(true)))}>{archived?'Close archive':'View archive'}</button>
+      {archived && <section className="bg-white rounded-xl border p-4 mb-4 text-sm space-y-2">
+        <h2 className="font-semibold">Archive</h2>
+        {archived.map(p=><p key={p.id}>{p.name} · <button className="text-blue-700" onClick={()=>void toggleArchive(p.id,'project',false)}>Restore project</button></p>)}
+        {diagrams.filter(d=>d.status==='archived').map(d=><p key={d.id}>{d.name} · <button className="text-blue-700" onClick={()=>void toggleArchive(d.id,'diagram',false)}>Restore diagram</button></p>)}
+        {!archived.length && !diagrams.some(d=>d.status==='archived') && <p>Nothing archived.</p>}
+      </section>}
+
 
       <div className="grid md:grid-cols-3 gap-6">
         <section className="md:col-span-2">
@@ -265,16 +289,24 @@ export function DashboardPage() {
           </h2>
           <div className="space-y-3">
             {filteredProjects.map((p) => (
-              <ProjectCard
-                key={p.id}
+              <div key={p.id}><ProjectCard
                 project={p}
-                diagrams={diagrams.filter((d) => d.projectId === p.id)}
+                diagrams={live.filter((d) => d.projectId === p.id)}
                 onRename={handleRenameProject}
                 onDelete={handleDeleteProject}
               />
+              <div className="flex gap-4 text-xs px-4 py-2 text-blue-700">
+                <button onClick={()=>{openCreate('Generate');setTarget(p.id);}}>Add diagram</button>
+                <button disabled={busy} title="Copy active diagrams without their histories or attachments" onClick={()=>void runAction(async()=>{
+                  const copy=await api.createProject({name:p.name+' copy',description:p.description});
+                  for(const d of live.filter(d=>d.projectId===p.id))await duplicate(d,copy,d.name);
+                  await refresh();
+                })}>Duplicate project</button>
+                <button disabled={busy} onClick={()=>void toggleArchive(p.id,'project',true)}>Archive project</button>
+              </div></div>
             ))}
             {filteredProjects.length === 0 && (
-              <p className="text-sm text-slate-400 py-6 text-center">
+              <p className="text-sm text-slate-600 py-6 text-center">
                 {query ? `No projects match “${query}”.` : 'No projects yet — create one above.'}
               </p>
             )}
@@ -298,14 +330,16 @@ export function DashboardPage() {
                     >
                       <Icon className={`w-4 h-4 ${kind.color}`} />
                       <span className="truncate flex-1">{d.name}</span>
-                      <span className="text-[11px] text-slate-400">{d.status}</span>
+                      <span className="text-[11px] text-slate-600">{d.status}</span>
                     </Link>
-                    <div className="absolute right-2 top-1/2 -translate-y-1/2 hidden group-hover:flex bg-white rounded border border-slate-200">
+                    <div className="flex items-center gap-3 text-xs text-blue-700 pl-3">
+                      <button disabled={busy} onClick={()=>void runAction(async()=>{await duplicate(d,projects.find(p=>p.id===d.projectId)!);await refresh();})}>Duplicate</button>
+                      <button disabled={busy} onClick={()=>void toggleArchive(d.id,'diagram',true)}>Archive</button>
                       <button
                         onClick={() => handleRenameDiagram(d)}
                         title="Rename diagram"
                         aria-label={`Rename ${d.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                        className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-600"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -313,7 +347,7 @@ export function DashboardPage() {
                         onClick={() => handleDeleteDiagram(d)}
                         title="Delete diagram"
                         aria-label={`Delete ${d.name}`}
-                        className="p-1.5 rounded text-slate-400 hover:bg-red-50 hover:text-red-500"
+                        className="p-1.5 rounded text-slate-600 hover:bg-red-50 hover:text-red-500"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -322,7 +356,7 @@ export function DashboardPage() {
                 );
               })}
               {filteredDiagrams.length === 0 && (
-                <li className="text-sm text-slate-400 py-2">
+                <li className="text-sm text-slate-600 py-2">
                   {query ? `No diagrams match “${query}”.` : 'No diagrams yet.'}
                 </li>
               )}
@@ -351,7 +385,7 @@ export function DashboardPage() {
                       }`}
                     />
                     <span className="font-mono">{m.name}</span>
-                    <span className="text-slate-400 ml-auto">
+                    <span className="text-slate-600 ml-auto">
                       {m.structuredOutputOk
                         ? 'capability probe: pass'
                         : m.isDefault
@@ -367,6 +401,13 @@ export function DashboardPage() {
             </div>
           </section>
         </aside>
+      </div>
+      <div className="mb-6" id="template-picker">
+        <TemplateGallery
+          projects={projects}
+          busy={busy}
+          onUse={async (templateId, name) => openCreate('Template',name,templateId)}
+        />
       </div>
     </main>
   );

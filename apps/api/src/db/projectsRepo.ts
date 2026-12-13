@@ -24,24 +24,24 @@ function toSummary(row: ProjectRow): ProjectSummary {
   };
 }
 
-export async function listProjects(): Promise<ProjectSummary[]> {
+export async function listProjects(archived = false): Promise<ProjectSummary[]> {
   const { rows } = await getPool().query<ProjectRow>(
     `SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
             (SELECT count(*) FROM diagrams d WHERE d.project_id = p.id) AS diagram_count
      FROM projects p
-     WHERE p.archived_at IS NULL
-     ORDER BY p.updated_at DESC`,
+     WHERE (p.archived_at IS NOT NULL) = $1
+     ORDER BY p.updated_at DESC`, [archived],
   );
   return rows.map(toSummary);
 }
 
-export async function getProject(id: string): Promise<ProjectSummary | undefined> {
+export async function getProject(id: string, includeArchived = false): Promise<ProjectSummary | undefined> {
   const { rows } = await getPool().query<ProjectRow>(
     `SELECT p.id, p.name, p.description, p.created_at, p.updated_at,
             (SELECT count(*) FROM diagrams d WHERE d.project_id = p.id) AS diagram_count
      FROM projects p
-     WHERE p.id = $1 AND p.archived_at IS NULL`,
-    [id],
+     WHERE p.id = $1 AND ($2 OR p.archived_at IS NULL)`,
+    [id, includeArchived],
   );
   return rows[0] ? toSummary(rows[0]) : undefined;
 }
@@ -63,7 +63,7 @@ export async function updateProject(
   id: string,
   input: { name?: unknown; description?: unknown; archived?: boolean },
 ): Promise<ProjectSummary | undefined> {
-  const existing = await getProject(id);
+  const existing = await getProject(id, input.archived === false);
   if (!existing) return undefined;
   const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : existing.name;
   const description = input.description === undefined ? existing.description ?? null : input.description;

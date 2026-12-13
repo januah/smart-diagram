@@ -16,7 +16,7 @@ function both(method: "get" | "post" | "patch" | "delete", suffix: string, handl
 }
 
 both("get", "/projects", async (_req, res) => {
-  const projects = await projectsRepo.listProjects();
+  const projects = await projectsRepo.listProjects(_req.query.archived === "true");
   res.json({ projects });
 });
 

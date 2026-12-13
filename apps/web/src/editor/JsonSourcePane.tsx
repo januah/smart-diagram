@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Save } from 'lucide-react';
 import type { DiagramDocument, RevisionSummary, ValidationResult } from '@smart-diagram/shared';
-import { validateDiagramDocument } from '@smart-diagram/shared';
+import { computeDocumentDiff, summarizeDiff, validateDiagramDocument } from '@smart-diagram/shared';
 import * as api from '../api/client';
 
 interface JsonSourcePaneProps {
@@ -33,6 +33,8 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
+  const [comparison,setComparison]=useState('');
+  const originalBase = useRef<string | null>(null);
   const dirtyRef = useRef(false);
 
   // Undo/redo replaces the document object identity even when the node/edge
@@ -56,6 +58,8 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
   // Validate as the user types (debounced via a microtask-free timer).
   const validationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onTextChange = useCallback((value: string) => {
+    if(!dirtyRef.current) originalBase.current=baseRevisionId ?? null;
+    setValidation(null);
     setText(value);
     dirtyRef.current = true;
     setSaveState('idle');
@@ -64,13 +68,16 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
       let parsed: unknown;
       try {
         parsed = JSON.parse(value);
-      } catch {
-        setValidation({ valid: false, errors: [{ path: '/', code: 'syntax', message: 'invalid JSON' }] });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Invalid JSON';
+        const position = Number(message.match(/position (\d+)/)?.[1] ?? value.length);
+        const lines = value.slice(0,position).split('\n');
+        setValidation({ valid:false,errors:[{path:'Line '+lines.length+', column '+(lines.at(-1)!.length+1),code:'syntax',message}] });
         return;
       }
       setValidation(validateDiagramDocument(parsed));
-    }, 300);
-  }, []);
+    }, 250);
+  }, [baseRevisionId]);
 
   const loadRevisions = useCallback(async () => {
     if (!diagramId) return;
@@ -83,7 +90,7 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
 
   useEffect(() => {
     if (tab === 'revisions') void loadRevisions();
-  }, [tab, loadRevisions]);
+  }, [tab, loadRevisions,baseRevisionId]);
 
   const parsedDoc = useMemo<DiagramDocument | null>(() => {
     if (!text.trim()) return null;
@@ -94,7 +101,7 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
     }
   }, [text]);
 
-  const canSave = Boolean(diagramId) && parsedDoc !== null && validation?.valid === true && saveState !== 'saving';
+  const canSave = dirtyRef.current && Boolean(diagramId) && parsedDoc !== null && validation?.valid === true && saveState !== 'saving';
 
   const save = useCallback(async () => {
     if (!diagramId || !parsedDoc) return;
@@ -102,8 +109,8 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
     setSaveError(null);
     try {
       const result = await api.saveDiagram(diagramId, {
-        document: parsedDoc,
-        ...(baseRevisionId ? { baseRevisionId } : {}),
+        document: doc ? {...parsedDoc, diagram:{...parsedDoc.diagram,id:diagramId}, project:doc.project} : {...parsedDoc, diagram:{...parsedDoc.diagram,id:diagramId}},
+        baseRevisionId:originalBase.current,
         changeSummary: 'edited via JSON source pane',
         source: 'json-pane',
       });
@@ -114,7 +121,7 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
       setSaveState('error');
       setSaveError(err instanceof api.ApiError ? describeApiError(err) : String(err));
     }
-  }, [diagramId, parsedDoc, baseRevisionId, onSaved]);
+  }, [diagramId, parsedDoc, doc, onSaved]);
 
   const tabBtn = (key: typeof tab, label: React.ReactNode) => (
     <button
@@ -142,6 +149,15 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
         )}
         {tabBtn('revisions', 'Revisions')}
         <div className="flex-1" />
+        {dirtyRef.current && <button onClick={()=>{
+          if(!window.confirm('Discard pending JSON changes?')) return;
+          if(validationTimer.current)clearTimeout(validationTimer.current);
+          dirtyRef.current=false;
+          setText(doc?JSON.stringify(doc,null,2):'');
+          setValidation(doc?validateDiagramDocument(doc):null);
+          setSaveError(null);
+          setSaveState('idle');
+        }}>Revert</button>}
         {tab === 'json' && (
           <button
             onClick={() => void save()}
@@ -166,7 +182,7 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
           {tab === 'json' && (
             <>
               <textarea
-                value={text}
+                disabled={saveState==='saving'} value={text}
                 onChange={(e) => onTextChange(e.target.value)}
                 spellCheck={false}
                 aria-label="Diagram JSON source"
@@ -206,13 +222,31 @@ export function JsonSourcePane({ document: doc, diagramId, baseRevisionId, onSav
           )}
           {tab === 'revisions' && (
             <div className="text-xs py-1">
+              <p role="status" className="text-blue-800">{comparison}</p>
               {revisions.length === 0 ? (
                 <p className="text-slate-400">No revisions yet — save the JSON to create one.</p>
               ) : (
                 <ul className="space-y-0.5">
                   {revisions.map((rev) => (
                     <li key={rev.id} className="flex items-center gap-2">
-                      <span className="font-mono text-slate-400">{rev.id.slice(0, 8)}</span>
+                      <span className="text-slate-600">Version {rev.revisionNo ?? rev.id.slice(0,8)} · {rev.changeSummary ?? 'Canvas edit'}</span>
+                      {rev.id!==baseRevisionId && diagramId && doc && <>
+                        <button className="text-blue-700" onClick={async()=>{
+                          try {
+                            const previous=await api.getRevision(diagramId,rev.id);
+                            setComparison('Changes since version '+rev.revisionNo+' · '+summarizeDiff(computeDocumentDiff(previous.document as DiagramDocument,doc)));
+                          } catch {setComparison('Could not compare this version.');}
+                        }}>Compare</button>
+                        <button className="text-blue-700" disabled={dirtyRef.current || saveState==='saving'} onClick={async()=>{
+                          if(!window.confirm('Restore this version as a new revision?'))return;
+                          setSaveState('saving');
+                          try {
+                            await api.restoreRevision(diagramId,{revisionId:rev.id,baseRevisionId});
+                            onSaved?.(rev);
+                            setSaveState('saved');
+                            setComparison('Restored as a new revision.');
+                          } catch {setSaveState('error');setComparison('Restore failed. Check for a newer version.');}
+                        }}>Restore</button></>}
                       <span className="text-slate-500">{new Date(rev.createdAt).toLocaleString()}</span>
                       {rev.id === baseRevisionId && (
                         <span className="text-blue-600 border border-blue-200 rounded px-1">current</span>
