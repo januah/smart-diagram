@@ -24,6 +24,7 @@ import { JsonSourcePane } from '../editor/JsonSourcePane';
 import { PlaybackBar } from '../editor/PlaybackBar';
 import { ShellNav } from '../components/ShellNav';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
 import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
@@ -433,14 +434,19 @@ export function EditorPage() {
             </button>
           </div>
           <div className="flex-1 min-h-0">
-            <DiagramCanvas
-              document={visibleDocument ?? diagramDocument}
-              layout={layout}
-              showGrid={false}
-              showMiniMap={false}
-              className="w-full h-full"
-              onSelectNode={() => undefined}
-            />
+            <ErrorBoundary
+              exportDoc={diagramDocument}
+              diagramName={diagram?.name}
+            >
+              <DiagramCanvas
+                document={visibleDocument ?? diagramDocument}
+                layout={layout}
+                showGrid={false}
+                showMiniMap={false}
+                className="w-full h-full"
+                onSelectNode={() => undefined}
+              />
+            </ErrorBoundary>
           </div>
         </div>
       )}
@@ -614,24 +620,29 @@ export function EditorPage() {
           <div className="flex-1 overflow-hidden p-3">
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-0 h-full flex items-stretch">
               {useElkCanvas && diagramDocument ? (
-                <DiagramCanvas
-                  document={visibleDocument ?? diagramDocument}
-                  layout={layout}
-                  showGrid={showGrid}
-                  showMiniMap={showMiniMap && !playbackFocus.focus.length}
-                  className="w-full h-full"
-                  onSelectNode={setSelectedNodeId}
-                  onSelectionChange={setSelectedNodeIds}
-                  onNodeMoved={handleNodeMoved}
-                  onNodeResized={handleNodeResized}
-                  resolveLink={resolveLink}
-                  onDrillDown={handleDrillDown}
-                  collapsedGroups={collapsedGroups(diagram?.id ?? '')}
-                  collapsedCounts={collapsedCounts}
-                  onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
-                  fullGroups={storedDocument?.groups}
-                  playback={effectivePlayback}
-                />
+                <ErrorBoundary
+                  exportDoc={diagramDocument}
+                  diagramName={diagram?.name}
+                >
+                  <DiagramCanvas
+                    document={visibleDocument ?? diagramDocument}
+                    layout={layout}
+                    showGrid={showGrid}
+                    showMiniMap={showMiniMap && !playbackFocus.focus.length}
+                    className="w-full h-full"
+                    onSelectNode={setSelectedNodeId}
+                    onSelectionChange={setSelectedNodeIds}
+                    onNodeMoved={handleNodeMoved}
+                    onNodeResized={handleNodeResized}
+                    resolveLink={resolveLink}
+                    onDrillDown={handleDrillDown}
+                    collapsedGroups={collapsedGroups(diagram?.id ?? '')}
+                    collapsedCounts={collapsedCounts}
+                    onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
+                    fullGroups={storedDocument?.groups}
+                    playback={effectivePlayback}
+                  />
+                </ErrorBoundary>
               ) : (
                 diagramDocument ? <ReferenceCanvas /> : <div className="m-auto text-center p-6"><h2 className="font-semibold text-lg">{load.loading ? 'Opening diagram…' : 'Start your diagram'}</h2><p className="text-sm text-slate-600 mt-2">Use Add node, describe it in Generate or import a Mermaid flowchart.</p><button className="mt-4 text-blue-700" onClick={() => setImportOpen(true)}>Import flowchart</button></div>
               )}
