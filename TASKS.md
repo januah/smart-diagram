@@ -21,7 +21,7 @@ The walkthrough is complete. Remediation remains open. Start with UX-01 and reru
 ### 2. Get from a blank page to a saved result
 
 - [ ] **P1** [UX-08 Make the first diagram intentional](docs/end-user-inspection.md#ux-08-make-the-first-diagram-intentional) · Design + Web · M · FR-01/02/15
-- [ ] **P0** [UX-09 Turn a completed generation into editable work](docs/end-user-inspection.md#ux-09-turn-a-completed-generation-into-editable-work) · Editor + API · L · FR-02/03
+- [x] **P0** [UX-09 Turn a completed generation into editable work](docs/end-user-inspection.md#ux-09-turn-a-completed-generation-into-editable-work) · Editor + API · L · FR-02/03 · **2026-12-13**
 - [ ] **P1** [UX-10 Report the actual local model connection](docs/end-user-inspection.md#ux-10-report-the-actual-local-model-connection) · API + Web · M · AC-08
 - [ ] **P1** [UX-11 Respect type and edit scope](docs/end-user-inspection.md#ux-11-respect-type-and-edit-scope) · AI + API · L · FR-02/03/10/11
 - [ ] **P1** [UX-12 Show what the model will read](docs/end-user-inspection.md#ux-12-show-what-the-model-will-read) · AI + Web · M · FR-12

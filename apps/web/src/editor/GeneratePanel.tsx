@@ -5,6 +5,40 @@ import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
 import { computeDocumentDiff, summarizeDiff, type DocumentDiff } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
+import { randomUUID } from 'crypto';
+
+/** Remap a model-generated document's node/edge IDs to fresh unique IDs so the
+ *  proposal binds to the real project/diagram and doesn't carry template ids. */
+function remapProposalIds(doc: DiagramDocument): DiagramDocument {
+  const nodeMap = new Map<string, string>();
+  const edgeMap = new Map<string, string>();
+  const nodes = doc.nodes.map(n => {
+    const id = randomUUID();
+    nodeMap.set(n.id, id);
+    return { ...n, id };
+  });
+  const edges = doc.edges.map(e => {
+    const id = randomUUID();
+    edgeMap.set(e.id, id);
+    return { ...e, id, source: nodeMap.get(e.source) ?? e.source, target: nodeMap.get(e.target) ?? e.target };
+  });
+  const groups = doc.groups?.map(g => {
+    const id = randomUUID();
+    nodeMap.set(g.id, id);
+    return { ...g, id };
+  }) ?? [];
+  const pins = doc.layout.pins.map(p => ({
+    ...p,
+    nodeId: nodeMap.get(p.nodeId ?? '') ?? p.nodeId ?? '',
+  }));
+  return {
+    ...doc,
+    nodes,
+    edges,
+    groups,
+    layout: { ...doc.layout, pins },
+  };
+}
 
 /** Proposal preview state: the diff plus the snapshot needed to reject back. */
 interface ProposalDiff {
@@ -256,7 +290,10 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               setError('The result is empty or has a different type. Retry with a more specific prompt.');
               return;
             }
-            setProposal({...next,attachmentIds:Object.keys(included)});
+            // UX-09: Remap template IDs to fresh unique IDs so the proposal
+            // binds to the actual project/diagram, not the template.
+            const proposal = remapProposalIds(next);
+            setProposal({...proposal,attachmentIds:Object.keys(included)});
             setTab('generate');
           }
         },
@@ -347,15 +384,22 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     }
   };
 
-  /** FR-10/AC-04: accept the previewed proposal as a new revision. */
+  /** FR-10/AC-04: accept the previewed proposal as a new revision.
+   *  UX-09: The proposal already has remapped IDs (from remapProposalIds),
+   *  so we just need to bind the project/diagram references. */
   const applyProposalNow = async () => {
     if (!diagramId || !proposal || !diagram || !project || applying) return;
     if (!proposalDiff && base.current && !window.confirm('Replace this diagram with the reviewed result? The current revision will be retained.')) return;
     setApplying(true);
     setError(null);
     try {
-      await api.applyProposal(diagramId, { baseRevisionId:base.current, document: {...proposal,
-        project: {id:project.id,name:project.name}, diagram:{...proposal.diagram,id:diagramId,name:diagram.name}} });
+      // Bind the proposal to the actual project/diagram (UX-09)
+      const boundDocument = {
+        ...proposal,
+        project: { id: project.id, name: project.name },
+        diagram: { ...proposal.diagram, id: diagramId, name: diagram.name },
+      };
+      await api.applyProposal(diagramId, { baseRevisionId: base.current, document: boundDocument });
       setProposal(null);
       setProposalDiff(null);
       await refresh();
