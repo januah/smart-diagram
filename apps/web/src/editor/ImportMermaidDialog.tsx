@@ -24,8 +24,8 @@ interface ImportMermaidDialogProps {
  * the user can apply it, so an unparseable paste can never overwrite a saved
  * diagram.
  *
- * UX-07: Show removals, offer "Import as copy", wait for save before updating,
- * and retain pasted text on failure.
+ * UX-07: Show removals, wait for save before updating, and retain pasted text
+ * on failure.
  */
 export function ImportMermaidDialog({
   open,
@@ -38,7 +38,6 @@ export function ImportMermaidDialog({
   onApply,
 }: ImportMermaidDialogProps) {
   const [text, setText] = useState('');
-  const [importMode, setImportMode] = useState<'replace' | 'copy'>('replace');
   const [applying, setApplying] = useState(false);
 
   const parsed = useMemo(() => {
@@ -54,15 +53,8 @@ export function ImportMermaidDialog({
   const warnings = parsed && 'warnings' in parsed ? parsed.warnings : [];
   const parseError = parsed && 'error' in parsed ? parsed.error : null;
 
-  /** Detect nodes in the import that don't exist in the current document. */
-  const existingNodeIds = useMemo(() => new Set(existingNodes ?? []), [existingNodes]);
-  const removedNodes = useMemo(() => {
-    if (!document || !existingNodes) return [];
-    return document.nodes.filter(n => !existingNodeIds.has(n.id));
-  }, [document, existingNodes, existingNodeIds]);
-
   /** Detect nodes in the current document that won't appear in the import. */
-  const addedNodes = useMemo(() => {
+  const lostNodes = useMemo(() => {
     if (!document || !existingNodes) return [];
     const importedIds = new Set(document.nodes.map(n => n.id));
     return existingNodes.filter(id => !importedIds.has(id));
@@ -75,7 +67,6 @@ export function ImportMermaidDialog({
       const success = await onApply(document, warnings);
       if (success) {
         setText('');
-        setImportMode('replace');
         onClose();
       }
       // On failure: retain pasted text for retry
@@ -145,44 +136,19 @@ export function ImportMermaidDialog({
                 </div>
               )}
 
-              {/* UX-07: Show removals (nodes in current doc that won't appear in import) */}
-              {addedNodes.length > 0 && importMode === 'replace' && (
+              {/* UX-07: Show nodes that will be lost (in current doc but not in import) */}
+              {lostNodes.length > 0 && (
                 <div className="border border-amber-200 bg-amber-50 rounded px-3 py-2 mt-2">
                   <p className="font-medium text-amber-800 flex items-center gap-1.5 mb-1">
-                    <Info className="w-3.5 h-3.5" /> Will remove {addedNodes.length} node(s) from current document
+                    <Info className="w-3.5 h-3.5" /> Will lose {lostNodes.length} node(s) from current document
                   </p>
                   <ul className="space-y-0.5 text-amber-700">
-                    {addedNodes.map((id, i) => (
+                    {lostNodes.map((id, i) => (
                       <li key={i}>· Node id: {id}</li>
                     ))}
                   </ul>
-                  <p className="text-amber-600 mt-1">
-                    Consider using "Import as copy" below to keep your existing nodes.
-                  </p>
                 </div>
               )}
-
-              {/* UX-07: Show nodes being replaced (nodes in import that don't exist in current) */}
-              {removedNodes.length > 0 && (
-                <div className="border border-blue-200 bg-blue-50 rounded px-3 py-2 mt-2">
-                  <p className="font-medium text-blue-800 flex items-center gap-1.5 mb-1">
-                    <Info className="w-3.5 h-3.5" /> {removedNodes.length} new node(s) will be added
-                  </p>
-                </div>
-              )}
-
-              {/* UX-07: Import mode selector */}
-              <div className="mt-2 flex items-center gap-2">
-                <label className="text-xs text-slate-600">Import mode:</label>
-                <select
-                  value={importMode}
-                  onChange={(e) => setImportMode(e.target.value as 'replace' | 'copy')}
-                  className="text-xs rounded border border-slate-200 px-2 py-1 bg-white"
-                >
-                  <option value="replace">Replace current document</option>
-                  <option value="copy">Import as copy (append nodes)</option>
-                </select>
-              </div>
             </div>
           )}
         </div>
@@ -199,7 +165,7 @@ export function ImportMermaidDialog({
             disabled={!document?.nodes.length || applying}
             className="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {applying ? 'Importing...' : importMode === 'copy' ? 'Import as copy' : 'Apply as new revision'}
+            {applying ? 'Importing...' : 'Apply as new revision'}
           </button>
         </div>
       </div>

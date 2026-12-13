@@ -358,19 +358,26 @@ export function EditorPage() {
   /** Commit an imported Mermaid document as a new revision (FR-16). The parser
    *  has already schema-validated it; updateDocument records the previous state
    *  on the undo stack, so an import is reversible like any other edit. Loss
-   *  warnings are surfaced through the store's load error channel. */
+   *  warnings are surfaced through the store's load error channel.
+   *
+   *  UX-07: Return a Promise so the dialog can wait for save completion and
+   *  retain pasted text on failure. */
   const handleMermaidImport = useCallback(
-    (document: DiagramDocument, warnings: string[]) => {
+    async (document: DiagramDocument, warnings: string[]): Promise<boolean> => {
+      const success = await updateDocument(diagram?.id ?? document.diagram.id, document);
       setImportOpen(false);
-      void updateDocument(diagram?.id ?? document.diagram.id, document);
       if (warnings.length > 0) {
         // The dialog is closed; report the dropped semantics where the user
         // already looks for problems (the diagnostics dock).
         console.warn(`Mermaid import dropped ${warnings.length} semantic field(s):\n- ${warnings.join('\n- ')}`);
       }
+      return success;
     },
     [diagram?.id, updateDocument],
   );
+
+  /** Derive the current document's node ids for loss detection (UX-07). */
+  const existingNodeIds = useMemo(() => diagramDocument?.nodes.map(n => n.id) ?? [], [diagramDocument]);
 
   /** Re-layout: drop all user pins so ELK recomputes every position. */
   const handleRelayout = () => {
@@ -417,6 +424,7 @@ export function EditorPage() {
         projectName={project?.name ?? ''}
         diagramId={diagram?.id ?? ''}
         diagramName={diagram?.name ?? 'Imported'}
+        existingNodes={existingNodeIds}
         onClose={() => setImportOpen(false)}
         onApply={handleMermaidImport}
       />

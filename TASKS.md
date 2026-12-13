@@ -16,7 +16,7 @@ The walkthrough is complete. Remediation remains open. Start with UX-01 and reru
 - [x] **P0** [UX-04 Prevent older drafts from replacing newer work](docs/end-user-inspection.md#ux-04-prevent-older-drafts-from-replacing-newer-work) · Web + API · L · FR-07/09/10 · **2026-12-13**
 - [x] **P0** [UX-05 Make presentation and dialogs safe](docs/end-user-inspection.md#ux-05-make-presentation-and-dialogs-safe) · Web · S · FR-04/14 · **2026-12-13**
 - [x] **P0** [UX-06 Restore backups containing files](docs/end-user-inspection.md#ux-06-restore-backups-containing-files) · Storage · M · PRD §8 · **2026-12-13**
-- [ ] **P0** [UX-07 Block destructive Mermaid imports](docs/end-user-inspection.md#ux-07-block-destructive-mermaid-imports) · Editor · M · FR-16
+- [x] **P0** [UX-07 Block destructive Mermaid imports](docs/end-user-inspection.md#ux-07-block-destructive-mermaid-imports) · Editor · M · FR-16 · **2026-12-13**
 
 ### 2. Get from a blank page to a saved result
 
