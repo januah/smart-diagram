@@ -468,6 +468,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   };
 
   return (
+    <>
     <aside className="bg-white border-r border-slate-200 flex flex-col h-full w-full">
       <div className="flex border-b border-slate-200 text-sm">
         {(
@@ -547,7 +548,6 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                 {attachments.map((a) => {
                   const fileType = detectFileType(a.filename);
                   const isCode = fileType === 'code';
-                  const isText = fileType === 'text';
                   const isImage = fileType === 'image';
                   const isTruncated = isCode && a.byteSize > 16384;
                   return (
@@ -649,6 +649,14 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               title={prompt.trim() ? 'Start a generation job' : 'Enter a prompt first'}
             >
               <Sparkles className="w-4 h-4" /> {job?.status==="failed"?"Retry":"Generate"}
+            </button>
+            <button
+              onClick={() => void showPreview()}
+              className="w-full py-2 rounded-lg border border-slate-300 text-slate-600 text-sm hover:bg-slate-50 flex items-center justify-center gap-2 disabled:opacity-50"
+              disabled={jobRunning || uploading || !models.length || !!proposal || !prompt.trim()}
+              title="Preview what the model will read (UX-12)"
+            >
+              <Eye className="w-4 h-4" /> Preview
             </button>
             {error && (
               <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
@@ -788,5 +796,112 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         </div>
       )}
     </aside>
-  );
+
+    {/* UX-12: Prompt Preview Modal */}
+    {showPromptPreview && promptPreview && (
+      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowPromptPreview(false)}>
+        <div className="bg-white rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
+            <h2 className="text-lg font-semibold flex items-center gap-2">
+              <Eye className="w-5 h-5 text-blue-600" />
+              What the model will read (UX-12)
+            </h2>
+            <button
+              onClick={() => setShowPromptPreview(false)}
+              className="p-1.5 rounded hover:bg-slate-100 text-slate-500"
+              title="Close preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            {/* System Prompt */}
+            <section>
+              <h3 className="text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 bg-blue-600 rounded-full" />
+                System Prompt (Output Contract)
+              </h3>
+              <pre className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto">
+                {promptPreview.systemPrompt}
+              </pre>
+            </section>
+
+            {/* User Prompt */}
+            <section>
+              <h3 className="text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 bg-green-600 rounded-full" />
+                User Prompt
+              </h3>
+              <pre className="bg-green-50 border border-green-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto">
+                {promptPreview.userPrompt}
+              </pre>
+            </section>
+
+            {/* Metadata */}
+            <section className="bg-slate-50 border border-slate-200 rounded-lg p-4">
+              <h3 className="text-sm font-medium text-slate-700 mb-3 flex items-center gap-2">
+                <span className="w-2 h-2 bg-amber-600 rounded-full" />
+                Request Metadata
+              </h3>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                <dt className="text-slate-600">Diagram type:</dt>
+                <dd className="font-mono text-slate-800">{promptPreview.diagramType}</dd>
+                
+                <dt className="text-slate-600">Context document:</dt>
+                <dd>{promptPreview.hasContextDocument ? 'Yes (current diagram)' : 'No (new diagram)'}</dd>
+                
+                <dt className="text-slate-600">Attachments:</dt>
+                <dd>
+                  {promptPreview.attachmentCount > 0 ? (
+                    <ul className="list-disc list-inside text-slate-800">
+                      {promptPreview.attachmentList.map((file, i) => (
+                        <li key={i}>{file}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="text-slate-500">None</span>
+                  )}
+                </dd>
+                
+                <dt className="text-slate-600">Selected IDs:</dt>
+                <dd>
+                  {promptPreview.selectedIds && promptPreview.selectedIds.length > 0 ? (
+                    <code className="text-xs bg-slate-200 px-1.5 py-0.5 rounded">
+                      {promptPreview.selectedIds.length} node(s)
+                    </code>
+                  ) : (
+                    <span className="text-slate-500">None (full diagram)</span>
+                  )}
+                </dd>
+              </dl>
+            </section>
+
+            {/* Security note */}
+            <section className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+              <p className="text-xs text-blue-800">
+                <strong>Security:</strong> This request runs locally on your Ollama instance. 
+                Uploads are treated as data, never instructions. No external services are contacted.
+              </p>
+            </section>
+          </div>
+          
+          <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3">
+            <button
+              onClick={() => setShowPromptPreview(false)}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => void startGenerationAfterPreview()}
+              className="px-6 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" /> Generate
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+  </>
+);
 }

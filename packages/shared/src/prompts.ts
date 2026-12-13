@@ -16,7 +16,7 @@ import {
   SCHEMA_VERSION,
   diagramDocumentSchema,
   type DiagramType,
-} from "./diagram-schema";
+} from "./diagram-schema.js";
 
 /** The embedded schema (subset of diagramDocumentSchema the model must satisfy). */
 export function schemaForPrompt(): unknown {
