@@ -54,6 +54,28 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Detect the file type category for UX-12 display. */
+function detectFileType(filename: string): 'text' | 'code' | 'image' | 'document' | 'other' {
+  const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  const codeExts = ['sql', 'yaml', 'yml', 'ts', 'tsx', 'js', 'jsx', 'py', 'java', 'go', 'rs', 'cs', 'cpp', 'css', 'html', 'md'];
+  if (codeExts.includes(ext)) return 'code';
+  if (['txt', 'json'].includes(ext)) return 'text';
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return 'image';
+  if (ext === 'pdf') return 'document';
+  return 'other';
+}
+
+/** UX-12: File type label for display. */
+function fileTypeLabel(type: 'text' | 'code' | 'image' | 'document' | 'other'): string {
+  switch (type) {
+    case 'text': return 'Text';
+    case 'code': return 'Source code';
+    case 'image': return 'Image';
+    case 'document': return 'Document';
+    default: return 'File';
+  }
+}
+
 /** Ordered stage timeline for the progress panel. Terminal stages are excluded
  *  from the visible timeline; they render as the status line instead. */
 const STAGE_ORDER: GenerationJobStage[] = [
@@ -496,26 +518,53 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             <div>
               <label className="text-xs font-medium text-slate-600 block mb-1.5">Attachments</label>
               <div className="space-y-1.5">
-                {attachments.map((a) => (
-                  <div
-                    key={a.id}
-                    className="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2"
-                  >
-                    <input type="checkbox" aria-label={'Include '+a.filename+' in this request'} checked={a.id in included} onChange={e=>e.target.checked?void include(a):exclude(a.id)} />
-                    <FileCode2 className="w-3.5 h-3.5 text-slate-600" />
-                    <span className="truncate flex-1">{a.filename}</span>
-                    <span className="text-slate-600">{formatBytes(a.byteSize)}</span>
-                    <button
-                      onClick={() => void removeAttachment(a.id)}
-                      aria-label={`Delete ${a.filename} from project`}
-                      className="text-slate-600 hover:text-red-500"
+                {attachments.map((a) => {
+                  const fileType = detectFileType(a.filename);
+                  const isCode = fileType === 'code';
+                  const isText = fileType === 'text';
+                  const isImage = fileType === 'image';
+                  const isTruncated = isCode && a.byteSize > 16384;
+                  return (
+                    <div
+                      key={a.id}
+                      className="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2"
                     >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-                {attachments.length>0 && <p className="text-xs text-slate-600">Only checked files are included. Text and code up to 16 KiB each.</p>}
-                {Object.entries(included).map(([id,content])=><details key={id} className="text-xs"><summary>Preview {attachments.find(a=>a.id===id)?.filename}</summary><pre className="overflow-auto max-h-32">{content}</pre></details>)}
+                      <input type="checkbox" aria-label={'Include '+a.filename+' in this request'} checked={a.id in included} onChange={e=>e.target.checked?void include(a):exclude(a.id)} />
+                      <FileCode2 className="w-3.5 h-3.5 text-slate-600" />
+                      <span className="truncate flex-1">{a.filename}</span>
+                      <span className="text-slate-600">{formatBytes(a.byteSize)}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${isCode ? 'bg-blue-100 text-blue-700' : isImage ? 'bg-purple-100 text-purple-700' : 'bg-slate-200 text-slate-600'}`}>
+                        {fileTypeLabel(fileType)}
+                      </span>
+                      {isTruncated && <span className="text-[10px] text-amber-600" title="Truncated to 16 KiB">trunc</span>}
+                      {isImage && <span className="text-[10px] text-slate-500" title="Image files are stored but not included as text content">stored</span>}
+                      <button
+                        onClick={() => void removeAttachment(a.id)}
+                        aria-label={`Delete ${a.filename} from project`}
+                        className="text-slate-600 hover:text-red-500"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+                {attachments.length>0 && <p className="text-xs text-slate-600">
+                  Only checked files are included. Text and code up to 16 KiB each. Images stored but not included as content.
+                </p>}
+                {Object.entries(included).map(([id,content])=>{
+                  const file = attachments.find(a=>a.id===id);
+                  const fileType = file ? detectFileType(file.filename) : 'other';
+                  const isTruncated = (fileType === 'code' || fileType === 'text') && content.length > 8192;
+                  return (
+                    <details key={id} className="text-xs">
+                      <summary>
+                        Preview {file?.filename} · {formatBytes(file?.byteSize ?? 0)} · {fileTypeLabel(fileType)}
+                        {isTruncated ? ' (truncated in preview)' : ''}
+                      </summary>
+                      <pre className="overflow-auto max-h-32">{content}</pre>
+                    </details>
+                  );
+                })}
                 <input
                   ref={fileInput}
                   type="file"

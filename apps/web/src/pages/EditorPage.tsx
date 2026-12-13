@@ -81,6 +81,15 @@ export function EditorPage() {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
   const [importOpen, setImportOpen] = useState(() => location.search === "?import");
+  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
+  const [narrowScreen, setNarrowScreen] = useState(false);
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
+  const [narrowScreen, setNarrowScreen] = useState(false);
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
+  const [narrowScreen, setNarrowScreen] = useState(false);
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
   // FR-14 guided playback: the canvas focus contract. `seq` increments on every
   // scene change so the canvas effect can distinguish a new scene from a rerender.
   const [playbackFocus, setPlaybackFocus] = useState<{ seq: number; focus: string[]; highlight: string[]; reducedMotion: boolean }>({
