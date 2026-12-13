@@ -521,6 +521,40 @@ function buildOrthogonalPath(points: { x: number; y: number }[]): string {
   return path;
 }
 
+/** Find the midpoint of an orthogonal polyline path. For multi-segment paths
+ *  (common in architecture diagrams), the label must sit at the geometric center
+ *  of the entire path, not at the midpoint of the first segment. */
+function findPathMidpoint(points: { x: number; y: number }[]): { x: number; y: number } {
+  if (points.length < 2) return { x: 0, y: 0 };
+  // Compute total length of all segments
+  let totalLength = 0;
+  const segmentLengths: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i].x - points[i - 1].x;
+    const dy = points[i].y - points[i - 1].y;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    segmentLengths.push(len);
+    totalLength += len;
+  }
+  const halfLength = totalLength / 2;
+  // Walk segments to find where the midpoint falls
+  let accumulated = 0;
+  for (let i = 0; i < segmentLengths.length; i++) {
+    if (accumulated + segmentLengths[i] >= halfLength) {
+      // Midpoint is within this segment
+      const remaining = halfLength - accumulated;
+      const ratio = segmentLengths[i] > 0 ? remaining / segmentLengths[i] : 0;
+      return {
+        x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
+        y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
+      };
+    }
+    accumulated += segmentLengths[i];
+  }
+  // Fallback: return last point
+  return points[points.length - 1];
+}
+
 function OrthogonalEdge(props: EdgeProps) {
   const { id, source, target, data, style: edgeStyle, selected, markerEnd } = props;
   const points = (data as { points?: { x: number; y: number }[] } | undefined)?.points ?? [];
@@ -530,6 +564,9 @@ function OrthogonalEdge(props: EdgeProps) {
   // rides on data.sceneHighlight instead.
   const sceneHighlight = (data as { sceneHighlight?: boolean } | undefined)?.sceneHighlight === true;
   const stroke = selected ? TOKEN.selected : TOKEN.connector;
+  // UX-14: Position label at the true midpoint of the entire path, not just the
+  // first segment. Multi-segment orthogonal paths can have many elbows.
+  const midPoint = findPathMidpoint(points);
   return (
     <g className={sceneHighlight && !data?.reducedMotion ? 'sd-playback-edge' : undefined} data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
       <path
@@ -541,7 +578,7 @@ function OrthogonalEdge(props: EdgeProps) {
         markerEnd={markerEnd}
         style={edgeStyle}
       />
-      {props.label && points.length>1 && <text x={(points[0].x+points[1].x)/2} y={(points[0].y+points[1].y)/2-5} fontSize={11} textAnchor="middle" fill="#334155">{props.label}</text>}
+      {props.label && points.length>1 && <text x={midPoint.x} y={midPoint.y-5} fontSize={11} textAnchor="middle" fill="#334155">{props.label}</text>}
     </g>
   );
 }
