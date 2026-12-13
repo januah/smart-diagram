@@ -103,7 +103,7 @@ export function DashboardPage() {
   const {
     projects,
     diagrams,
-    models,
+    models, connection, refresh,
     load,
     createProject,
     renameProject,
@@ -174,46 +174,15 @@ export function DashboardPage() {
     void runAction(() => deleteDiagram(diagram.id));
   };
 
-  const handleNewProject = () => {
-    const name = window.prompt('Project name');
-    if (name === null) return;
-    void runAction(async () => {
-      const project = await createProject(name.trim() || 'Untitled project');
-      const diagram = await createDiagram(project.id, 'Untitled diagram', 'architecture');
-      navigate(`/diagrams/${diagram.id}`);
-    });
+  const [creation, setCreation] = useState<{mode:string, template?:string, name:string} | null>(null);
+  const [target,setTarget] = useState('');
+  const openCreate = (mode:string, name='', template?:string) => {
+    setTarget(mode === 'Project' ? '' : projects[0]?.id ?? '');
+    setActionError(null);
+    setCreation({mode, name, template});
   };
-
-  const handleNewDiagram = () => {
-    if (projects.length === 0) {
-      // No project to choose from — create one implicitly.
-      void runAction(async () => {
-        const project = await createProject('Untitled project');
-        const diagram = await createDiagram(project.id, 'Untitled diagram', 'architecture');
-        navigate(`/diagrams/${diagram.id}`);
-      });
-      return;
-    }
-    // Let the user pick the target project instead of silently using projects[0].
-    const options = projects
-      .map((p, i) => `${i + 1}. ${p.name} (${p.diagramCount} diagram${p.diagramCount === 1 ? '' : 's'})`)
-      .join('\n');
-    const answer = window.prompt(
-      `Which project should the new diagram go in?\n\n${options}\n\nEnter a number (1–${projects.length}):`,
-      '1',
-    );
-    if (answer === null) return;
-    const index = Number(answer.trim()) - 1;
-    const target = Number.isInteger(index) && index >= 0 && index < projects.length ? projects[index] : undefined;
-    if (!target) {
-      setActionError(`Enter a number between 1 and ${projects.length}.`);
-      return;
-    }
-    void runAction(async () => {
-      const diagram = await createDiagram(target.id, 'Untitled diagram', 'architecture');
-      navigate(`/diagrams/${diagram.id}`);
-    });
-  };
+  const handleNewProject = () => openCreate('Project');
+  const handleNewDiagram = () => openCreate('Generate');
 
   return (
     <main className="max-w-6xl mx-auto px-6 py-8">
@@ -246,6 +215,35 @@ export function DashboardPage() {
         </button>
       </div>
 
+      {creation && <dialog aria-labelledby="create-title" ref={d=>{if(d && !d.open)d.showModal();}} onCancel={e=>{if(busy)e.preventDefault();else setCreation(null);}}
+        className="m-auto w-[26rem] rounded-2xl shadow-xl p-6 backdrop:bg-slate-900/40">
+        <form className="space-y-4 text-sm" onSubmit={e=>{
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          void runAction(async ()=>{
+            const projectId = target || (await createProject(String(data.get('project')).trim())).id;
+            setTarget(projectId);
+            if(creation.mode==='Project'){setCreation(null);return;}
+            const name=creation.name.trim();
+            const item=creation.template ? await createDiagramFromTemplate(projectId,creation.template,name) : await createDiagram(projectId,name,'architecture');
+            setCreation(null);
+            navigate('/diagrams/'+item.id+(creation.mode==='Import'?'?import':creation.mode==='Blank'?'?blank':''));
+          });
+        }}>
+          <h2 id="create-title" className="font-semibold text-lg">{creation.mode==='Project'?'New project':'New diagram'}</h2>
+          {creation.mode!=='Project' && <label className="block">Project<select value={target} onChange={e=>setTarget(e.target.value)} className="block w-full border p-2 mt-1 rounded-lg">
+            {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}<option value="">Create a project…</option>
+          </select></label>}
+          {!target && <label className="block">Project name<input required pattern=".*\S.*" name="project" className="block w-full border rounded-lg mt-1 p-2"/></label>}
+          {creation.mode!=='Project' && <>
+            <label className="block">Diagram name<input required pattern=".*\S.*" className="block w-full border rounded-lg mt-1 p-2" value={creation.name} onChange={e=>setCreation({...creation,name:e.target.value})}/></label>
+            {creation.template ? <p>Starting from the selected template</p> : <div className="flex gap-2">{['Generate','Blank','Import','Template'].map(mode=><button type="button" key={mode} aria-pressed={creation.mode===mode} className="border rounded-lg px-2 py-1 aria-pressed:bg-blue-600 aria-pressed:text-white" onClick={()=>{if(mode==='Template'){setCreation(null);document.querySelector('[data-testid=template-gallery]')?.scrollIntoView();}else setCreation({...creation,mode});}}>{mode}</button>)}</div>}
+          </>}
+          {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
+          <div className="flex justify-end gap-4"><button type="button" disabled={busy} onClick={()=>setCreation(null)}>Cancel</button><button disabled={busy} className="bg-blue-600 text-white px-4 py-2 rounded-lg">{busy?'Creating…':'Create'}</button></div>
+        </form>
+      </dialog>}
+      {load.error && <button onClick={()=>void refresh()}>Retry loading projects</button>}
       {(load.error || actionError) && (
         <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
           {actionError ?? load.error}
@@ -256,10 +254,7 @@ export function DashboardPage() {
         <TemplateGallery
           projects={projects}
           busy={busy}
-          onUse={async (templateId, projectId) => {
-            const diagram = await createDiagramFromTemplate(projectId, templateId);
-            navigate(`/diagrams/${diagram.id}`);
-          }}
+          onUse={async (templateId, name) => openCreate('Template',name,templateId)}
         />
       </div>
 
@@ -340,8 +335,8 @@ export function DashboardPage() {
             </h2>
             <div className="bg-white rounded-xl border border-slate-200 p-4 text-sm space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Endpoint</span>
-                <code className="text-xs bg-slate-100 rounded px-1.5 py-0.5">127.0.0.1:11434</code>
+                <span className="text-slate-500">Connection</span>
+                <code className="text-xs bg-slate-100 rounded px-1.5 py-0.5">{connection}</code>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-500">Installed models</span>

@@ -86,7 +86,7 @@ export interface UpdateDiagramRequest {
 export interface SaveRevisionRequest {
   document?: DiagramDocument;
   /** Optimistic concurrency: the revision the client loaded. 409 when stale. */
-  baseRevisionId?: string;
+  baseRevisionId?: string | null;
   changeSummary?: string;
   source?: string;
 }
@@ -111,7 +111,7 @@ export interface RefineRequest {
 /** POST /diagrams/:id/apply body (PRD §8: apply validated proposal atomically). */
 export interface ApplyRequest {
   document?: DiagramDocument;
-  baseRevisionId?: string;
+  baseRevisionId?: string | null;
 }
 
 /** POST /diagrams/:id/restore body (restore a historical revision). */
@@ -409,6 +409,12 @@ export const getModels = (): Promise<OllamaModelDetail[]> =>
   );
 
 /** GET /settings — read allowed settings. */
+export const previewAttachment = (project:string,id:string): Promise<{text:string}> =>
+  request('/projects/'+encodeURIComponent(project)+'/attachments/'+encodeURIComponent(id)+'/preview');
+
+export const testConnection = (ollamaUrl: string): Promise<{count:number}> =>
+  request('/ollama/test', { method:'POST', body:JSON.stringify({ollamaUrl}) });
+
 export const getSettings = (): Promise<AppSettings> => request('/settings');
 
 /** PATCH /settings — update allowed settings. */

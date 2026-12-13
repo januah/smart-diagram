@@ -36,8 +36,8 @@ function both(method: "get" | "post" | "patch" | "delete", suffix: string, handl
 const probing = new Map<string, Promise<void>>();
 
 function backgroundProbe(model: string): void {
-  if (probing.has(model) || getCachedProbe(model)) return;
-  const p = probeModel(model)
+  if (probing.has(model) || getCachedProbe(model, getSettings().ollamaUrl)) return;
+  const p = probeModel(model, getSettings().ollamaUrl)
     .then(() => undefined)
     .catch(() => undefined)
     .finally(() => probing.delete(model));
@@ -46,10 +46,10 @@ function backgroundProbe(model: string): void {
 
 const handleModels = async (_req: Request, res: Response): Promise<void> => {
   try {
-    const { models } = await listModels(undefined, 5_000);
     const settings = getSettings();
+    const { models } = await listModels(settings.ollamaUrl, 5_000);
     const detail: OllamaModelDetail[] = models.map((m) => {
-      const probe = getCachedProbe(m.name);
+      const probe = getCachedProbe(m.name, settings.ollamaUrl);
       return {
         name: m.name,
         size: m.size,
@@ -72,12 +72,29 @@ const handleModels = async (_req: Request, res: Response): Promise<void> => {
     res.json({ available: true, url: settings.ollamaUrl, models: detail });
   } catch {
     res.status(503).json({
-      error: { code: "ollama_unavailable", message: `Cannot reach Ollama at ${env.ollamaUrl}` },
+      error: { code: "ollama_unavailable", message: `Cannot reach Ollama at ${getSettings().ollamaUrl}` },
     });
   }
 };
 
 both("get", "/ollama/models", handleModels);
+
+both("post", "/ollama/test", async (req, res) => {
+  try {
+    const url = new URL(req.body?.ollamaUrl);
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    if ((!local && url.origin !== new URL(env.ollamaUrl).origin) ||
+        !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
+        url.pathname !== "/" || url.search || url.hash) {
+      res.status(400).json({error:{code:"invalid_url", message:"Use a local Ollama server."}});
+      return;
+    }
+    const {models} = await listModels(url.origin);
+    res.json({count: models.length});
+  } catch {
+    res.status(503).json({error:{code:"unavailable", message:"Check the server address and port."}});
+  }
+});
 
 both("get", "/ollama/capabilities", async (_req: Request, res: Response) => {
   const settings = getSettings();

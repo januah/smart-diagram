@@ -56,12 +56,12 @@ function validateProbeOutput(parsed: unknown): { valid: boolean; errors: { path:
 const cache = new Map<string, ProbeResult>();
 const inFlight = new Map<string, Promise<ProbeResult>>();
 
-export function getCachedProbe(model: string): ProbeResult | undefined {
-  return cache.get(model);
+export function getCachedProbe(model: string, url = env.ollamaUrl): ProbeResult | undefined {
+  return cache.get(url + "/" + model);
 }
 
 export function hasCachedProbe(model: string): boolean {
-  return cache.has(model);
+  return getCachedProbe(model) !== undefined;
 }
 
 /**
@@ -70,9 +70,10 @@ export function hasCachedProbe(model: string): boolean {
  * recorded and returned so callers stay resilient.
  */
 export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult> {
-  const existing = cache.get(model);
+  const key = (baseUrl ?? env.ollamaUrl) + "/" + model;
+  const existing = cache.get(key);
   if (existing) return Promise.resolve(existing);
-  const pending = inFlight.get(model);
+  const pending = inFlight.get(key);
   if (pending) return pending;
 
   const p = (async (): Promise<ProbeResult> => {
@@ -108,7 +109,7 @@ export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult
           error: "model output was not valid JSON",
           probedAt: new Date().toISOString(),
         };
-        cache.set(model, result);
+        cache.set(key, result);
         return result;
       }
 
@@ -124,7 +125,7 @@ export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult
         error: validation.valid ? undefined : validation.errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`).join("; "),
         probedAt: new Date().toISOString(),
       };
-      cache.set(model, result);
+      cache.set(key, result);
       return result;
     } catch (err) {
       const result: ProbeResult = {
@@ -133,22 +134,22 @@ export function probeModel(model: string, baseUrl?: string): Promise<ProbeResult
         error: err instanceof Error ? err.message : String(err),
         probedAt: new Date().toISOString(),
       };
-      cache.set(model, result);
+      cache.set(key, result);
       return result;
     } finally {
       clearTimeout(timer);
-      inFlight.delete(model);
+      inFlight.delete(key);
     }
   })();
 
-  inFlight.set(model, p);
+  inFlight.set(key, p);
   return p;
 }
 
 /** Merge cached probe state onto a plain model list (no new probing). */
 export function withProbeState(models: { name: string; size?: number }[]): OllamaModelDetail[] {
   return models.map((m) => {
-    const p = cache.get(m.name);
+    const p = getCachedProbe(m.name);
     return {
       name: m.name,
       size: m.size,

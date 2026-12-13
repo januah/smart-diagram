@@ -15,6 +15,7 @@ import {
   Undo2,
   Waypoints,
 } from 'lucide-react';
+import { GraphTools } from '../editor/GraphTools';
 import { ExportMenu } from '../editor/ExportMenu';
 import { GeneratePanel } from '../editor/GeneratePanel';
 import { ImportMermaidDialog } from '../editor/ImportMermaidDialog';
@@ -46,7 +47,7 @@ export function EditorPage() {
   const {
     getDiagram,
     getDocument,
-    updateDocument,
+    updateDocument, saveStatus,
     refresh,
     undoDocument,
     redoDocument,
@@ -63,9 +64,10 @@ export function EditorPage() {
   const storedDocument = getDocument(id ?? '') ?? null;
   // Collapse state hides descendant content on the canvas only; edits below all
   // operate on the stored document so nothing is lost when a group expands.
-  const diagramDocument = viewDocument(id ?? '') ?? storedDocument;
-  const layout = useElkLayout(diagramDocument);
-  const [leftOpen, setLeftOpen] = useState(true);
+  const diagramDocument = storedDocument;
+  const visibleDocument = viewDocument(id ?? '') ?? storedDocument;
+  const layout = useElkLayout(visibleDocument);
+  const [leftOpen, setLeftOpen] = useState(location.search !== '?blank');
   const [rightOpen, setRightOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
@@ -74,7 +76,7 @@ export function EditorPage() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(() => location.search === "?import");
   // FR-14 guided playback: the canvas focus contract. `seq` increments on every
   // scene change so the canvas effect can distinguish a new scene from a rerender.
   const [playbackFocus, setPlaybackFocus] = useState<{ seq: number; focus: string[]; highlight: string[]; reducedMotion: boolean }>({
@@ -84,6 +86,7 @@ export function EditorPage() {
     reducedMotion: false,
   });
   const [playbackReducedMotion, setPlaybackReducedMotion] = useState(false);
+  const effectivePlayback = useMemo(()=>({...playbackFocus,reducedMotion:playbackReducedMotion}),[playbackFocus,playbackReducedMotion]);
   const presentingRef = useRef(false);
   presentingRef.current = presenting;
   const deleteNodesRef = useRef<(ids: string[]) => void>(() => {});
@@ -107,6 +110,7 @@ export function EditorPage() {
         setPresenting(false);
         return;
       }
+      if (presentingRef.current || document.querySelector('dialog[open]') || target?.tagName === 'SELECT') return;
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeIds.length > 0) {
         e.preventDefault();
         deleteNodesRef.current(selectedNodeIds);
@@ -140,7 +144,7 @@ export function EditorPage() {
       if (!diagramDocument) return;
       const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
       if (Number.isFinite(x) && Number.isFinite(y)) {
-        pins.push({ nodeId, x, y });
+        pins.push({ ...diagramDocument.layout.pins.find(p=>p.nodeId===nodeId), nodeId, x, y });
       }
       const next: DiagramDocument = {
         ...diagramDocument,
@@ -158,7 +162,7 @@ export function EditorPage() {
       if (!diagramDocument) return;
       const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
       if (width > 0 && height > 0) {
-        pins.push({ nodeId, width, height });
+        pins.push({ ...diagramDocument.layout.pins.find(p=>p.nodeId===nodeId), nodeId, width, height });
       }
       const next: DiagramDocument = {
         ...diagramDocument,
@@ -356,9 +360,8 @@ export function EditorPage() {
         // already looks for problems (the diagnostics dock).
         console.warn(`Mermaid import dropped ${warnings.length} semantic field(s):\n- ${warnings.join('\n- ')}`);
       }
-      void refresh();
     },
-    [diagram?.id, updateDocument, refresh],
+    [diagram?.id, updateDocument],
   );
 
   /** Re-layout: drop all user pins so ELK recomputes every position. */
@@ -430,7 +433,7 @@ export function EditorPage() {
           </div>
           <div className="flex-1 min-h-0">
             <DiagramCanvas
-              document={diagramDocument}
+              document={visibleDocument ?? diagramDocument}
               layout={layout}
               showGrid={false}
               showMiniMap={false}
@@ -482,7 +485,7 @@ export function EditorPage() {
           title="Autosave (debounced revision commits, PRD FR-09)"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-          {diagram?.latestRevisionId ? `Saved · ${diagram.latestRevisionId}` : 'Unsaved'}
+          <span role="status" className={saveStatus[id ?? '']==='Save failed'?'text-red-700':'text-slate-700'}>{saveStatus[id ?? ''] ?? (diagram?.latestRevisionId ? 'Saved' : 'Draft')}</span>
         </span>
 
         <div className="flex-1" />
@@ -557,12 +560,12 @@ export function EditorPage() {
           </button>
         </div>
         <div className="w-px h-5 bg-slate-200 mx-1" />
-        <ExportMenu
+        {diagramDocument ? <ExportMenu
           getSvg={() => canvasSvg}
           filename={diagram?.name ?? 'diagram'}
           diagramId={id}
           getDocument={() => diagramDocument}
-        />
+        /> : <button disabled title="Create a diagram before exporting" className="text-sm text-slate-500">Export</button>}
         <button
           onClick={() => setImportOpen(true)}
           className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"
@@ -586,9 +589,9 @@ export function EditorPage() {
 
       {/* Body */}
       <div className="flex-1 flex min-h-0">
-        {leftOpen && (
-          <div className="w-80 shrink-0 hidden md:flex">
-            <GeneratePanel diagramId={id} selectedIds={selectedNodeIds} />
+        {(
+          <div className={leftOpen ? "w-80 shrink-0 hidden md:flex" : "hidden"}>
+            <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
           </div>
         )}
         <button
@@ -601,14 +604,20 @@ export function EditorPage() {
         </button>
 
         <main className="flex-1 flex flex-col min-w-0 bg-sd-canvas-alt">
-          <div className="flex-1 overflow-hidden p-6">
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-[560px] h-full flex items-stretch">
+          {diagram && project && !load.loading && <div className="flex flex-wrap gap-3 px-4 py-2 bg-white border-b text-sm text-blue-700 [&>button:disabled]:text-slate-400">
+            <GraphTools key={diagram.id} selected={selectedNodeId} document={storedDocument ?? {
+              schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:'architecture'},project:{id:project.id,name:project.name},
+              groups:[], nodes:[], edges:[],layout:{pins:[]}
+            }} save={doc=>updateDocument(diagram.id,doc)}/>
+          </div>}
+          <div className="flex-1 overflow-hidden p-3">
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-0 h-full flex items-stretch">
               {useElkCanvas && diagramDocument ? (
                 <DiagramCanvas
-                  document={diagramDocument}
+                  document={visibleDocument ?? diagramDocument}
                   layout={layout}
                   showGrid={showGrid}
-                  showMiniMap={showMiniMap}
+                  showMiniMap={showMiniMap && !playbackFocus.focus.length}
                   className="w-full h-full"
                   onSelectNode={setSelectedNodeId}
                   onSelectionChange={setSelectedNodeIds}
@@ -620,10 +629,10 @@ export function EditorPage() {
                   collapsedCounts={collapsedCounts}
                   onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
                   fullGroups={storedDocument?.groups}
-                  playback={useElkCanvas ? playbackFocus : undefined}
+                  playback={effectivePlayback}
                 />
               ) : (
-                <ReferenceCanvas />
+                diagramDocument ? <ReferenceCanvas /> : <div className="m-auto text-center p-6"><h2 className="font-semibold text-lg">{load.loading ? 'Opening diagram…' : 'Start your diagram'}</h2><p className="text-sm text-slate-600 mt-2">Use Add node, describe it in Generate or import a Mermaid flowchart.</p><button className="mt-4 text-blue-700" onClick={() => setImportOpen(true)}>Import flowchart</button></div>
               )}
             </div>
           </div>
@@ -653,11 +662,11 @@ export function EditorPage() {
             >
               {useElkCanvas ? 'Showing: ELK-rendered canvas' : 'Showing: reference fixture'}
             </button>
-            {useElkCanvas && layout.nodes.length === 0 && (
+            {diagramDocument && useElkCanvas && layout.nodes.length === 0 && (
               <span className="text-amber-600">— no layout result (check console)</span>
             )}
           </div>
-          <JsonSourcePane
+          <JsonSourcePane key={id}
             document={diagramDocument}
             diagramId={diagram?.id}
             baseRevisionId={diagram?.latestRevisionId}

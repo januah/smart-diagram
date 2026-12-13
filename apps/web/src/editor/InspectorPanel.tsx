@@ -94,9 +94,9 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
         {tab === 'inspector' ? (
           node ? (
             <>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600">
                 Selected: <span className="text-slate-700 font-medium">{node.label || 'unnamed'}</span>{' '}
-                <span className="text-slate-400">({node.kind})</span>
+                <span className="text-slate-600">({node.kind})</span>
                 {node.pinned && (
                   <span className="ml-1 text-[10px] text-blue-600 border border-blue-200 rounded px-1">
                     pinned {node.position ? `${Math.round(node.position.x)},${Math.round(node.position.y)}` : ''}
@@ -137,7 +137,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                     <button
                       type="button"
                       onClick={() => onEdit(node.id, { icon: null })}
-                      className="text-[11px] text-slate-400 hover:text-red-500 flex items-center gap-0.5"
+                      className="text-[11px] text-slate-600 hover:text-red-500 flex items-center gap-0.5"
                       title="Remove icon"
                     >
                       <X className="w-3 h-3" /> clear
@@ -185,7 +185,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                         </button>
                       ))}
                       {iconMatches.length === 0 && (
-                        <p className="col-span-6 text-[11px] text-slate-400 py-2 text-center">
+                        <p className="col-span-6 text-[11px] text-slate-600 py-2 text-center">
                           No icons match “{iconQuery}”.
                         </p>
                       )}
@@ -193,7 +193,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                     <button
                       type="button"
                       onClick={() => setIconPickerOpen(false)}
-                      className="text-[11px] text-slate-400 hover:text-slate-600"
+                      className="text-[11px] text-slate-600 hover:text-slate-600"
                     >
                       close
                     </button>
@@ -280,10 +280,10 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
               )}
             </>
           ) : (
-            <div className="text-xs text-slate-400 flex flex-col items-center gap-2 pt-8 text-center">
-              <MousePointerClick className="w-6 h-6 text-slate-300" />
+            <div className="text-xs text-slate-600 flex flex-col items-center gap-2 pt-8 text-center">
+              <MousePointerClick className="w-6 h-6 text-slate-600" />
               <p>Select a node on the canvas to inspect and edit it.</p>
-              <p className="text-slate-300">Drag a node to pin its position.</p>
+              <p className="text-slate-600">Drag a node to pin its position.</p>
             </div>
           )
         ) : (
@@ -292,7 +292,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
             {doc && doc.groups.length > 0 ? (
               <GroupTree groups={doc.groups} />
             ) : (
-              <p className="text-slate-400">No groups in this diagram.</p>
+              <p className="text-slate-600">No groups in this diagram.</p>
             )}
           </div>
         )}
@@ -315,7 +315,7 @@ function GroupTree({ groups }: { groups: DiagramDocument['groups'] }) {
     (byParent.get(parentId) ?? []).map((g) => (
       <div key={g.id}>
         <p className={depth === 0 ? '' : depth === 1 ? 'pl-3' : 'pl-6'}>
-          · {g.label} <span className="text-slate-400">({g.kind})</span>
+          · {g.label} <span className="text-slate-600">({g.kind})</span>
         </p>
         {renderLevel(g.id, depth + 1)}
       </div>

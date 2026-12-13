@@ -7,7 +7,7 @@ export type NavKey = 'dashboard' | 'editor' | 'settings';
 
 /** Shared app-shell top bar for chrome pages (dashboard, settings). */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
-  const { models, diagrams } = useStore();
+  const { connection, models, diagrams } = useStore();
   const ollamaUp = models.length > 0;
   // "Editor" points at the first real diagram; the dashboard handles the
   // empty case. A fake /diagrams/demo route would render an empty editor.
@@ -47,7 +47,7 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
           <span
             className={`w-2 h-2 rounded-full inline-block ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
           />
-          {ollamaUp ? 'Ollama connected' : 'Ollama unreachable'}
+          {connection}
         </div>
       </div>
     </header>

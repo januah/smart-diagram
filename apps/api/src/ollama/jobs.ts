@@ -250,7 +250,7 @@ async function runJob(jobId: string): Promise<void> {
     });
     internal.detail.metrics = {
       ...internal.detail.metrics,
-      durationMs: result.totalDuration,
+      durationMs: result.totalDuration === undefined ? undefined : result.totalDuration / 1_000_000,
       promptEvalCount: result.promptEvalCount,
       evalCount: result.evalCount,
     };
@@ -274,6 +274,8 @@ async function runJob(jobId: string): Promise<void> {
   let parsed: unknown;
   try {
     parsed = extractJson(result.content);
+    const check = validateDocument(parsed);
+    if (!check.valid) throw new Error(JSON.stringify(check.errors).slice(0, 2000));
   } catch (err) {
     // Repair attempt: re-prompt once with validation errors.
     setStage(internal, "repairing", "running");

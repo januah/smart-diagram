@@ -94,7 +94,7 @@ export async function getRevision(diagramId: string, revisionNo: number): Promis
 export async function createRevision(
   diagramId: string,
   document: DiagramDocument,
-  opts: { baseRevisionId?: string; changeSummary?: string; source?: string } = {},
+  opts: { baseRevisionId?: string | null; changeSummary?: string; source?: string } = {},
 ): Promise<RevisionSummary> {
   return withTransaction(async (client) => {
     const diag = await client.query<{ id: string; current_revision_id: string | null }>(
@@ -141,9 +141,9 @@ export async function createRevision(
 
     await client.query(
       `UPDATE diagrams
-       SET current_revision_id = $2, status = 'validated', updated_at = now()
+       SET current_revision_id = $2, type = $3, status = 'validated', updated_at = now()
        WHERE id = $1`,
-      [diagramId, id],
+      [diagramId, id, document.diagram.type],
     );
 
     // Attachment reference policy (PRD §8): record which attachments this

@@ -15,7 +15,7 @@ import type {
 } from '@smart-diagram/shared';
 import { applyTemplate, collapseDocument } from '@smart-diagram/shared';
 import type { ModelUiState } from './types';
-import { fakeDiagrams, fakeModels, fakeProjects } from './fakeData';
+
 import * as api from '../api/client';
 import {
   canRedo as canRedoHistory,
@@ -76,6 +76,8 @@ interface StoreValue {
   /** Whether undo/redo is available for a diagram (toolbar button state). */
   canUndo: (diagramId: string) => boolean;
   canRedo: (diagramId: string) => boolean;
+  saveStatus: Record<string,string>;
+  connection: string;
   defaultModel: ModelUiState | undefined;
   /** FR-13: ids of groups the user collapsed in a given diagram (per diagram,
    *  so switching diagrams does not inherit collapse state). */
@@ -95,13 +97,17 @@ function toModelUiState(detail: api.OllamaModelDetail, activeModel: string | nul
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [projects, setProjects] = useState<ProjectSummary[]>(fakeProjects);
-  const [diagrams, setDiagrams] = useState<DiagramSummary[]>(fakeDiagrams);
-  const [models, setModels] = useState<ModelUiState[]>(fakeModels);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [diagrams, setDiagrams] = useState<DiagramSummary[]>([]);
+  const [models, setModels] = useState<ModelUiState[]>([]);
   const [documents, setDocuments] = useState<Record<string, DiagramDocument>>({});
   const [history, setHistory] = useState<Record<string, DocumentHistory>>({});
   const [collapsed, setCollapsed] = useState<Record<string, string[]>>({});
   const [load, setLoad] = useState<StoreLoadState>({ loading: true, error: null });
+  const [connection, setConnection] = useState("Checking Ollama…");
+  const [saveStatus,setSaveStatus] = useState<Record<string,string>>({});
+  const pending = useRef(new Map<string,Promise<boolean>>());
+  const versions = useRef(new Map<string,string>());
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -112,15 +118,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadModels = useCallback(async (): Promise<void> => {
-    // /models proxies Ollama and 503s when it is unreachable; keep the fixture
-    // list in that case rather than blanking the sidebar.
     try {
       const list = await api.getModels();
       const settings = await api.getSettings().catch(() => null);
       if (!mounted.current) return;
+      setConnection(list.length ? "Ollama connected" : "No models installed");
       setModels(list.map((m) => toModelUiState(m, settings?.activeModel ?? null)));
     } catch {
-      /* offline: fixtures remain */
+      if (mounted.current) { setModels([]); setConnection("Ollama unreachable"); }
     }
   }, []);
 
@@ -145,10 +150,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Fetch the current document for each diagram so the editor renders live
     // content instead of fixtures. Bounded: diagrams are user-created, and each
     // fetch is a single request; failures leave the fixture document in place.
+    for (const d of loadedDiagrams) if (d.latestRevisionId && !pending.current.has(d.id)) versions.current.set(d.id,d.latestRevisionId);
     const docs = await Promise.all(
       loadedDiagrams.map(async (d) => {
         try {
-          const revision = await api.getRevision(d.id, d.latestRevisionId ?? '1');
+          if (!d.latestRevisionId) return null;
+          const revision = await api.getRevision(d.id, d.latestRevisionId);
           return [d.id, revision.document as DiagramDocument] as const;
         } catch {
           return null;
@@ -159,7 +166,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDocuments((prev) => {
       const next = { ...prev };
       for (const entry of docs) {
-        if (entry) next[entry[0]] = entry[1];
+        if (entry && !pending.current.has(entry[0])) next[entry[0]] = entry[1];
       }
       return next;
     });
@@ -241,26 +248,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    *  diagram has no API row (e.g. the demo route), so callers can skip the
    *  round-trip without an exception. Each edit pushes the previous document
    *  onto the undo stack (bounded, PRD FR-04). */
-  const updateDocument = useCallback(async (diagramId: string, document: DiagramDocument): Promise<boolean> => {
-    setDocuments((prev) => {
-      const previous = prev[diagramId];
-      if (previous) {
-        setHistory((h) => recordEdit(h, diagramId, previous));
-      }
-      return { ...prev, [diagramId]: document };
-    });
-    try {
-      const revision = await api.saveDiagram(diagramId, { document });
-      setDiagrams((prev) =>
-        prev.map((d) => (d.id === diagramId ? { ...d, latestRevisionId: revision.revision.id } : d)),
-      );
-      return true;
-    } catch {
-      // Keep the optimistic local state; the error surfaces via load.error on
-      // the next refresh.
-      return false;
+  const updateDocument = useCallback(async (diagramId: string, document: DiagramDocument, record = true): Promise<boolean> => {
+    const previous = documents[diagramId];
+    if (record && previous && JSON.stringify(previous) === JSON.stringify(document) && saveStatus[diagramId] !== 'Save failed') return true;
+    if (record && previous) setHistory(h=>recordEdit(h,diagramId,previous));
+    setDocuments(prev=>({...prev,[diagramId]:document}));
+    setSaveStatus(prev=>({...prev,[diagramId]:'Saving…'}));
+    const prior = pending.current.get(diagramId);
+    const task = (async () => {
+      if (prior) await prior;
+      try {
+        const baseRevisionId = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
+        const result = await api.saveDiagram(diagramId,{document,baseRevisionId});
+        versions.current.set(diagramId,result.revision.id);
+        setDiagrams(prev=>prev.map(d=>d.id===diagramId ? result.diagram : d));
+        return true;
+      } catch { return false; }
+    })();
+    pending.current.set(diagramId,task);
+    const ok = await task;
+    if(pending.current.get(diagramId)===task){
+      pending.current.delete(diagramId);
+      setSaveStatus(prev=>({...prev,[diagramId]:ok?'Saved':'Save failed'}));
     }
-  }, []);
+    return ok;
+  },[documents,diagrams,saveStatus]);
 
   /** Apply a history swap (undo or redo): move the current document between
    *  the undo and redo stacks, restore the target document, and persist it as a
@@ -273,7 +285,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!result.restored) return;
       setHistory(result.history);
       setDocuments((docs) => ({ ...docs, [diagramId]: result.restored! }));
-      await updateDocument(diagramId, result.restored);
+      await updateDocument(diagramId, result.restored, false);
     },
     [history, documents, updateDocument],
   );
@@ -328,12 +340,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       redoDocument,
       canUndo,
       canRedo,
-      defaultModel: models.find((m) => m.isDefault),
+      connection, saveStatus,
+      defaultModel: models.find((m) => m.isDefault) ?? models[0],
       collapsedGroups,
       toggleGroupCollapsed,
       viewDocument,
     }),
-    [projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

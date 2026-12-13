@@ -121,7 +121,7 @@ export function PlaybackBar({ scenes, onSceneChange, onNavigate, onReducedMotion
 
   return (
     <div
-      className="flex items-center gap-2 px-3 py-2 border-t border-slate-200 bg-white"
+      className="flex flex-wrap items-center gap-2 px-3 py-2 border-t border-slate-200 bg-white"
       data-testid="playback-bar"
     >
       <button type="button" className={btn} onClick={() => dispatch({ type: 'restart' })} title="Restart playback" aria-label="Restart playback">
@@ -191,7 +191,7 @@ export function PlaybackBar({ scenes, onSceneChange, onNavigate, onReducedMotion
         Reduced motion
       </label>
 
-      <div className="flex-1 min-w-0 text-xs text-slate-700 truncate" data-testid="playback-caption" title={activeScene?.caption ?? ''}>
+      <div className="flex-1 min-w-[12rem] text-xs text-slate-700 break-words" data-testid="playback-caption" title={activeScene?.caption ?? ''}>
         {activeScene ? activeScene.caption : 'Press play to start the guided tour.'}
       </div>
 

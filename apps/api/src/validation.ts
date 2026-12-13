@@ -24,7 +24,29 @@ export function validateDocument(body: unknown): ValidationResult {
     }));
     return { valid: false, errors };
   }
-  return checkTypeSemantics(body as DiagramDocument);
+  const doc = body as DiagramDocument;
+  const nodes = new Set(doc.nodes.map(n=>n.id));
+  const groups = new Map(doc.groups.map(g=>[g.id,g]));
+  const errors: ValidationResult["errors"] = [];
+  const issue = (path:string,message:string) => errors.push({path,message,code:"reference"});
+  if(nodes.size !== doc.nodes.length || groups.size !== doc.groups.length ||
+    new Set(doc.edges.map(e=>e.id)).size !== doc.edges.length) issue("/", "Use unique IDs within each collection");
+  doc.edges.forEach((edge,i)=>{
+    if(!nodes.has(edge.source)||!nodes.has(edge.target)) issue("/edges/"+i,"Choose existing source and target nodes");
+  });
+  doc.nodes.forEach((node,i)=>{
+    if(node.groupId && !groups.has(node.groupId)) issue("/nodes/"+i+"/groupId","Unknown group");
+  });
+  doc.groups.forEach((group,i)=>{
+    const seen = new Set([group.id]);
+    let id = group.parentId;
+    while(id){
+      if(seen.has(id) || !groups.has(id)){issue("/groups/"+i+"/parentId","Invalid parent group");break;}
+      seen.add(id);
+      id=groups.get(id)?.parentId;
+    }
+  });
+  return errors.length ? {valid:false,errors} : checkTypeSemantics(doc);
 }
 
 /** Extract attachmentIds from a validated document (PRD §8 reference policy).

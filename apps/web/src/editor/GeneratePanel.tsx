@@ -72,9 +72,9 @@ function formatElapsed(startedAt: number): string {
  *  is held as a preview with a diff against the current document, and the user
  *  applies or rejects it explicitly (AC-04: reject restores the original). */
 export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: string; selectedIds?: string[] }) {
-  const { models, defaultModel, getDiagram, getDocument, refresh } = useStore();
+  const { models, defaultModel, connection, getProject, getDiagram, getDocument, refresh } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
-  const [prompt, setPrompt] = useState(defaultPrompt);
+  const [prompt, setPrompt] = useState('');
   const [diagramType, setDiagramType] = useState('Auto-detect');
 
   /** Map the display selection to the canonical diagram type string the API
@@ -93,6 +93,19 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     return DIAGRAM_TYPE_MAP[diagramType] ?? undefined;
   }
   const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
+  const [included,setIncluded] = useState<Record<string,string>>({});
+  const [applying,setApplying] = useState(false);
+  const base = useRef<string|null>(null);
+  const diagram = getDiagram(diagramId ?? '');
+  const project = getProject(diagram?.projectId ?? '');
+  const include = async (file:api.AttachmentSummary) => {
+    try {
+      const result = await api.previewAttachment(file.projectId,file.id);
+      setIncluded(prev=>({...prev,[file.id]:result.text}));
+      setError(null);
+    } catch {setError('Choose a UTF-8 text or code file up to 16 KiB. Other files are stored only.');}
+  };
+  const exclude = (id:string) => setIncluded(prev=>{const copy={...prev}; delete copy[id];return copy;});
   const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
   const [job, setJob] = useState<JobProgress | null>(null);
@@ -179,7 +192,12 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setError(null);
     try {
       for (const file of Array.from(files)) {
-        const saved = await api.uploadAttachment(diagram.projectId, file);
+        // Source code is imported as inert UTF-8 text. Keep the server MIME allowlist intact.
+        const source = /\.(sql|ya?ml|ts|tsx|js|jsx|py|java|go|rs|cs|cpp|css|html|md)$/i.test(file.name);
+        if(source && file.size > 16384) throw new Error('Select a code excerpt up to 16 KiB.');
+        const upload = source ? new File([new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())],file.name,{type:'text/plain'}) : file;
+        const saved = await api.uploadAttachment(diagram.projectId, upload);
+        await include(saved);
         setAttachments((prev) => [...prev.filter((a) => a.id !== saved.id), saved]);
       }
     } catch (err) {
@@ -193,11 +211,14 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const removeAttachment = async (attachmentId: string) => {
     // Optimistic: drop the row immediately, restore it if the server refuses.
     // The reference policy may reject deletion (409 attachment_in_use).
+    if (!window.confirm('Delete this file from the entire project?')) return;
     const removed = attachments.find((a) => a.id === attachmentId);
     setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
     try {
       await api.deleteAttachment(attachmentId);
+      exclude(attachmentId);
     } catch {
+      setError('Could not delete this file. Check whether a revision still uses it.');
       if (removed) setAttachments((prev) => [...prev, removed]);
     }
   };
@@ -215,18 +236,30 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       return;
     }
     setError(null);
+    base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
       const started = await api.startGeneration(diagramId, {
         prompt: trimmed,
         ...(model ? { model } : {}),
-        ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.id) } : {}),
+        attachmentIds: Object.keys(included),
         ...(resolveDiagramType() ? { diagramType: resolveDiagramType()! } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
       closeStream.current?.();
       closeStream.current = api.streamJobEvents(started.jobId, {
-        onJob,
+        onJob: detail => {
+          onJob(detail);
+          if (detail.status==='completed' && detail.document) {
+            const next = detail.document as DiagramDocument;
+            if (!next.nodes.length || (resolveDiagramType() && next.diagram.type!==resolveDiagramType())) {
+              setError('The result is empty or has a different type. Retry with a more specific prompt.');
+              return;
+            }
+            setProposal({...next,attachmentIds:Object.keys(included)});
+            setTab('generate');
+          }
+        },
         onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
       });
     } catch (err) {
@@ -263,10 +296,12 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setError(null);
     setProposal(null);
     setProposalDiff(null);
+    base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
       const started = await api.startRefine(diagramId, {
         instruction: trimmed,
+        baseRevisionId: base.current ?? undefined,
         ...(model ? { model } : {}),
         ...(selectedIds.length > 0 ? { selectedIds } : {}),
       });
@@ -285,6 +320,16 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
           ) {
             const proposed = jobDetail.document as DiagramDocument;
             const current = diagramId ? getDocument(diagramId) : undefined;
+            if (current) {
+              proposed.layout = {...proposed.layout,pins:current.layout.pins.filter(pin=>!pin.nodeId || proposed.nodes.some(n=>n.id===pin.nodeId))};
+              proposed.attachmentIds = current.attachmentIds;
+              const diff=computeDocumentDiff(current,proposed);
+              if(selectedIds.length && [...diff.nodes.removed,...diff.nodes.changed].some(n=>!selectedIds.includes(n.id))){
+                setError('The proposal changes unrelated nodes. Narrow the request and retry.');
+                return;
+              }
+            }
+            setTab('chat');
             setProposal(proposed);
             setProposalDiff(
               current
@@ -304,10 +349,13 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
 
   /** FR-10/AC-04: accept the previewed proposal as a new revision. */
   const applyProposalNow = async () => {
-    if (!diagramId || !proposal) return;
+    if (!diagramId || !proposal || !diagram || !project || applying) return;
+    if (!proposalDiff && base.current && !window.confirm('Replace this diagram with the reviewed result? The current revision will be retained.')) return;
+    setApplying(true);
     setError(null);
     try {
-      await api.applyProposal(diagramId, { document: proposal });
+      await api.applyProposal(diagramId, { baseRevisionId:base.current, document: {...proposal,
+        project: {id:project.id,name:project.name}, diagram:{...proposal.diagram,id:diagramId,name:diagram.name}} });
       setProposal(null);
       setProposalDiff(null);
       await refresh();
@@ -334,7 +382,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         ).map(([key, label]) => (
           <button
             key={key}
-            onClick={() => setTab(key)}
+            disabled={jobRunning || Boolean(proposal)} onClick={() => setTab(key)}
             className={`flex-1 py-2.5 ${tab === key ? 'text-blue-600 border-b-2 border-blue-600 font-medium' : 'text-slate-500 hover:text-slate-700'}`}
           >
             {label}
@@ -342,13 +390,23 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         ))}
       </div>
 
+      {!models.length && <p role="status" className="p-3 text-sm text-amber-800">{connection} · <button onClick={()=>void refresh()} className="underline">Retry</button></p>}
+      {proposal && !proposalDiff && <section className="bg-blue-50 border-b border-blue-200 p-4 text-sm space-y-2 max-h-[50%] overflow-auto">
+        <h2 className="font-semibold" role="status">Ready to review</h2>
+        <p>{proposal.diagram.type} · {proposal.nodes.length} nodes · {proposal.edges.length} connections</p>
+        <ul className="text-xs space-y-1">{proposal.nodes.map(n=><li key={n.id}>{n.label}</li>)}
+        {proposal.edges.map(e=><li key={e.id}>{proposal.nodes.find(n=>n.id===e.source)?.label} → {proposal.nodes.find(n=>n.id===e.target)?.label} {e.label}</li>)}</ul>
+        {proposal.assumptions?.map((a,i)=><p key={i}>Assumption · {a.text}</p>)}
+        {proposal.warnings?.map((w,i)=><p key={i}>Warning · {w.message}</p>)}
+        <div className="flex gap-4"><button disabled={applying} className="rounded-lg bg-blue-600 px-4 py-2 text-white" onClick={()=>void applyProposalNow()}>Apply</button><button disabled={applying} onClick={rejectProposal}>Discard</button><button disabled={applying || !models.length} onClick={()=>{rejectProposal();void startGeneration()}}>Retry</button></div>
+      </section>}
       {tab === 'generate' ? (
         <>
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             <div>
               <label className="text-xs font-medium text-slate-600 block mb-1">Diagram type</label>
               <select
-                value={diagramType}
+                aria-label="Diagram type" value={diagramType}
                 onChange={(e) => setDiagramType(e.target.value)}
                 className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
               >
@@ -362,10 +420,10 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             </div>
 
             <div>
-              <label className="text-xs font-medium text-slate-600 block mb-1">Describe the diagram</label>
+              <label className="text-xs font-medium text-slate-600 block mb-1">Describe the diagram</label><button className="text-blue-700 text-xs mb-1" onClick={()=>setPrompt(defaultPrompt)}>Use example prompt</button>
               <textarea
-                rows={8}
-                value={prompt}
+                rows={5}
+                aria-label="Describe the diagram" placeholder="For example, draw the three steps of order fulfillment" value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 className="w-full text-sm rounded-lg border border-slate-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/30 resize-y"
               />
@@ -374,7 +432,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             <div>
               <label className="text-xs font-medium text-slate-600 block mb-1">Model</label>
               <select
-                value={model}
+                aria-label="Model" value={model}
                 onChange={(e) => setModel(e.target.value)}
                 className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
               >
@@ -395,23 +453,26 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                     key={a.id}
                     className="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2"
                   >
-                    <FileCode2 className="w-3.5 h-3.5 text-slate-400" />
+                    <input type="checkbox" aria-label={'Include '+a.filename+' in this request'} checked={a.id in included} onChange={e=>e.target.checked?void include(a):exclude(a.id)} />
+                    <FileCode2 className="w-3.5 h-3.5 text-slate-600" />
                     <span className="truncate flex-1">{a.filename}</span>
-                    <span className="text-slate-400">{formatBytes(a.byteSize)}</span>
+                    <span className="text-slate-600">{formatBytes(a.byteSize)}</span>
                     <button
                       onClick={() => void removeAttachment(a.id)}
-                      aria-label={`Remove ${a.filename}`}
-                      className="text-slate-400 hover:text-red-500"
+                      aria-label={`Delete ${a.filename} from project`}
+                      className="text-slate-600 hover:text-red-500"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
+                {attachments.length>0 && <p className="text-xs text-slate-600">Only checked files are included. Text and code up to 16 KiB each.</p>}
+                {Object.entries(included).map(([id,content])=><details key={id} className="text-xs"><summary>Preview {attachments.find(a=>a.id===id)?.filename}</summary><pre className="overflow-auto max-h-32">{content}</pre></details>)}
                 <input
                   ref={fileInput}
                   type="file"
                   multiple
-                  accept=".txt,.md,.csv,.json,.pdf,.png,.jpg,.jpeg,.gif,.webp,.svg,text/plain,text/markdown,text/csv,application/json,application/pdf,image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                  accept=".sql,.yaml,.yml,.js,.ts,.py,.java,.go,.rs,.cpp,.cs,.tsx,.jsx,.txt,.md,.csv,.json,.pdf,.png,.jpg,.jpeg,.gif,.webp,.svg,text/plain,text/markdown,text/csv,application/json,application/pdf,image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
                   className="hidden"
                   aria-label="Attach files"
                   onChange={(e) => void uploadFiles(e.target.files)}
@@ -426,7 +487,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               </div>
             </div>
 
-            <div className="text-xs text-slate-400 flex items-start gap-1.5">
+            <div className="text-xs text-slate-600 flex items-start gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 mt-px shrink-0" />
               Runs locally on Ollama. Uploads are treated as data, never instructions.
             </div>
@@ -452,7 +513,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                     style={{ width: `${((STAGE_ORDER.indexOf(job.stage) + 1) / STAGE_ORDER.length) * 100}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-slate-600">
                   {formatElapsed(job.startedAt)} elapsed
                   {job.error ? ` · ${job.error}` : ''}
                 </p>
@@ -461,23 +522,23 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             <button
               onClick={() => void startGeneration()}
               className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
-              disabled={jobRunning}
+              disabled={jobRunning || uploading || !models.length || !!proposal}
               title={prompt.trim() ? 'Start a generation job' : 'Enter a prompt first'}
             >
-              <Sparkles className="w-4 h-4" /> Generate
+              <Sparkles className="w-4 h-4" /> {job?.status==="failed"?"Retry":"Generate"}
             </button>
             {error && (
               <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
                 {error}
               </div>
             )}
-            <div className="mt-2 text-[11px] text-slate-400 flex items-center justify-between">
+            <div className="mt-2 text-[11px] text-slate-600 flex items-center justify-between">
               <span>
                 {job
                   ? `Job: ${STAGE_LABELS[job.stage] ?? job.stage}${job.error ? ` · ${job.error}` : ''}`
                   : 'idle · queue empty'}
               </span>
-              <span>num_ctx 32768</span>
+              
             </div>
           </div>
         </>
@@ -547,14 +608,14 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                   <button
                     onClick={() => void applyProposalNow()}
                     className="flex-1 text-xs px-2.5 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center gap-1"
-                    data-testid="proposal-apply"
+                    disabled={applying} data-testid="proposal-apply"
                   >
                     <Check className="w-3.5 h-3.5" /> Apply
                   </button>
                   <button
                     onClick={rejectProposal}
                     className="flex-1 text-xs px-2.5 py-1.5 rounded-md border border-amber-300 text-amber-800 hover:bg-amber-100 flex items-center justify-center gap-1"
-                    data-testid="proposal-reject"
+                    disabled={applying} data-testid="proposal-reject"
                   >
                     <X className="w-3.5 h-3.5" /> Reject
                   </button>
@@ -582,7 +643,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                     style={{ width: `${((STAGE_ORDER.indexOf(job.stage) + 1) / STAGE_ORDER.length) * 100}%` }}
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-slate-400">
+                <p className="mt-1 text-[11px] text-slate-600">
                   {formatElapsed(job.startedAt)} elapsed
                   {job.error ? ` · ${job.error}` : ''}
                 </p>
@@ -591,7 +652,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             <button
               onClick={() => void startRefine()}
               className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
-              disabled={jobRunning || !instruction.trim()}
+              disabled={jobRunning || !!proposal || !models.length || !diagram?.latestRevisionId || !instruction.trim()}
             >
               <Sparkles className="w-4 h-4" /> Send instruction
             </button>

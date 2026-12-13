@@ -117,7 +117,7 @@ both("post", "/diagrams/:id/revisions", async (req, res) => {
   }
   const baseRevisionId = typeof body.baseRevisionId === "string" ? body.baseRevisionId : undefined;
   const revision = await revisionsRepo.createRevision(req.params.id!, document as unknown as DiagramDocument, {
-    baseRevisionId,
+    baseRevisionId: body.baseRevisionId === null ? null : baseRevisionId,
     changeSummary: typeof body.changeSummary === "string" ? body.changeSummary : undefined,
     source: typeof body.source === "string" ? body.source : undefined,
   });
@@ -168,6 +168,7 @@ both("post", "/diagrams/:id/restore", async (req, res) => {
   }
 
   const revision = await revisionsRepo.createRevision(id!, source.document as DiagramDocument, {
+    baseRevisionId: diagram.latestRevisionId,
     changeSummary: `restore of revision ${source.id}`,
     source: "restore",
   });

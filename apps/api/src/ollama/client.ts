@@ -163,7 +163,7 @@ export async function listModels(baseUrl?: string, timeoutMs = 5_000, signal?: A
   if (signal?.aborted) controller.abort();
 
   try {
-    const res = await fetch(`${base}/api/tags`, { signal: controller.signal });
+    const res = await fetch(`${base}/api/tags`, { redirect: "error", signal: controller.signal });
     if (!res.ok) throw new OllamaHttpError(res.status, `ollama returned ${res.status}`);
     const data = (await res.json()) as { models?: { name: string; size?: number }[] };
     return {

@@ -49,7 +49,7 @@ export function ImportMermaidDialog({
   const parseError = parsed && 'error' in parsed ? parsed.error : null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4">
+    <dialog ref={el=>{if(el && !el.open)el.showModal()}} onCancel={onClose} aria-label="Import Mermaid flowchart" className="m-auto w-full max-w-2xl rounded-xl backdrop:bg-black/30">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl flex flex-col max-h-[85vh]">
         <div className="flex items-center gap-2 px-4 h-12 border-b border-slate-200 shrink-0">
           <h2 className="text-sm font-semibold">Import Mermaid flowchart</h2>
@@ -122,13 +122,13 @@ export function ImportMermaidDialog({
               if (!document) return;
               void onApply(document, warnings);
             }}
-            disabled={!document}
+            disabled={!document?.nodes.length}
             className="text-sm px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Apply as new revision
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

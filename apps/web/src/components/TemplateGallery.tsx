@@ -22,14 +22,13 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function TemplateGallery({
-  projects,
   onUse,
   busy,
 }: {
   /** Projects offered as the target for "use template". */
   projects: { id: string; name: string }[];
   /** Invoked after a template-backed diagram is created. */
-  onUse: (templateId: string, projectId: string) => Promise<void>;
+  onUse: (templateId: string, name: string) => Promise<void>;
   busy: boolean;
 }) {
   const [query, setQuery] = useState('');
@@ -56,24 +55,7 @@ export function TemplateGallery({
   }, [query, category]);
 
   const handleUse = async (template: TemplateSummary) => {
-    if (projects.length === 0) {
-      setError('Create a project first — templates need a target project.');
-      return;
-    }
-    const options = projects.map((p, i) => `${i + 1}. ${p.name}`).join('\n');
-    const answer = window.prompt(
-      `Which project should “${template.name}” go in?\n\n${options}\n\nEnter a number (1–${projects.length}):`,
-      '1',
-    );
-    if (answer === null) return;
-    const index = Number(answer.trim()) - 1;
-    const target = Number.isInteger(index) && index >= 0 && index < projects.length ? projects[index] : undefined;
-    if (!target) {
-      setError(`Enter a number between 1 and ${projects.length}.`);
-      return;
-    }
-    setError(null);
-    await onUse(template.id, target.id);
+    await onUse(template.id, template.name);
   };
 
   return (
@@ -93,13 +75,13 @@ export function TemplateGallery({
           className="pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-white w-full focus:outline-none focus:ring-2 focus:ring-blue-500/30"
         />
       </div>
-      <div className="flex flex-wrap gap-1.5 mb-3" role="tablist" aria-label="Template categories">
+      <div className="flex flex-wrap gap-1.5 mb-3" role="group" aria-label="Template categories">
         {([''].concat(TEMPLATE_CATEGORIES as readonly string[]) as string[]).map((c) => (
           <button
             key={c || 'all'}
             onClick={() => setCategory(c)}
-            role="tab"
-            aria-selected={category === c}
+            
+            aria-pressed={category === c}
             className={`text-xs px-2.5 py-1 rounded-full border ${
               category === c
                 ? 'bg-blue-600 text-white border-blue-600'

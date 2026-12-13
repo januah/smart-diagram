@@ -69,6 +69,7 @@ export function SettingsPage() {
         enforceProbeGate,
         ...(defaultModel ? { activeModel: defaultModel } : {}),
       });
+      await refresh();
       setSaveState('saved');
     } catch (err) {
       setSaveState('error');
@@ -76,15 +77,11 @@ export function SettingsPage() {
     }
   };
 
-  /** Persist the URL then immediately probe it: the "Test" button must report
-   *  reachability, not silently save. The probe is GET /models, which proxies
-   *  Ollama and 503s when the server is unreachable. */
   const testConnection = async () => {
     setTesting(true);
     setTestResult(null);
     try {
-      await api.patchSettings({ ollamaUrl });
-      await api.getModels();
+      await api.testConnection(ollamaUrl);
       setTestResult('ok');
     } catch {
       setTestResult('fail');
@@ -185,7 +182,7 @@ export function SettingsPage() {
                 <div className="flex gap-2">
                   <input
                     value={ollamaUrl}
-                    onChange={(e) => setOllamaUrl(e.target.value)}
+                    onChange={(e) => { setTestResult(null); setOllamaUrl(e.target.value); }}
                     className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
                   />
                   <button

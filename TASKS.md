@@ -2,30 +2,55 @@
 
 Single active progress checklist (PRD §11). Update checkpoints after each major step.
 
-## Current status: AC-01 PASS (20/20) + AC-12 PASS (23/23) — 2026-12-13
+## Inspection backlog
 
-### In Progress 2026-12-13 — End-User Inspection (Functional Gap Analysis)
-**Trigger:** User request for end-user perspective inspection and improvement suggestions.
-**Scope:** Review all PRD FR/AC items, TASKS.md completion status, and source code to identify functional gaps.
+**2026-12-13 · Release blocked.** [End-user inspection, screenshots and test scope](docs/end-user-inspection.md) · [Implementation sequence and exit tests](docs/end-user-inspection.md#implementation-plan)
 
-#### Inspection Findings (Prioritized)
-- [ ] **P0 — FR-04 node resize incomplete:** TASKS.md explicitly notes "node resize remains the only open FR-04 item." Canvas supports drag/pin but not resize handles.
-- [ ] **P0 — FR-11 generation incomplete:** ERD/BPMN/Sequence renderers exist (fixture-verified), but generation routes only support architecture/flowchart. AC-01 corpus has only 20 arch/flowchart prompts.
-- [ ] **P1 — AC-09 offline capability untested:** Acceptance requirement not validated. External dependencies (fonts, CDNs) need audit.
-- [ ] **P1 — AC-13 accessibility untested:** Keyboard navigation, contrast ratios, ARIA labels, non-color-only indicators not audited.
-- [ ] **P2 — UX improvements:** window.prompt/confirm used throughout (should be modals), no diagram comparison mode, no keyboard shortcuts for canvas ops.
+The walkthrough is complete. Remediation remains open. Start with UX-01 and rerun the populated-editor cases on the unmodified build after the fix. P0 indicates a blocked journey, unsafe change or unusable output. P1 covers other material gaps. Each link includes acceptance checks. Check off work only after verifying it.
 
-#### Agent Tasks Created
-- **Agent 1:** Implement FR-04 node resize functionality (highest-impact P0 gap)
-- **Agent 2:** Implement FR-11 ERD/Sequence/BPMN generation routes (completes P1 generation capability)
+### 1. Protect existing diagrams
 
-#### Key Files Referenced
-- `PRD.md` — Product requirements (source of truth)
-- `TASKS.md` — This file (progress checklist)
-- `apps/web/src/renderers/DiagramCanvas.tsx` — Canvas rendering (resize target)
-- `apps/api/src/routes/generation.ts` — Generation routes (need ERD/BPMN/Sequence)
-- `apps/web/src/editor/GeneratePanel.tsx` — UI for diagram type selection
-- `packages/shared/src/type-profiles.ts` — Type-specific readers (exist, need generation backing)
+- [ ] **P0** [UX-01 Open saved diagrams reliably](docs/end-user-inspection.md#ux-01-open-saved-diagrams-reliably) · Web · S · FR-04
+- [ ] **P0** [UX-02 Keep hidden elements when editing](docs/end-user-inspection.md#ux-02-keep-hidden-elements-when-editing) · Editor · M · FR-06/09
+- [ ] **P0** [UX-03 Show whether the current edit was saved](docs/end-user-inspection.md#ux-03-show-whether-the-current-edit-was-saved) · Web + API · M · FR-01/09
+- [ ] **P0** [UX-04 Prevent older drafts from replacing newer work](docs/end-user-inspection.md#ux-04-prevent-older-drafts-from-replacing-newer-work) · Web + API · L · FR-07/09/10
+- [ ] **P0** [UX-05 Make presentation and dialogs safe](docs/end-user-inspection.md#ux-05-make-presentation-and-dialogs-safe) · Web · S · FR-04/14
+- [ ] **P0** [UX-06 Restore backups containing files](docs/end-user-inspection.md#ux-06-restore-backups-containing-files) · Storage · M · PRD §8
+- [ ] **P0** [UX-07 Block destructive Mermaid imports](docs/end-user-inspection.md#ux-07-block-destructive-mermaid-imports) · Editor · M · FR-16
+
+### 2. Get from a blank page to a saved result
+
+- [ ] **P1** [UX-08 Make the first diagram intentional](docs/end-user-inspection.md#ux-08-make-the-first-diagram-intentional) · Design + Web · M · FR-01/02/15
+- [ ] **P0** [UX-09 Turn a completed generation into editable work](docs/end-user-inspection.md#ux-09-turn-a-completed-generation-into-editable-work) · Editor + API · L · FR-02/03
+- [ ] **P1** [UX-10 Report the actual local model connection](docs/end-user-inspection.md#ux-10-report-the-actual-local-model-connection) · API + Web · M · AC-08
+- [ ] **P1** [UX-11 Respect type and edit scope](docs/end-user-inspection.md#ux-11-respect-type-and-edit-scope) · AI + API · L · FR-02/03/10/11
+- [ ] **P1** [UX-12 Show what the model will read](docs/end-user-inspection.md#ux-12-show-what-the-model-will-read) · AI + Web · M · FR-12
+
+### 3. Make the canvas and shared output readable
+
+- [ ] **P1** [UX-13 Give the diagram room on laptops](docs/end-user-inspection.md#ux-13-give-the-diagram-room-on-laptops) · Design + Web · M · PRD §4
+- [ ] **P0** [UX-14 Keep connections and labels attached](docs/end-user-inspection.md#ux-14-keep-connections-and-labels-attached) · Rendering · L · FR-06/08
+- [ ] **P0** [UX-15 Deliver readable PDF and complete export options](docs/end-user-inspection.md#ux-15-deliver-readable-pdf-and-complete-export-options) · Exports · M · FR-08
+- [ ] **P1** [UX-16 Render the meaning of each diagram type](docs/end-user-inspection.md#ux-16-render-the-meaning-of-each-diagram-type) · Rendering · L · FR-11
+- [ ] **P1** [UX-17 Preserve grouping through Mermaid exchange](docs/end-user-inspection.md#ux-17-preserve-grouping-through-mermaid-exchange) · Shared + Web · M · FR-16
+
+### 4. Complete everyday editing and navigation
+
+- [ ] **P1** [UX-18 Create and modify a graph without JSON](docs/end-user-inspection.md#ux-18-create-and-modify-a-graph-without-json) · Editor · L · FR-04/05
+- [ ] **P1** [UX-19 Make Undo and recovery dependable](docs/end-user-inspection.md#ux-19-make-undo-and-recovery-dependable) · Editor + API · M · FR-09
+- [ ] **P1** [UX-20 Help people repair JSON](docs/end-user-inspection.md#ux-20-help-people-repair-json) · Web · M · FR-07
+- [ ] **P1** [UX-21 Find and manage existing work](docs/end-user-inspection.md#ux-21-find-and-manage-existing-work) · Design + Web · M · FR-01/13
+- [ ] **P1** [UX-22 Make settings take effect](docs/end-user-inspection.md#ux-22-make-settings-take-effect) · Web + API · M · PRD §4
+- [ ] **P1** [UX-23 Support keyboard use and readable instructions](docs/end-user-inspection.md#ux-23-support-keyboard-use-and-readable-instructions) · Design + Web · M · AC-13
+- [ ] **P1** [UX-24 Keep walkthroughs easy to follow](docs/end-user-inspection.md#ux-24-keep-walkthroughs-easy-to-follow) · Web · M · FR-13/14
+
+### 5. Release review
+
+- [ ] [Run the acceptance matrix](docs/end-user-inspection.md#release-verification) on the repaired build. Record the original 20 AC-01 results separately from the 12 additional prompts. Attach browser, recovery and export evidence.
+
+## Earlier milestones
+
+The following results describe earlier builds. The inspection above supersedes the preliminary gap list. Five diagram types can be requested and editing shortcuts exist. Rendering, safe shortcut scope and generation through Apply need verification.
 
 ### Completed 2026-12-13 — AC-12 security test suite (23/23)
 PRD AC-12: "Security tests reject unsafe SVG, path traversal, oversized upload, malicious attachment instructions and unauthorized network requests."
@@ -83,7 +108,7 @@ PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservi
 - [x] **Bug found & fixed — web client never sent JSON content-type**: browser `fetch` sends string bodies as `text/plain;charset=UTF-8`, which Express `express.json()` does not parse, so `req.body` arrived empty and every JSON mutation from the browser silently lost its payload (template save 400'd; a project probe confirmed createProject dropped its name too). Fixed in `apps/web/src/api/client.ts` `request()`: set `content-type: application/json` for string bodies (FormData keeps its multipart header). This was a latent bug affecting ALL browser JSON mutations, exposed by the FR-15 e2e.
 - [x] **Note — e2e console hygiene**: seeded demo diagrams without revision 1 cause benign 404s when the store probes `/revisions/:id`; interactive/renderers specs now filter "404 (Not Found)" alongside favicon.
 
-## Current status: UI wired to the live API via StoreContext
+## Earlier milestone — UI wired to the live API via StoreContext
 
 ### Completed 2026-12-08 — Mermaid import/export (FR-16, P2 scope)
 - [x] **1. `packages/shared/src/mermaid.ts`**: `documentToMermaid` + `mermaidToDocument` for the flowchart subset (headers, node shapes incl. the database cylinder, labeled/dashed/undirected edges, nested subgraphs → groups). Hand-rolled parser, no mermaid dependency (keeps the app offline). Every dropped construct produces an explicit loss warning (FR-16); non-flowchart syntax is refused with a clear error. Exported from `packages/shared/src/index.ts`.
@@ -107,7 +132,7 @@ PRD FR-15 (P1): "Templates for AWS, Azure, GCP, generic architecture, microservi
 - [x] **Verify**: typecheck + lint clean; **79/79 tests pass**. Live smoke test: GET /backup 200 → restore skipped all 9 existing rows → clear without confirmation 400 → clear with phrase deleted 3/3/3 → restore re-inserted all 3 projects with original ids/timestamps → revision history intact.
 
 ### Remaining P2 backlog
-- [ ] Browser/visual verification of the import dialog, Mermaid export, and the new storage buttons in a real browser (only the API path was smoke-tested).
+- Browser findings for backup, restore and Mermaid are tracked in UX-06, UX-07 and UX-17.
 
 ### Completed 2026-12-08 — npm audit remediation
 - [x] **0 vulnerabilities** (was 8: 2 critical, 2 high, 4 moderate). Upgraded: vitest 2.1.5→5.1.2 (clears tinypool critical RCE, @vitest/mocker path traversal + injection), vite 5.4.11→7.3.8 (clears esbuild dev-server advisory), react-router-dom 6.28→7.18.7 (clears 4 high: open redirect, constructor injection, ReDoS), @types/node 20→22 (vitest 5 peer requirement). Clean reinstall of node_modules + lockfile.
@@ -221,20 +246,20 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 
 ### A. Housekeeping / verification
 - [x] ~~Commit the backup & storage work~~ — COMMITTED 2026-12-09 (b5ed8fe)
-- [ ] Browser/visual verification of the mockup (incl. the Mermaid import dialog + .mmd export and the three storage buttons in a real browser) — only the API path has been smoke-tested
+- [ ] Verify Clear all data and cancellation in a disposable browser workspace after UX-06.
 - [ ] SQLite-vs-Postgres divergence: PRD §5.1 says SQLite, implementation uses PostgreSQL (`apps/api/src/db/config.ts`). Decide: amend PRD or add SQLite.
 
-### B. P1 features not started
-- [~] **FR-11 ERD/sequence/BPMN (AC-06)** — FOUNDATION DONE 2026-12-09: `packages/shared/src/type-profiles.ts` (typed variant readers + `checkTypeSemantics`: ERD cardinality, sequence sequenceKind/direction, BPMN elementType + start/end events); schema now allows `variant` on nodes/edges; server + web validation boundaries apply semantic checks; generation prompt contract teaches the variant conventions per type; 10 unit tests. REMAINING: type-specific renderers (SVG + React Flow canvas), seed fixtures, generation prompts tuned per type, AC-06 verification.
-- [ ] FR-13 interactive diagrams: click-node metadata, subdiagram drill-down + breadcrumbs, expand/collapse, path highlighting (AC-07)
+### B. P1 feature history
+- FR-11 generation and rendering follow-up is tracked in UX-11 and UX-16.
+- FR-13 follow-up is tracked in UX-02, UX-21 and UX-24.
 - [x] ~~FR-14 guided playback: scenes, focus/zoom, animated edge highlights, captions, play/pause/step/restart, speed, reduced motion (AC-07)~~ — DONE 2026-12-11 (verified: 148/148 tests + 30/30 browser checks; see completed section)
 - [x] ~~FR-15 templates (AWS/Azure/GCP/generic/microservices/workflows/DB schemas) + local icon library and search~~ — DONE 2026-12-11 (verified: 165/165 tests + 82/82 browser checks across 4 specs; see completed section)
 - [x] ~~FR-10 completion: chat refine exists but preview/accept/reject diff UI and selection scoping are not verified against AC-04~~ — DONE 2026-12-11 (see completed section below)
 
 ### C. P0 residual gaps
-- [ ] FR-04 partial: no node resize on canvas (pan/zoom/fit/select/multi-select/drag/delete/undo/redo + minimap done)
-- [ ] FR-05 partial: Inspector "Shape"/"Color" controls dropped (no document backing); re-add only when schema carries style
-- [ ] FR-01 partial: duplicate/archive actions not verified against the API surface
+- FR-04 follow-up is tracked in UX-01, UX-05, UX-18 and UX-19.
+- FR-05 inspector controls are tracked in UX-18.
+- FR-01 project management is tracked in UX-21.
 
 ### D. Model quality / gating (PRD §6.1)
 - [x] Implement per-model capability probe gating — DONE 2026-12-09: `enforceProbeGate` setting (env `ENFORCE_PROBE_GATE`, default true; PATCH-able); worker fails fast with diagnostics code `model_failed_probe` when the active model failed its probe, unless the request explicitly selects a model (user-approval override, per PRD). Settings toggle in Generation section. 3 regression tests (`tests/unit/probe-gate.test.ts`). Probe itself already existed (`apps/api/src/ollama/probe.ts`).
@@ -245,7 +270,7 @@ User reported `POST /diagrams/d-checkout-seq/generate failed: 400`. Reproduced a
 - [ ] AC-09: offline test (external network blocked)
 - [ ] AC-10: 100-node/150-edge pan/zoom perf (layout <3s, ~30 FPS)
 - [ ] AC-11: generation benchmarks (10–20 nodes <120s; 50–100 nodes <300s; p50/p95, RAM)
-- [ ] AC-12: security test suite (unsafe SVG, path traversal, oversized upload, malicious attachment instructions, unauthorized network)
+- AC-12 passed on the earlier build. Repeat with UX-06 and UX-12 during release review.
 - [ ] AC-13: accessibility audit (keyboard nav, focus, contrast, non-color-only boundaries)
 - [ ] PRD §11 deliverables: Windows PowerShell setup scripts, documented API, model benchmark results
 - [ ] FR-17 (P2): PDF/DOCX/XLSX text extraction; optional vision handling — not started

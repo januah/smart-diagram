@@ -22,7 +22,7 @@ import {
   ReactFlowProvider,
   Background,
   MiniMap,
-  useReactFlow,
+  useReactFlow, MarkerType, NodeResizeControl,
   Handle,
   Position,
   type EdgeProps,
@@ -143,6 +143,9 @@ function groupStyle(kind: string): GroupStyle {
 /* ------------------------------------------------------------------ */
 
 interface LeafData {
+  shape?: string;
+  color?: string;
+  resize?: (id:string,width:number,height:number)=>void;
   /** Document node id; carried on data so the badge and DOM can reference it. */
   id?: string;
   label: string;
@@ -220,9 +223,9 @@ function ServiceCardNode({ data }: NodeProps) {
     width: '100%',
     height: '100%',
     boxSizing: 'border-box',
-    background: TOKEN.nodeFill,
+    background: d.color ?? TOKEN.nodeFill,
     border: `1px solid ${d.selected ? TOKEN.selected : TOKEN.nodeBorder}`,
-    borderRadius: 8,
+    borderRadius: d.shape==='pill'?999:d.shape==='rectangle'?0:8,
     padding: '8px 10px',
     display: 'flex',
     flexDirection: 'column',
@@ -236,6 +239,8 @@ function ServiceCardNode({ data }: NodeProps) {
     position: 'relative',
   };
   return (
+    <>
+    {d.selected && d.resize && <NodeResizeControl position="bottom-right" minWidth={80} minHeight={40} onResizeEnd={(_,size)=>d.resize?.(d.id!,Math.round(size.width),Math.round(size.height))}/>}
     <div style={style} title={d.label} data-node-id={d.id} data-icon={d.icon ?? undefined}>
       <NodeHandles selected={d.selected} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
@@ -251,6 +256,7 @@ function ServiceCardNode({ data }: NodeProps) {
       )}
       <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
     </div>
+    </>
   );
 }
 
@@ -525,8 +531,9 @@ function OrthogonalEdge(props: EdgeProps) {
   const sceneHighlight = (data as { sceneHighlight?: boolean } | undefined)?.sceneHighlight === true;
   const stroke = selected ? TOKEN.selected : TOKEN.connector;
   return (
-    <g className={sceneHighlight ? 'sd-playback-edge' : undefined} data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
+    <g className={sceneHighlight && !data?.reducedMotion ? 'sd-playback-edge' : undefined} data-id={id} data-source={source} data-target={target} data-selected={selected ? 'true' : 'false'}>
       <path
+        strokeDasharray={data?.dash==='dashed'?'6 4':data?.dash==='dotted'?'2 3':undefined}
         d={buildOrthogonalPath(points)}
         fill="none"
         stroke={stroke}
@@ -534,6 +541,7 @@ function OrthogonalEdge(props: EdgeProps) {
         markerEnd={markerEnd}
         style={edgeStyle}
       />
+      {props.label && points.length>1 && <text x={(points[0].x+points[1].x)/2} y={(points[0].y+points[1].y)/2-5} fontSize={11} textAnchor="middle" fill="#334155">{props.label}</text>}
     </g>
   );
 }
@@ -549,6 +557,7 @@ function CanvasInner({
   onSelectNode,
   onSelectionChange,
   onNodeMoved,
+  onNodeResized,
   resolveLink,
   onDrillDown,
   collapsedGroups,
@@ -678,6 +687,7 @@ function CanvasInner({
           id: n.id,
           label: docNode?.label ?? n.id,
           subtitle: docNode?.subtitle,
+          color:docNode?.color,shape:docNode?.shape,resize:onNodeResized,
           icon: docNode?.icon,
           selected: isSelected,
           variant: docNode?.variant,
@@ -691,7 +701,7 @@ function CanvasInner({
     });
 
     return [...collapsedSummaries, ...groupNodes, ...leafNodes];
-  }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown, focusIds]);
+  }, [document, groups, nodes, selectedIds, collapsedSet, collapsedCounts, onToggleGroupCollapsed, resolveLink, onDrillDown, focusIds, onNodeResized]);
 
   const rfEdges = useMemo(() => {
     return edges.map((e) => {
@@ -702,13 +712,17 @@ function CanvasInner({
       // treatment plus an animated dash flow unless reduced motion is on.
       const sceneHighlight = highlightEdgeIds.has(e.id);
       const highlighted = incident || sceneHighlight;
+      const semantic = document?.edges.find(item=>item.id===e.id);
       return {
         id: e.id,
         source: e.source,
         target: e.target,
         type: 'orthogonal',
+        markerEnd: semantic?.directed === false ? undefined : {type:MarkerType.ArrowClosed,color:TOKEN.connector},
+        label:semantic?.label,
         data: {
           points: e.points,
+          dash:semantic?.style,
           sceneHighlight,
           reducedMotion: playback?.reducedMotion ?? false,
         },
@@ -716,10 +730,10 @@ function CanvasInner({
         style: highlighted
           ? { stroke: TOKEN.selected, strokeWidth: sceneHighlight ? 2.5 : 2 }
           : undefined,
-        className: sceneHighlight ? 'sd-playback-edge' : undefined,
+        className: sceneHighlight && !playback?.reducedMotion ? 'sd-playback-edge' : undefined,
       };
     });
-  }, [edges, selectedIds, highlightEdgeIds, playback]);
+  }, [document, edges, selectedIds, highlightEdgeIds, playback]);
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {

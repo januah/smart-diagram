@@ -78,3 +78,12 @@ body {
     stroke-dasharray: none;
   }
 }
+
+.graph-tools label { display:block; }
+.graph-tools :is(input:not([type=checkbox]),select,textarea) {
+  display:block; width:100%; margin-top:4px; border:1px solid #94a3b8;
+  border-radius:7px; padding:7px; background:white;
+}
+.graph-tools input[type=color] { height:38px; padding:3px; }
+:focus-visible { outline: 2px solid #1d4ed8 !important; outline-offset: 2px; }
+button:disabled { cursor:not-allowed; }
