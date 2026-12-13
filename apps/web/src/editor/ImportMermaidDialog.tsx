@@ -68,19 +68,6 @@ export function ImportMermaidDialog({
     return existingNodes.filter(id => !importedIds.has(id));
   }, [document, existingNodes]);
 
-  /** Merge imported document with existing nodes (for "import as copy" mode). */
-  const mergeWithExisting = (importDoc: DiagramDocument): DiagramDocument => {
-    const importedIds = new Set(importDoc.nodes.map(n => n.id));
-    const existingNodesToKeep = (existingNodes ?? []).filter(id => importedIds.has(id));
-    return {
-      ...importDoc,
-      nodes: [...importDoc.nodes, ...existingNodesToKeep.map(id => {
-        const existingDoc = storedDocument;
-        return existingDoc?.nodes.find(n => n.id === id) ?? { id, label: id, kind: 'rect' };
-      })],
-    };
-  };
-
   const handleApply = async () => {
     if (!document || applying) return;
     setApplying(true);
