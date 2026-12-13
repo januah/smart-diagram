@@ -7,3 +7,4 @@ export * from "./backup.js";
 export * from "./type-profiles.js";
 export * from "./templates.js";
 export * from "./document-diff.js";
+export * from "./prompts.js";

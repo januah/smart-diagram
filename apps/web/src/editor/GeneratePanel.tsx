@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X, Eye } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
-import { computeDocumentDiff, summarizeDiff, type DocumentDiff } from '@smart-diagram/shared';
+import { computeDocumentDiff, summarizeDiff, type DocumentDiff, buildPromptPreview, type PromptPreview } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
 import { randomUUID } from 'crypto';
 
@@ -170,6 +170,9 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   // FR-10: the pending refine proposal awaiting explicit apply/reject.
   const [proposal, setProposal] = useState<DiagramDocument | null>(null);
   const [proposalDiff, setProposalDiff] = useState<ProposalDiff | null>(null);
+  // UX-12: prompt preview modal state
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [promptPreview, setPromptPreview] = useState<PromptPreview | null>(null);
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
@@ -439,6 +442,29 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const rejectProposal = () => {
     setProposal(null);
     setProposalDiff(null);
+  };
+
+  /** UX-12: build and show the prompt preview before generation. */
+  const showPreview = () => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+    const diagramType = resolveDiagramType() ?? 'architecture';
+    const currentDoc = diagramId ? getDocument(diagramId) : undefined;
+    const includedFiles = attachments.filter(a => a.id in included);
+    const preview = buildPromptPreview({
+      prompt: trimmed,
+      diagramType,
+      contextDocument: currentDoc,
+      attachments: includedFiles.map(a => ({ filename: a.filename, size: a.byteSize })),
+    });
+    setPromptPreview(preview);
+    setShowPromptPreview(true);
+  };
+
+  /** UX-12: start generation after preview is approved. */
+  const startGenerationAfterPreview = async () => {
+    setShowPromptPreview(false);
+    await startGeneration();
   };
 
   return (

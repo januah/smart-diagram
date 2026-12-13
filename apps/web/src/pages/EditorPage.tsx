@@ -83,13 +83,19 @@ export function EditorPage() {
   const [importOpen, setImportOpen] = useState(() => location.search === "?import");
   // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
   const [narrowScreen, setNarrowScreen] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
-  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
-  const [narrowScreen, setNarrowScreen] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
-  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
-  const [narrowScreen, setNarrowScreen] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  const [_screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+
+  // UX-13: Detect screen width changes to adjust panel layout
+  useEffect(() => {
+    const handleResize = () => {
+      const width = window.innerWidth;
+      setScreenWidth(width);
+      setNarrowScreen(width < 768); // Collapse panels on mobile
+    };
+    handleResize(); // Initial check
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   // FR-14 guided playback: the canvas focus contract. `seq` increments on every
   // scene change so the canvas effect can distinguish a new scene from a rerender.
   const [playbackFocus, setPlaybackFocus] = useState<{ seq: number; focus: string[]; highlight: string[]; reducedMotion: boolean }>({
@@ -630,20 +636,32 @@ export function EditorPage() {
       {/* Body */}
       <div className="flex-1 flex min-h-0">
         {(
-          <div className={leftOpen ? "w-80 shrink-0 hidden md:flex" : "hidden"}>
+          <div className={
+            narrowScreen
+              ? (leftOpen ? 'w-full fixed inset-0 z-40 bg-white border-r' : 'hidden')
+              : leftOpen ? "w-80 shrink-0 hidden md:flex" : "hidden"
+          }>
             <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
           </div>
         )}
         <button
           onClick={() => setLeftOpen((o) => !o)}
-          className="hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400"
+          className={
+            narrowScreen
+              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 absolute left-0 top-1/2 -translate-y-1/2 z-30 rounded-r-lg'
+              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400'
+          }
           title={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
           aria-label={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
         >
           <ChevronDown className={`w-4 h-4 transition-transform ${leftOpen ? 'rotate-90' : '-rotate-90'}`} />
         </button>
 
-        <main className="flex-1 flex flex-col min-w-0 bg-sd-canvas-alt">
+        <main className={
+          narrowScreen
+            ? 'flex-1 flex flex-col min-w-0 bg-sd-canvas-alt'
+            : 'flex-1 flex flex-col min-w-0 bg-sd-canvas-alt'
+        }>
           {diagram && project && !load.loading && <div className="flex flex-wrap gap-3 px-4 py-2 bg-white border-b text-sm text-blue-700 [&>button:disabled]:text-slate-400">
             <GraphTools key={diagram.id} selected={selectedNodeId} document={storedDocument ?? {
               schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:'architecture'},project:{id:project.id,name:project.name},
@@ -721,14 +739,22 @@ export function EditorPage() {
 
         <button
           onClick={() => setRightOpen((o) => !o)}
-          className="hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400"
+          className={
+            narrowScreen
+              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 absolute right-0 top-1/2 -translate-y-1/2 z-30 rounded-l-lg'
+              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400'
+          }
           title={rightOpen ? 'Hide inspector' : 'Show inspector'}
           aria-label={rightOpen ? 'Hide inspector' : 'Show inspector'}
         >
           <ChevronDown className={`w-4 h-4 transition-transform ${rightOpen ? '-rotate-90' : 'rotate-90'}`} />
         </button>
         {rightOpen && (
-          <div className="w-72 shrink-0 hidden md:flex">
+          <div className={
+            narrowScreen
+              ? 'w-full fixed inset-0 z-40 bg-white border-l'
+              : 'w-72 shrink-0 hidden md:flex'
+          }>
             <InspectorPanel
               node={inspectorNode}
               groups={groupOptions}
