@@ -56,6 +56,8 @@ const EMPTY: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height
  * fact: a pinned node keeps its stored coordinates and the edges that touch it
  * are re-anchored to the new position. Ungrouped pinned nodes move in flow
  * coordinates; nodes inside a group move relative to their parent frame.
+ *
+ * FR-04: pinned width/height override ELK-computed dimensions.
  */
 function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
   if (pins.length === 0) return;
@@ -70,6 +72,17 @@ function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
       n.y = pin.y!;
     }
     nodePos.set(n.id, { x: n.x, y: n.y });
+  }
+
+  // FR-04: apply pinned dimensions (width/height) if present.
+  for (const pin of pins) {
+    if (pin.nodeId && pin.width !== undefined && pin.height !== undefined) {
+      const node = result.nodes.find((n) => n.id === pin.nodeId);
+      if (node) {
+        node.width = pin.width;
+        node.height = pin.height;
+      }
+    }
   }
 
   // Re-anchor edge endpoints that touch a pinned node. ELK's orthogonal routes

@@ -76,6 +76,22 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState(defaultPrompt);
   const [diagramType, setDiagramType] = useState('Auto-detect');
+
+  /** Map the display selection to the canonical diagram type string the API
+   *  expects. "Auto-detect" is not a diagram type — the model infers from the
+   *  prompt. The API defaults to "architecture" when the value is not one of
+   *  the canonical DIAGRAM_TYPES, so we must translate here. */
+  const DIAGRAM_TYPE_MAP: Record<string, string | null> = {
+    'Architecture / network': 'architecture',
+    Flowchart: 'flowchart',
+    ERD: 'erd',
+    Sequence: 'sequence',
+    BPMN: 'bpmn',
+  };
+
+  function resolveDiagramType(): string | undefined {
+    return DIAGRAM_TYPE_MAP[diagramType] ?? undefined;
+  }
   const [attachments, setAttachments] = useState<api.AttachmentSummary[]>([]);
   const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
@@ -205,6 +221,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         prompt: trimmed,
         ...(model ? { model } : {}),
         ...(attachments.length > 0 ? { attachmentIds: attachments.map((a) => a.id) } : {}),
+        ...(resolveDiagramType() ? { diagramType: resolveDiagramType()! } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
       closeStream.current?.();

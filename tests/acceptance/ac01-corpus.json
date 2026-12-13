@@ -140,6 +140,90 @@
       "difficulty": "complex",
       "prompt": "Deployment rollback procedure: canary deploy detects elevated error rate, traffic is shifted back to the previous version, the database migration is reverted if compatible, otherwise a forward-fix is applied, status page is updated, and a postmortem is scheduled.",
       "expect": { "minNodes": 6, "minEdges": 5 }
+    },
+    {
+      "id": "erd-01",
+      "type": "erd",
+      "difficulty": "simple",
+      "prompt": "E-commerce database: an orders table with a primary key, a customers table with a primary key, and a foreign key from orders to customers representing a one-to-many relationship.",
+      "expect": { "minNodes": 2, "minEdges": 1, "labelsInclude": ["order", "customer"] }
+    },
+    {
+      "id": "erd-02",
+      "type": "erd",
+      "difficulty": "simple",
+      "prompt": "User management schema: a users table, a roles table, and a user_roles junction table representing a many-to-many relationship between users and roles.",
+      "expect": { "minNodes": 3, "minEdges": 3, "labelsInclude": ["user", "role"] }
+    },
+    {
+      "id": "erd-03",
+      "type": "erd",
+      "difficulty": "medium",
+      "prompt": "Blog database: a posts table, a comments table linked to posts with one-to-many, an authors table linked to posts with one-to-many, and a post_tags junction table for many-to-many with a tags table.",
+      "expect": { "minNodes": 4, "minEdges": 5, "labelsInclude": ["post", "author", "tag"] }
+    },
+    {
+      "id": "erd-04",
+      "type": "erd",
+      "difficulty": "medium",
+      "prompt": "Hospital patient records: patients table, appointments table linked to patients, doctors table, and a doctor_patients junction table for many-to-many, plus an medications table with foreign keys to both patients and doctors.",
+      "expect": { "minNodes": 4, "minEdges": 5, "labelsInclude": ["patient", "doctor", "appointment"] }
+    },
+    {
+      "id": "seq-01",
+      "type": "sequence",
+      "difficulty": "simple",
+      "prompt": "Simple HTTP request-response: a browser sends a request to a server, the server processes it, and sends back a response to the browser.",
+      "expect": { "minNodes": 2, "minEdges": 2, "labelsInclude": ["browser", "server"] }
+    },
+    {
+      "id": "seq-02",
+      "type": "sequence",
+      "difficulty": "simple",
+      "prompt": "User login flow: a client sends credentials to an auth server, the auth server validates against a database and returns a token to the client.",
+      "expect": { "minNodes": 3, "minEdges": 3, "labelsInclude": ["auth", "client"] }
+    },
+    {
+      "id": "seq-03",
+      "type": "sequence",
+      "difficulty": "medium",
+      "prompt": "Payment processing: a customer initiates a payment, the payment gateway validates, charges the bank, confirms the bank, notifies the merchant, and sends a receipt to the customer.",
+      "expect": { "minNodes": 4, "minEdges": 6, "labelsInclude": ["payment", "customer", "bank", "merchant"] }
+    },
+    {
+      "id": "seq-04",
+      "type": "sequence",
+      "difficulty": "medium",
+      "prompt": "File upload flow: a user selects a file, the browser uploads it to the server, the server validates the file, stores it in cloud storage, creates a database record, and returns the file URL to the browser.",
+      "expect": { "minNodes": 3, "minEdges": 5, "labelsInclude": ["browser", "server", "storage"] }
+    },
+    {
+      "id": "bpmn-01",
+      "type": "bpmn",
+      "difficulty": "simple",
+      "prompt": "Order approval: a start event triggers an order submission, a task checks the order value, a gateway decides if it exceeds the threshold, above threshold goes to manual approval task then end event, below threshold goes directly to end event.",
+      "expect": { "minNodes": 5, "minEdges": 4, "labelsInclude": ["start", "end", "gateway"] }
+    },
+    {
+      "id": "bpmn-02",
+      "type": "bpmn",
+      "difficulty": "simple",
+      "prompt": "Issue tracking: a start event for new issue, a task to assign it, a gateway to check if it needs review, review task if needed, then a resolution task, and finally an end event.",
+      "expect": { "minNodes": 5, "minEdges": 5, "labelsInclude": ["start", "end", "assign", "review"] }
+    },
+    {
+      "id": "bpmn-03",
+      "type": "bpmn",
+      "difficulty": "medium",
+      "prompt": "Employee onboarding workflow: start with new hire notification, task to verify documents, gateway to check completeness, task to send welcome kit if complete, task to schedule orientation, end event with confirmation.",
+      "expect": { "minNodes": 5, "minEdges": 5, "labelsInclude": ["start", "end", "verify", "welcome"] }
+    },
+    {
+      "id": "bpmn-04",
+      "type": "bpmn",
+      "difficulty": "medium",
+      "prompt": "Incident management: start event for alert, task to assess severity, gateway to split by severity level, sev-1 path pages an on-call engineer, sev-2 path queues for next shift, both paths merge into resolution task, then end event with closure.",
+      "expect": { "minNodes": 6, "minEdges": 7, "labelsInclude": ["start", "end", "severity", "resolve"] }
     }
   ]
 }

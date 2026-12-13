@@ -4,6 +4,29 @@ Single active progress checklist (PRD §11). Update checkpoints after each major
 
 ## Current status: AC-01 PASS (20/20) + AC-12 PASS (23/23) — 2026-12-13
 
+### In Progress 2026-12-13 — End-User Inspection (Functional Gap Analysis)
+**Trigger:** User request for end-user perspective inspection and improvement suggestions.
+**Scope:** Review all PRD FR/AC items, TASKS.md completion status, and source code to identify functional gaps.
+
+#### Inspection Findings (Prioritized)
+- [ ] **P0 — FR-04 node resize incomplete:** TASKS.md explicitly notes "node resize remains the only open FR-04 item." Canvas supports drag/pin but not resize handles.
+- [ ] **P0 — FR-11 generation incomplete:** ERD/BPMN/Sequence renderers exist (fixture-verified), but generation routes only support architecture/flowchart. AC-01 corpus has only 20 arch/flowchart prompts.
+- [ ] **P1 — AC-09 offline capability untested:** Acceptance requirement not validated. External dependencies (fonts, CDNs) need audit.
+- [ ] **P1 — AC-13 accessibility untested:** Keyboard navigation, contrast ratios, ARIA labels, non-color-only indicators not audited.
+- [ ] **P2 — UX improvements:** window.prompt/confirm used throughout (should be modals), no diagram comparison mode, no keyboard shortcuts for canvas ops.
+
+#### Agent Tasks Created
+- **Agent 1:** Implement FR-04 node resize functionality (highest-impact P0 gap)
+- **Agent 2:** Implement FR-11 ERD/Sequence/BPMN generation routes (completes P1 generation capability)
+
+#### Key Files Referenced
+- `PRD.md` — Product requirements (source of truth)
+- `TASKS.md` — This file (progress checklist)
+- `apps/web/src/renderers/DiagramCanvas.tsx` — Canvas rendering (resize target)
+- `apps/api/src/routes/generation.ts` — Generation routes (need ERD/BPMN/Sequence)
+- `apps/web/src/editor/GeneratePanel.tsx` — UI for diagram type selection
+- `packages/shared/src/type-profiles.ts` — Type-specific readers (exist, need generation backing)
+
 ### Completed 2026-12-13 — AC-12 security test suite (23/23)
 PRD AC-12: "Security tests reject unsafe SVG, path traversal, oversized upload, malicious attachment instructions and unauthorized network requests."
 - [x] **AC-12.1: Path traversal prevention** (4 tests) — busboy sanitizes filenames, UUID storage names prevent traversal, project ID validation, diagram ID traversal rejected

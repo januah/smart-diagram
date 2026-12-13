@@ -111,6 +111,9 @@ export interface LayoutPin {
   groupId?: string;
   x?: number;
   y?: number;
+  /** FR-04: user-resized dimensions (persisted alongside position pins). */
+  width?: number;
+  height?: number;
 }
 
 export interface DocumentLayout {

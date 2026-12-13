@@ -72,6 +72,8 @@ export interface DiagramCanvasProps {
   onSelectionChange?: (nodeIds: string[]) => void;
   /** Called when a leaf node is dragged to a new position (flow coords). */
   onNodeMoved?: (nodeId: string, x: number, y: number) => void;
+  /** FR-04: called when a leaf node is resized (stores width/height as a pin). */
+  onNodeResized?: (nodeId: string, width: number, height: number) => void;
   /** FR-13: resolve a node's linked-diagram reference to a real diagram id.
    *  Nodes whose reference resolves get a drill-down affordance. */
   resolveLink?: (variant: unknown) => string | undefined;
@@ -671,6 +673,7 @@ function CanvasInner({
         parentId: n.parentId,
         expandParent: false,
         draggable: true,
+        resizable: true, // FR-04: enable resize handles on leaf nodes
         data: {
           id: n.id,
           label: docNode?.label ?? n.id,
@@ -744,23 +747,28 @@ function CanvasInner({
     setSelectedIds(new Set());
     onSelectNode?.(null);
   }, [onSelectNode]);
-  const handleNodesChange = useCallback(
-    (changes: unknown) => {
-      const list = changes as { id: string; type: string; position?: { x: number; y: number } }[];
-      for (const change of list) {
-        if (change.type === 'position' && change.position) {
-          lastMove.current = { id: change.id, x: change.position.x, y: change.position.y };
-        }
-      }
-    },
-    [],
-  );
-
   const handleNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
       onNodeMoved?.(node.id, node.position.x, node.position.y);
     },
     [onNodeMoved],
+  );
+
+  /** FR-04: handle node resize events and persist dimensions as a pin. */
+  const handleNodesChange = useCallback(
+    (changes: unknown) => {
+      const list = changes as { id: string; type: string; position?: { x: number; y: number }; size?: { width: number; height: number } }[];
+      for (const change of list) {
+        if (change.type === 'position' && change.position) {
+          lastMove.current = { id: change.id, x: change.position.x, y: change.position.y };
+        }
+        // FR-04: persist resize dimensions
+        if (change.type === 'resize' && change.size) {
+          onNodeResized?.(change.id, change.size.width, change.size.height);
+        }
+      }
+    },
+    [onNodeMoved, onNodeResized],
   );
 
   // Double-clicking a node clears its layout pin so ELK re-positions it

@@ -151,6 +151,24 @@ export function EditorPage() {
     [diagramDocument, updateDocument],
   );
 
+  /** FR-04: persist a node resize as a layout pin (width/height). Resizes
+   *  survive re-layout just like position pins do. A resize of 0×0 clears it. */
+  const handleNodeResized = useCallback(
+    (nodeId: string, width: number, height: number) => {
+      if (!diagramDocument) return;
+      const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
+      if (width > 0 && height > 0) {
+        pins.push({ nodeId, width, height });
+      }
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        layout: { ...diagramDocument.layout, pins },
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
   /** Edit the selected node's label/subtitle/group/icon in the live document. */
   const handleNodeEdit = useCallback(
     (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null; icon?: string | null }) => {
@@ -595,6 +613,7 @@ export function EditorPage() {
                   onSelectNode={setSelectedNodeId}
                   onSelectionChange={setSelectedNodeIds}
                   onNodeMoved={handleNodeMoved}
+                  onNodeResized={handleNodeResized}
                   resolveLink={resolveLink}
                   onDrillDown={handleDrillDown}
                   collapsedGroups={collapsedGroups(diagram?.id ?? '')}
