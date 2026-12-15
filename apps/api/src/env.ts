@@ -8,10 +8,10 @@ function intFromEnv(key: string, fallback: number): number {
 }
 
 export const env = {
-  port: intFromEnv("PORT", 3001),
+  port: intFromEnv("PORT", 4001),
   ollamaUrl: process.env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434",
   maxUploadMb: intFromEnv("MAX_UPLOAD_MB", 10),
-  corsOrigin: process.env.CORS_ORIGIN?.trim() || "http://localhost:5173",
+  corsOrigin: process.env.CORS_ORIGIN?.trim() || "http://localhost:4173",
   // --- local AI layer (PRD §6.1 tunables; append-only) ---
   /** Active generation model; overridden at runtime by PATCH /api/settings (data/settings.json). */
   activeModel: process.env.OLLAMA_MODEL?.trim() || "",

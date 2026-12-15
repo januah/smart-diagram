@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5174,
+    port: 4173,
     strictPort: true,
     proxy: {
       // Hard-coded loopback: another local app (Excalidraw) squats on
