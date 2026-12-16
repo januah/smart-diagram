@@ -9,3 +9,5 @@ export type {
 } from './useElkLayout';
 export { buildElkInput, nodeSizeFor } from './buildElkInput';
 export type { ElkInput } from './buildElkInput';
+export { StreamingCanvas } from './StreamingCanvas';
+export type { StreamingCanvasProps } from './StreamingCanvas';

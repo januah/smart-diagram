@@ -40,6 +40,8 @@ import {
 } from '@smart-diagram/shared';
 import type { LayoutResult, PositionedGroup, PositionedNode } from './useElkLayout';
 import { IconGlyph } from '../components/IconGlyph';
+import type { StreamingElement } from '../utils/streamingParser';
+import { StreamingCanvas } from './StreamingCanvas';
 
 /* ------------------------------------------------------------------ */
 /* PRD §4.2 design tokens (mirrored as TS constants so SVG export and */
@@ -96,6 +98,11 @@ export interface DiagramCanvasProps {
   /** FR-04: show/hide the minimap overlay (toolbar toggle). */
   showMiniMap?: boolean;
   className?: string;
+  /** UX-16: streaming preview state during generation. When provided, the canvas
+   *  renders the streaming overlay instead of (or on top of) the static diagram. */
+  streamingElements?: StreamingElement[];
+  streamingCursorPosition?: number;
+  streamingIsComplete?: boolean;
 }
 
 /**
@@ -948,9 +955,32 @@ function CanvasInner({
 }
 
 export function DiagramCanvas(props: DiagramCanvasProps) {
+  const {
+    streamingElements,
+    streamingCursorPosition,
+    streamingIsComplete,
+    ...rest
+  } = props;
+
+  // UX-16: When streaming elements are provided, render the streaming overlay
+  // instead of the static diagram. The StreamingCanvas handles its own
+  // ReactFlowProvider and positioning.
+  if (streamingElements && streamingElements.length > 0 && !streamingIsComplete) {
+    return (
+      <StreamingCanvas
+        streamingElements={streamingElements}
+        streamingCursorPosition={streamingCursorPosition ?? 0}
+        streamingIsComplete={!!streamingIsComplete}
+        layout={rest.layout}
+        showGrid={rest.showGrid}
+        className={rest.className}
+      />
+    );
+  }
+
   return (
     <ReactFlowProvider>
-      <CanvasInner {...props} />
+      <CanvasInner {...rest} />
     </ReactFlowProvider>
   );
 }

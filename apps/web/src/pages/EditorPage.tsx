@@ -63,6 +63,10 @@ export function EditorPage() {
     collapsedGroups,
     toggleGroupCollapsed,
     viewDocument,
+    // UX-16: streaming preview
+    streamingElements,
+    streamingCursorPosition,
+    streamingIsComplete,
   } = useStore();
   const diagram = getDiagram(id ?? '');
   const storedDocument = getDocument(id ?? '') ?? null;
@@ -692,6 +696,10 @@ export function EditorPage() {
                     onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
                     fullGroups={storedDocument?.groups}
                     playback={effectivePlayback}
+                    // UX-16: streaming preview props
+                    streamingElements={streamingElements}
+                    streamingCursorPosition={streamingCursorPosition}
+                    streamingIsComplete={streamingIsComplete}
                   />
                 </ErrorBoundary>
               ) : (

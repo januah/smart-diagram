@@ -5,11 +5,11 @@
  * incrementally for real-time visualization.
  */
 
-import type { DiagramDocument, Node, Edge } from '@smart-diagram/shared';
+import type { DiagramDocument, DocumentNode, DocumentEdge } from '@smart-diagram/shared';
 
 export interface StreamingElement {
   type: 'node' | 'edge';
-  content: Node | Edge;
+  content: DocumentNode | DocumentEdge;
   position: number; // Character position in stream
   isComplete: boolean;
 }
@@ -94,7 +94,6 @@ export function parseStreamingText(buffer: string): StreamingState {
   let elements: StreamingElement[] = [];
   let currentElement: StreamingElement | null = null;
   let pos = 0;
-  let parsingComplete = false;
   
   // Try to find complete objects in the buffer
   while (pos < buffer.length) {

@@ -69,6 +69,36 @@ const TERMINAL_TTL_MS = env.terminalJobTtlMs;
 
 let activeCount = 0;
 
+// Text chunk listeners for UX-16 (Live Preview) SSE streaming.
+const textChunkListeners = new Map<string, Set<(text: string) => void>>();
+
+/** Subscribe to text chunk emissions for a job. Returns an unsubscribe function. */
+export function onTextChunk(jobId: string, fn: (text: string) => void): () => void {
+  let set = textChunkListeners.get(jobId);
+  if (!set) {
+    set = new Set();
+    textChunkListeners.set(jobId, set);
+  }
+  set.add(fn);
+  return () => {
+    const s = textChunkListeners.get(jobId);
+    if (s) {
+      s.delete(fn);
+      if (s.size === 0) textChunkListeners.delete(jobId);
+    }
+  };
+}
+
+function emitTextChunk(jobId: string, text: string): void {
+  for (const fn of textChunkListeners.get(jobId) ?? []) {
+    try {
+      fn(text);
+    } catch {
+      // A dead listener must not break the job.
+    }
+  }
+}
+
 function now(): string {
   return new Date().toISOString();
 }
@@ -248,6 +278,10 @@ async function runJob(jobId: string): Promise<void> {
         timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
       signal: internal.controller.signal,
       settingsOllamaUrl: settings.ollamaUrl,
+      onTextChunk: (text) => {
+        // Emit text chunk events for SSE streaming
+        emitTextChunk(jobId, text);
+      },
     });
     internal.detail.metrics = {
       ...internal.detail.metrics,
@@ -300,6 +334,10 @@ async function runJob(jobId: string): Promise<void> {
         timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
         signal: internal.controller.signal,
         settingsOllamaUrl: settings.ollamaUrl,
+        onTextChunk: (text) => {
+          // Emit text chunk events for SSE streaming
+          emitTextChunk(jobId, text);
+        },
       });
       parsed = extractJson(result.content);
       internal.detail.metrics = {

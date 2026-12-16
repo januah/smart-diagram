@@ -99,6 +99,7 @@ interface StoreValue {
   setStreamingElements: (elements: StreamingElement[]) => void;
   setStreamingCursorPosition: (pos: number) => void;
   setStreamingIsComplete: (complete: boolean) => void;
+  setStreamingDiagramId: (id: string | null) => void;
   clearStreamingState: () => void;
 }
 
@@ -410,6 +411,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setStreamingElements,
       setStreamingCursorPosition,
       setStreamingIsComplete,
+      setStreamingDiagramId,
       clearStreamingState: () => {
         setStreamingElements([]);
         setStreamingCursorPosition(0);

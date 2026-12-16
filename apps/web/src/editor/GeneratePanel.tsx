@@ -3,10 +3,10 @@ import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X, Eye } from 'luci
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
-import { computeDocumentDiff, summarizeDiff, type DocumentDiff, buildPromptPreview, type PromptPreview, documentToStreamingElements } from '@smart-diagram/shared';
+import { computeDocumentDiff, summarizeDiff, type DocumentDiff, buildPromptPreview, type PromptPreview } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
 import { randomUUID } from 'crypto';
-import { parseStreamingText, type StreamingElement } from '../utils/streamingParser';
+import { parseStreamingText, documentToStreamingElements } from '../utils/streamingParser';
 
 /** Remap a model-generated document's node/edge IDs to fresh unique IDs so the
  *  proposal binds to the real project/diagram and doesn't carry template ids. */
@@ -129,7 +129,7 @@ function formatElapsed(startedAt: number): string {
  *  is held as a preview with a diff against the current document, and the user
  *  applies or rejects it explicitly (AC-04: reject restores the original). */
 export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: string; selectedIds?: string[] }) {
-  const { models, defaultModel, connection, getProject, getDiagram, getDocument, refresh } = useStore();
+  const { models, defaultModel, connection, getProject, getDiagram, getDocument, refresh, setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId, clearStreamingState } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState('');
   const [diagramType, setDiagramType] = useState('Auto-detect');
@@ -477,20 +477,20 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   /** UX-16: handle streaming text chunks during generation. */
   const handleStreamingChunk = useCallback((chunk: string, diagramId: string) => {
     const state = parseStreamingText(diagramId + ' ' + chunk);
-    store.setStreamingElements(state.elements);
-    store.setStreamingCursorPosition(state.cursorPosition);
-    store.setStreamingIsComplete(false);
-    store.setStreamingDiagramId(diagramId);
-  }, [store]);
+    setStreamingElements(state.elements);
+    setStreamingCursorPosition(state.cursorPosition);
+    setStreamingIsComplete(false);
+    setStreamingDiagramId(diagramId);
+  }, [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId]);
 
   /** UX-16: mark streaming as complete when generation finishes. */
   const handleGenerationComplete = useCallback((doc: DiagramDocument) => {
     const elements = documentToStreamingElements(doc);
-    store.setStreamingElements(elements);
-    store.setStreamingIsComplete(true);
+    setStreamingElements(elements);
+    setStreamingIsComplete(true);
     // Clear streaming state after 2 seconds
-    setTimeout(() => store.clearStreamingState(), 2000);
-  }, [store]);
+    setTimeout(() => clearStreamingState(), 2000);
+  }, [setStreamingElements, setStreamingIsComplete, clearStreamingState]);
 
   return (
     <>

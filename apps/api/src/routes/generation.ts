@@ -15,7 +15,7 @@
 import { Router, type Request, type Response, type RequestHandler } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import { validateDocument } from "../validation.js";
-import { cancelJob, enqueueJob, getJob, onJobEvent } from "../ollama/jobs.js";
+import { cancelJob, enqueueJob, getJob, onJobEvent, onTextChunk } from "../ollama/jobs.js";
 import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
@@ -276,6 +276,11 @@ function handleJobEvents(req: Request, res: Response): void {
     }
   });
 
+  // UX-16: Stream text chunks for live preview
+  const textUnsubscribe = onTextChunk(jobId, (text) => {
+    send("text_chunk", text);
+  });
+
   // Heartbeat keeps proxies/browsers from dropping idle streams.
   const heartbeat = setInterval(() => {
     res.write(": heartbeat\n\n");
@@ -287,6 +292,7 @@ function handleJobEvents(req: Request, res: Response): void {
     cleaned = true;
     clearInterval(heartbeat);
     unsubscribe();
+    textUnsubscribe();
   }
 
   req.on("close", cleanup);

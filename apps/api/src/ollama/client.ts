@@ -32,7 +32,12 @@ export interface ChatMessage {
   content: string;
 }
 
-export interface ChatOptions {
+/** Callback for streaming text chunks (UX-16: Live Preview). */
+export interface ChatCallbacks {
+  onTextChunk?: (chunk: string) => void;
+}
+
+export interface ChatOptions extends ChatCallbacks {
   model: string;
   messages: ChatMessage[];
   /** Optional per-request Ollama URL override (settings store); defaults to env.ollamaUrl. */
@@ -75,9 +80,11 @@ export function ollamaBaseUrl(settingsOllamaUrl?: string): string {
 }
 
 /**
- * POST /api/chat (non-streaming; PRD §6.2). Validates the response envelope and
- * returns the assistant content string. The caller is responsible for JSON
- * parsing/validation — the client treats content as untrusted data only.
+ * POST /api/chat (streaming enabled for UX-16; PRD §6.2).
+ *
+ * Emits each text token via opts.onTextChunk as it arrives, then accumulates
+ * for the final result. The caller is responsible for JSON parsing/validation —
+ * the client treats content as untrusted data only.
  */
 export async function chat(opts: ChatOptions): Promise<ChatResult> {
   const base = ollamaBaseUrl(opts.settingsOllamaUrl);
@@ -98,7 +105,7 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
         model: opts.model,
         messages: opts.messages,
         format: opts.format,
-        stream: false,
+        stream: true,
         options: {
           temperature: opts.temperature ?? 0.15,
           num_ctx: opts.numCtx ?? 32768,
@@ -114,27 +121,74 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
       throw new OllamaHttpError(res.status, `ollama returned ${res.status}: ${body.slice(0, 300)}`);
     }
 
-    const data = (await res.json()) as {
-      message?: { content?: string };
-      done?: boolean;
-      done_reason?: string;
-      prompt_eval_count?: number;
-      eval_count?: number;
-      total_duration?: number;
-    };
+    // Streaming response: read line-by-line, accumulate content.
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let content = "";
+    let done = false;
+    let doneReason: string | undefined;
+    let promptEvalCount: number | undefined;
+    let evalCount: number | undefined;
+    let totalDuration: number | undefined;
 
-    const content = data.message?.content ?? "";
+    while (!done) {
+      const { value, done: readDone } = await reader.read();
+      if (readDone) {
+        done = true;
+        break;
+      }
+
+      const text = decoder.decode(value, { stream: true });
+      // Each line is a JSON object from the streaming response.
+      const lines = text.split("\n");
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed === "") continue;
+
+        let chunk: {
+          message?: { content?: string };
+          done?: boolean;
+          done_reason?: string;
+          prompt_eval_count?: number;
+          eval_count?: number;
+          total_duration?: number;
+        };
+        try {
+          chunk = JSON.parse(trimmed);
+        } catch {
+          // Skip malformed lines.
+          continue;
+        }
+
+        // Emit text chunk if available (UX-16: Live Preview).
+        if (chunk.message?.content) {
+          const textChunk = chunk.message.content;
+          content += textChunk;
+          opts.onTextChunk?.(textChunk);
+        }
+
+        // Capture terminal metadata.
+        if (chunk.done) {
+          done = true;
+          doneReason = chunk.done_reason;
+          promptEvalCount = chunk.prompt_eval_count;
+          evalCount = chunk.eval_count;
+          totalDuration = chunk.total_duration;
+        }
+      }
+    }
+
     if (content === "") {
       throw new Error("ollama returned an empty message content");
     }
 
     return {
       content,
-      done: data.done !== false,
-      doneReason: data.done_reason,
-      promptEvalCount: data.prompt_eval_count,
-      evalCount: data.eval_count,
-      totalDuration: data.total_duration,
+      done: true,
+      doneReason,
+      promptEvalCount,
+      evalCount,
+      totalDuration,
     };
   } catch (err) {
     const abort = signalError(err);
