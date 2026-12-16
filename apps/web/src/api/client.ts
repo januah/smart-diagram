@@ -371,15 +371,24 @@ export const cancelJob = (jobId: string): Promise<void> =>
 
 /** SSE stage updates for GET /jobs/:id/events (PRD §8).
  *  Returns a close() handle; the EventSource reconnects on transient drops.
- *  `onJob` receives each parsed `job` event payload (GenerationJobDetail). */
+ *  `onJob` receives each parsed `job` event payload (GenerationJobDetail).
+ *  `onTextChunk` receives raw text chunks during generation for live preview (UX-16). */
 export function streamJobEvents(
   jobId: string,
-  handlers: { onJob?: (job: GenerationJobDetail) => void; onError?: (err: Event) => void },
+  handlers: { onJob?: (job: GenerationJobDetail) => void; onError?: (err: Event) => void; onTextChunk?: (text: string) => void },
 ): () => void {
   const es = new EventSource(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/events`);
   es.addEventListener('job', (e: MessageEvent<string>) => {
     try {
       handlers.onJob?.(JSON.parse(e.data) as GenerationJobDetail);
+    } catch {
+      /* ignore malformed frame */
+    }
+  });
+  // UX-16: Stream text chunks for live preview
+  es.addEventListener('text_chunk', (e: MessageEvent<string>) => {
+    try {
+      handlers.onTextChunk?.(e.data);
     } catch {
       /* ignore malformed frame */
     }

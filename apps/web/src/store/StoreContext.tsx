@@ -15,6 +15,7 @@ import type {
 } from '@smart-diagram/shared';
 import { applyTemplate, collapseDocument } from '@smart-diagram/shared';
 import type { ModelUiState } from './types';
+import type { StreamingElement } from '../utils/streamingParser';
 
 import { useLocation } from 'react-router-dom';
 import * as api from '../api/client';
@@ -90,6 +91,15 @@ interface StoreValue {
   viewDocument: (diagramId: string) => DiagramDocument | undefined;
   /** UX-03: retry a failed save attempt. Returns true if the retry succeeded. */
   retrySave: () => Promise<boolean>;
+  /** UX-16: streaming preview state during generation. */
+  streamingElements: StreamingElement[];
+  streamingCursorPosition: number;
+  streamingIsComplete: boolean;
+  streamingDiagramId: string | null;
+  setStreamingElements: (elements: StreamingElement[]) => void;
+  setStreamingCursorPosition: (pos: number) => void;
+  setStreamingIsComplete: (complete: boolean) => void;
+  clearStreamingState: () => void;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -118,6 +128,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const editBaseVersions = useRef(new Map<string,string|null>());
   // UX-03: Store the last failed document so the user can retry the save.
   const lastFailedDoc = useRef<{ diagramId: string; document: DiagramDocument } | null>(null);
+  // UX-16: streaming preview state during generation
+  const [streamingElements, setStreamingElements] = useState<StreamingElement[]>([]);
+  const [streamingCursorPosition, setStreamingCursorPosition] = useState(0);
+  const [streamingIsComplete, setStreamingIsComplete] = useState(false);
+  const [streamingDiagramId, setStreamingDiagramId] = useState<string | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -387,8 +402,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toggleGroupCollapsed,
       viewDocument,
       retrySave,
+      // UX-16: streaming preview
+      streamingElements,
+      streamingCursorPosition,
+      streamingIsComplete,
+      streamingDiagramId,
+      setStreamingElements,
+      setStreamingCursorPosition,
+      setStreamingIsComplete,
+      clearStreamingState: () => {
+        setStreamingElements([]);
+        setStreamingCursorPosition(0);
+        setStreamingIsComplete(false);
+        setStreamingDiagramId(null);
+      },
     }),
-    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
