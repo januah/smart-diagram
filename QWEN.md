@@ -23,7 +23,7 @@ Instructional context for Qwen Code sessions in this repository.
 | Backend | Node.js + Express + TypeScript |
 | Persistence | SQLite (metadata) + filesystem (attachments/exports) |
 | Validation | AJV with JSON Schemas in a shared types package |
-| Ports | frontend 5173, backend 3001, Ollama 11434 |
+| Ports | frontend 4173, backend 4001, Ollama 11434 |
 
 ### Planned repository structure (PRD §5.2)
 ```text
@@ -55,9 +55,9 @@ Commands below are verified against the current tree (2026-12-06):
 
 | Command | Purpose |
 |---|---|
-| `npm run dev` | api (3001) + web (5173) concurrently |
+| `npm run dev` | api (4001) + web (4173) concurrently |
 | `npm run dev -w apps/api` | API only — `tsx watch src/server.ts` |
-| `npm run dev -w apps/web` | web only — Vite on 5173, proxies `/api` → 3001 |
+| `npm run dev -w apps/web` | web only — Vite on 4173, proxies `/api` → 4001 |
 | `npm run typecheck` | shared build + api + web `tsc --noEmit` |
 | `npm run lint` | eslint (flat config) |
 | `npm test` | vitest — 7 files, 56 tests; integration suites need Postgres |

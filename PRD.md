@@ -123,7 +123,7 @@ flowchart LR
   R --> E[Vector export renderer]
 ```
 
-Development ports: frontend 5173, backend 3001, Ollama 11434. Production: Express serves built frontend on 127.0.0.1:3001. Configurable ports; no external listener by default. Browser must call backend, not Ollama directly. Local server uses OS user permissions. Optional LAN/VPN mode requires authentication, HTTPS/reverse proxy, origin restrictions and firewall policy.
+Development ports: frontend 4173, backend 4001, Ollama 11434. Production: Express serves built frontend on 127.0.0.1:4001. Configurable ports; no external listener by default. Browser must call backend, not Ollama directly. Local server uses OS user permissions. Optional LAN/VPN mode requires authentication, HTTPS/reverse proxy, origin restrictions and firewall policy.
 
 ### 5.2 Repository structure
 ```text

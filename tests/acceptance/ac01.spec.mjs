@@ -21,12 +21,12 @@
  *   AC01_ONLY=arch-01,flow-03 node ...            # subset by id
  *   AC01_TIMEOUT_MS=600000 node ...               # per-prompt job timeout
  *
- * Requires the API on http://127.0.0.1:3001 with Ollama reachable.
+ * Requires the API on http://127.0.0.1:4001 with Ollama reachable.
  */
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { validateDiagramDocument } from "@smart-diagram/shared";
 
-const API = process.env.AC01_API ?? "http://127.0.0.1:3001/api/v1";
+const API = process.env.AC01_API ?? "http://127.0.0.1:4001/api/v1";
 const MODEL = process.env.AC01_MODEL ?? "qwen4-35b-256k:latest";
 const TIMEOUT_MS = Number(process.env.AC01_TIMEOUT_MS ?? 900_000);
 const POLL_MS = 2_000;

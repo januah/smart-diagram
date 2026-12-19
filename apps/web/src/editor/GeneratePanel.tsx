@@ -5,7 +5,6 @@ import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
 import { computeDocumentDiff, summarizeDiff, type DocumentDiff, buildPromptPreview, type PromptPreview } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
-import { randomUUID } from 'crypto';
 import { parseStreamingText, documentToStreamingElements } from '../utils/streamingParser';
 
 /** Remap a model-generated document's node/edge IDs to fresh unique IDs so the
@@ -14,17 +13,17 @@ function remapProposalIds(doc: DiagramDocument): DiagramDocument {
   const nodeMap = new Map<string, string>();
   const edgeMap = new Map<string, string>();
   const nodes = doc.nodes.map(n => {
-    const id = randomUUID();
+    const id = crypto.randomUUID();
     nodeMap.set(n.id, id);
     return { ...n, id };
   });
   const edges = doc.edges.map(e => {
-    const id = randomUUID();
+    const id = crypto.randomUUID();
     edgeMap.set(e.id, id);
     return { ...e, id, source: nodeMap.get(e.source) ?? e.source, target: nodeMap.get(e.target) ?? e.target };
   });
   const groups = doc.groups?.map(g => {
-    const id = randomUUID();
+    const id = crypto.randomUUID();
     nodeMap.set(g.id, id);
     return { ...g, id };
   }) ?? [];

@@ -10,7 +10,7 @@ export default defineConfig({
       // Hard-coded loopback: another local app (Excalidraw) squats on
       // `localhost` via IPv6 ::1 on Windows, so a host-resolved target is
       // ambiguous. 127.0.0.1 pins the real API.
-      '/api': 'http://127.0.0.1:3001',
+      '/api': 'http://127.0.0.1:4001',
     },
   },
 });

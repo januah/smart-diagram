@@ -14,7 +14,7 @@
  *     as the base set; the client accepts both without coercion.
  *
  * NOTE: apps/api currently mounts routes under `/api/...` (no `/v1` segment).
- * Vite dev proxies `/api` -> http://localhost:3001, so this client works in
+ * Vite dev proxies `/api` -> http://127.0.0.1:4001, so this client works in
  * dev as-is; when the backend adopts the PRD `/api/v1` prefix the paths below
  * are already contract-correct.
  *

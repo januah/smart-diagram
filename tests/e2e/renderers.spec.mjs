@@ -13,7 +13,7 @@
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 
-const API = process.env.API_URL ?? "http://127.0.0.1:3001";
+const API = process.env.API_URL ?? "http://127.0.0.1:4001";
 // Vite binds ::1 (IPv6 localhost) by default on this machine; 127.0.0.1 refuses.
 const WEB = process.env.WEB_URL ?? "http://localhost:5173";
 

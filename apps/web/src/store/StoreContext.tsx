@@ -441,7 +441,7 @@ function describeError(err: unknown): string {
     return err.errorBody?.message ?? err.message;
   }
   if (err instanceof TypeError) {
-    return 'Cannot reach the smart-diagram API — is the backend running on port 3001?';
+    return 'Cannot reach the smart-diagram API — is the backend running on port 4001?';
   }
   return err instanceof Error ? err.message : String(err);
 }
