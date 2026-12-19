@@ -1,13 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Waypoints } from 'lucide-react';
+import { Waypoints, Moon, Sun } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
+import { useTheme } from './ThemeContext';
+import { triggerRipple } from './MotionPrimitives';
 
 export type NavKey = 'dashboard' | 'editor' | 'settings';
 
 /** Shared app-shell top bar for chrome pages (dashboard, settings) with sticky collapsing Liquid Glass motion. */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
   const { connection, models, diagrams, projects } = useStore();
+  const { theme, toggleTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
   const ollamaUp = models.length > 0;
   // "Editor" points at the first real diagram; the dashboard handles the
@@ -29,10 +32,11 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
       <NavLink
         to={to}
         end
-        className={`lg-morph px-3 py-1.5 rounded-full text-xs font-medium ${
+        onClick={(e) => triggerRipple(e)}
+        className={`lg-morph lg-ripple-host px-3 py-1.5 rounded-full text-xs font-medium ${
           isActive
             ? 'active lg-seg-active text-slate-900'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-white/50 dark:hover:bg-white/10'
         }`}
       >
         {label}
@@ -44,7 +48,7 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
     <>
     <header
       data-scrolled={scrolled ? 'true' : 'false'}
-      className={`sticky top-0 z-30 border-b border-white/80 bg-white/75 backdrop-blur-xl shadow-[0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] transition-all duration-200 ${
+      className={`lg-shell-header sticky top-0 z-40 border-b border-white/65 backdrop-blur-2xl transition-all duration-200 ${
         scrolled ? 'lg-header-stuck' : ''
       }`}
     >
@@ -64,8 +68,21 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
           {link('settings', '/settings', 'Settings')}
         </nav>
         <div className="flex-1" />
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          onClick={(e) => {
+            triggerRipple(e);
+            toggleTheme();
+          }}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="lg-pill lg-ripple-host w-8 h-8 rounded-full flex items-center justify-center text-slate-700 dark:text-amber-300 hover:scale-105 active:scale-95 transition-transform"
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
         <div
-          className="flex items-center gap-2 text-xs text-slate-600 px-3 py-1 rounded-full bg-white/70 border border-slate-200/70 shadow-sm"
+          className="lg-pill flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 px-3 py-1 rounded-full"
           title={ollamaUp ? 'AI provider reachable' : 'AI provider not reachable — check Settings'}
         >
           <span

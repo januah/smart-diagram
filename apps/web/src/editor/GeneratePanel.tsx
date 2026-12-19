@@ -116,9 +116,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     getDocument,
     refresh,
     setStreamingElements,
-    setStreamingCursorPosition,
     setStreamingIsComplete,
-    setStreamingDiagramId,
     setLiveStream,
     setProposalPreview,
     clearStreamingState,
@@ -191,6 +189,16 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const previewDialogRef = useRef<HTMLDialogElement>(null);
   const previewReturnFocusRef = useRef<HTMLElement | null>(null);
   const streamBufferRef = useRef<string>('');
+  const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamPendingMetaRef = useRef<{ diagramId: string; kind: 'generate' | 'refine'; jobId?: string } | null>(null);
+  const cancelStreamFlush = useCallback(() => {
+    if (streamFlushTimerRef.current) {
+      clearTimeout(streamFlushTimerRef.current);
+      streamFlushTimerRef.current = null;
+    }
+    streamPendingMetaRef.current = null;
+  }, []);
+  useEffect(() => () => cancelStreamFlush(), [cancelStreamFlush]);
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
@@ -294,13 +302,14 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     ) {
       closeStream.current?.();
       closeStream.current = null;
+      cancelStreamFlush();
       streamBufferRef.current = '';
       clearStreamingState();
       if (jobDetail.status === 'failed') {
         setError(jobDetail.error ?? jobDetail.diagnostics?.message ?? 'Generation failed');
       }
     }
-  }, [clearStreamingState, setLiveStream]);
+  }, [clearStreamingState, setLiveStream, cancelStreamFlush]);
 
   const uploadFiles = async (files: FileList | null) => {
     const diagram = diagramId ? getDiagram(diagramId) : undefined;
@@ -413,6 +422,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
           handleStreamingChunk(text, diagramId ?? '', 'generate', started.jobId);
         },
         onStreamReset: () => {
+          cancelStreamFlush();
           streamBufferRef.current = '';
           setLiveStream({
             active: true,
@@ -528,6 +538,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
           handleStreamingChunk(text, diagramId ?? '', 'refine', started.jobId);
         },
         onStreamReset: () => {
+          cancelStreamFlush();
           streamBufferRef.current = '';
           setLiveStream({
             active: true,
@@ -647,45 +658,50 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     else await startGeneration();
   };
 
-  /** UX-16: accumulate streamed text chunks per job and parse progressively. */
+  /** UX-16: accumulate streamed text chunks per job and flush parsed state at ~8 FPS
+   *  so large multi-phase diagrams stream smoothly without freezing the browser tab. */
   const handleStreamingChunk = useCallback(
     (chunk: string, currentDiagramId: string, kind: 'generate' | 'refine' = 'generate', jobId?: string) => {
       streamBufferRef.current += chunk;
-      const state = parseStreamingText(streamBufferRef.current);
-      setStreamingElements(state.elements);
-      setStreamingCursorPosition(state.cursorPosition);
-      setStreamingIsComplete(false);
-      setStreamingDiagramId(currentDiagramId);
-      setLiveStream({
-        active: true,
-        kind,
-        diagramId: currentDiagramId,
-        stage: 'awaiting_response',
-        groups: state.groups,
-        nodes: state.nodes,
-        edges: state.edges,
-        diagramType: state.diagramType,
-        statusHint: state.statusHint,
-        charCount: state.charCount,
-        ...(jobId
-          ? {
-              onCancel: () => void api.cancelJob(jobId).catch(() => undefined),
-            }
-          : {}),
-      });
+      streamPendingMetaRef.current = { diagramId: currentDiagramId, kind, jobId };
+      if (streamFlushTimerRef.current) return;
+      streamFlushTimerRef.current = setTimeout(() => {
+        streamFlushTimerRef.current = null;
+        const meta = streamPendingMetaRef.current;
+        if (!meta) return;
+        const state = parseStreamingText(streamBufferRef.current);
+        setLiveStream({
+          active: true,
+          kind: meta.kind,
+          diagramId: meta.diagramId,
+          stage: 'awaiting_response',
+          groups: state.groups,
+          nodes: state.nodes,
+          edges: state.edges,
+          diagramType: state.diagramType,
+          statusHint: state.statusHint,
+          charCount: state.charCount,
+          ...(meta.jobId
+            ? {
+                onCancel: () => void api.cancelJob(meta.jobId!).catch(() => undefined),
+              }
+            : {}),
+        });
+      }, 160);
     },
-    [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId, setLiveStream],
+    [setLiveStream],
   );
 
   /** UX-16: mark streaming as complete when generation finishes. */
   const handleGenerationComplete = useCallback(
     (doc: DiagramDocument) => {
+      cancelStreamFlush();
       streamBufferRef.current = '';
       setStreamingElements(documentToStreamingElements(doc));
       setStreamingIsComplete(true);
       clearStreamingState();
     },
-    [setStreamingElements, setStreamingIsComplete, clearStreamingState],
+    [setStreamingElements, setStreamingIsComplete, clearStreamingState, cancelStreamFlush],
   );
 
   return (

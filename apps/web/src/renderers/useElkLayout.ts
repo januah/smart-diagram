@@ -56,13 +56,13 @@ export interface LayoutResult {
 const EMPTY: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height: 0 };
 
 /** Sequence geometry constants mirroring apps/api/src/exports/renderSvg.ts. */
-export const SEQ_LIFE_W = 160;
+export const SEQ_LIFE_W = 230;
 export const SEQ_HEADER_H = 56;
 export const SEQ_TOP = 96;
 export const SEQ_BOTTOM_PAD = 48;
-export const SEQ_ROW_H = 36;
+export const SEQ_ROW_H = 50;
 export const SEQ_MIN_LIFELINE_LEN = 220;
-const SEQ_PAD = 20;
+const SEQ_PAD = 32;
 
 /**
  * Deterministic sequence-diagram column layout (FR-11 / UX-16).
@@ -73,7 +73,14 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
   const participants = document.nodes;
   const count = Math.max(participants.length, 1);
   const width = count * SEQ_LIFE_W + 2 * SEQ_PAD;
-  const messageSpan = Math.max(SEQ_MIN_LIFELINE_LEN, document.edges.length * SEQ_ROW_H + 56);
+  const byId = new Map(participants.map((p, i) => [p.id, i]));
+  const rowOffsets: number[] = [];
+  let cursorY = SEQ_TOP + 34;
+  document.edges.forEach((edge) => {
+    rowOffsets.push(cursorY);
+    cursorY += edge.source === edge.target ? SEQ_ROW_H + 24 : SEQ_ROW_H;
+  });
+  const messageSpan = Math.max(SEQ_MIN_LIFELINE_LEN, cursorY - SEQ_TOP + 32);
   const height = SEQ_TOP + messageSpan + SEQ_BOTTOM_PAD;
   const centerX = (idx: number): number => SEQ_PAD + idx * SEQ_LIFE_W + SEQ_LIFE_W / 2;
 
@@ -82,7 +89,6 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
     if (p.nodeId) pinByNode.set(p.nodeId, p);
   }
 
-  const byId = new Map(participants.map((p, i) => [p.id, i]));
   const nodes: PositionedNode[] = participants.map((p, i) => {
     const pin = pinByNode.get(p.id);
     const w = pin && typeof pin.width === 'number' && pin.width > 0 ? pin.width : 128;
@@ -97,17 +103,23 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
     return n ? n.x + n.width / 2 : centerX(fallbackIdx);
   };
 
-  const groups: PositionedGroup[] = document.groups.map((g) => {
+  const totalBandTop = SEQ_TOP + 6;
+  const totalBandH = Math.max(height - SEQ_BOTTOM_PAD - totalBandTop - 8, 48);
+  const groupCount = document.groups.length;
+  const groups: PositionedGroup[] = document.groups.map((g, gIdx) => {
     const members = participants
       .map((p, i) => (p.groupId === g.id ? i : -1))
       .filter((i) => i >= 0);
     const minIdx = members.length > 0 ? Math.min(...members) : 0;
     const maxIdx = members.length > 0 ? Math.max(...members) : count - 1;
-    const fx = centerX(minIdx) - 70;
-    const fw = centerX(maxIdx) + 70 - fx;
-    const fy = SEQ_TOP + 6;
-    const fh = Math.max(height - SEQ_BOTTOM_PAD - fy - 8, 48);
-    return { id: g.id, x: fx, y: fy, width: fw, height: fh, parentId: g.parentId };
+    const fx = centerX(minIdx) - 82;
+    const fw = centerX(maxIdx) + 82 - fx;
+    if (groupCount <= 1) {
+      return { id: g.id, x: fx, y: totalBandTop, width: fw, height: totalBandH };
+    }
+    const sliceH = Math.max(40, Math.floor((totalBandH - (groupCount - 1) * 8) / groupCount));
+    const fy = totalBandTop + gIdx * (sliceH + 8);
+    return { id: g.id, x: fx, y: fy, width: fw, height: sliceH };
   });
 
   const edges: PositionedEdgeRoute[] = [];
@@ -115,16 +127,16 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
     const si = byId.get(edge.source);
     const ti = byId.get(edge.target);
     if (si === undefined || ti === undefined) return;
-    const y = SEQ_TOP + 28 + order * SEQ_ROW_H;
+    const y = rowOffsets[order] ?? SEQ_TOP + 34 + order * SEQ_ROW_H;
     const x1 = participantCenterX(edge.source, si);
     const x2 = participantCenterX(edge.target, ti);
     const points =
       si === ti
         ? [
             { x: x1, y },
-            { x: x1 + 42, y },
-            { x: x1 + 42, y: y + 18 },
-            { x: x1, y: y + 18 },
+            { x: x1 + 48, y },
+            { x: x1 + 48, y: y + 22 },
+            { x: x1, y: y + 22 },
           ]
         : [
             { x: x1, y },

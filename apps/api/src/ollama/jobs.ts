@@ -246,6 +246,68 @@ function extractJson(text: string): unknown {
   }
 }
 
+const ALLOWED_GROUP_KEYS = new Set(["id", "label", "kind", "parentId", "properties"]);
+const ALLOWED_NODE_KEYS = new Set(["id", "label", "subtitle", "kind", "groupId", "shape", "color", "icon", "notes", "variant"]);
+const ALLOWED_EDGE_KEYS = new Set(["id", "source", "target", "label", "kind", "style", "directed", "variant"]);
+const ALLOWED_SCENE_KEYS = new Set(["id", "caption", "targetIds", "highlightEdgeIds", "linkedDiagramId", "duration"]);
+
+function pickKeys(obj: Record<string, unknown>, allowed: Set<string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (allowed.has(k)) out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Strip harmless extra properties emitted by LLMs (e.g. `groupId`, `order`,
+ * `notes`, or `step` on sequence edges) while moving edge metadata into
+ * `edge.variant` (which explicitly allows `additionalProperties`).
+ */
+export function sanitizeModelDocument(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const doc = { ...(raw as Record<string, unknown>) };
+
+  if (Array.isArray(doc.groups)) {
+    doc.groups = doc.groups.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      return pickKeys(item as Record<string, unknown>, ALLOWED_GROUP_KEYS);
+    });
+  }
+  if (Array.isArray(doc.nodes)) {
+    doc.nodes = doc.nodes.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      return pickKeys(item as Record<string, unknown>, ALLOWED_NODE_KEYS);
+    });
+  }
+  if (Array.isArray(doc.edges)) {
+    doc.edges = doc.edges.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      const src = item as Record<string, unknown>;
+      const out = pickKeys(src, ALLOWED_EDGE_KEYS);
+      const extras: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(src)) {
+        if (!ALLOWED_EDGE_KEYS.has(k)) extras[k] = v;
+      }
+      if (Object.keys(extras).length > 0) {
+        const baseVariant =
+          out.variant && typeof out.variant === "object" && !Array.isArray(out.variant)
+            ? (out.variant as Record<string, unknown>)
+            : {};
+        out.variant = { ...extras, ...baseVariant };
+      }
+      return out;
+    });
+  }
+  if (Array.isArray(doc.scenes)) {
+    doc.scenes = doc.scenes.map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+      return pickKeys(item as Record<string, unknown>, ALLOWED_SCENE_KEYS);
+    });
+  }
+  return doc;
+}
+
 async function runJob(jobId: string): Promise<void> {
   const internal = jobs.get(jobId);
   if (!internal) return;
@@ -310,6 +372,13 @@ async function runJob(jobId: string): Promise<void> {
     { role: "user" as const, content: userPrompt(input) },
   ];
 
+  const configuredCtx = settings.numCtx ?? 32768;
+  const basePredict = settings.numPredict ?? 8192;
+  const effectiveNumPredict = Math.min(
+    Math.max(basePredict, input.prompt.length > 800 ? 12288 : 8192),
+    Math.max(1024, configuredCtx - 4096),
+  );
+
   let result: ChatResult;
   try {
     setStage(internal, "awaiting_response", "running");
@@ -319,8 +388,8 @@ async function runJob(jobId: string): Promise<void> {
       // Native structured output (PRD §6.2 `format`); post-hoc validation still applies.
       format: diagramDocumentSchema,
       temperature: settings.temperature ?? 0.15,
-      numCtx: settings.numCtx ?? 32768,
-      numPredict: settings.numPredict ?? 4096,
+      numCtx: configuredCtx,
+      numPredict: effectiveNumPredict,
       keepAlive: settings.keepAlive ?? "5m",
         timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
       signal: internal.controller.signal,
@@ -359,25 +428,33 @@ async function runJob(jobId: string): Promise<void> {
   setStage(internal, "validating", "running");
   let parsed: unknown;
   try {
-    parsed = extractJson(result.content);
+    parsed = sanitizeModelDocument(extractJson(result.content));
     const check = validateDocument(parsed);
     if (!check.valid) throw new Error(JSON.stringify(check.errors).slice(0, 2000));
   } catch (err) {
     // Repair attempt: re-prompt once with validation errors.
     setStage(internal, "repairing", "running");
     emitStreamReset(jobId);
+    const wasTruncated = (result.evalCount ?? 0) >= effectiveNumPredict - 16;
+    const errMsg = wasTruncated
+      ? `Previous JSON output was truncated at ${effectiveNumPredict} tokens. Emit compact single-line JSON with concise labels and omit optional scenes/notes so the entire JSON object closes cleanly. (${err instanceof Error ? err.message : String(err)})`
+      : err instanceof Error ? err.message : String(err);
+    const repairPredict = Math.min(
+      Math.max(effectiveNumPredict, 12288),
+      Math.max(1024, configuredCtx - 4096),
+    );
     try {
       const repairMessages = [
         { role: "system" as const, content: systemPrompt(settings.aiRole) },
-        { role: "user" as const, content: repairPrompt({ ...input, validationErrors: [{ path: "/", code: "parse", message: err instanceof Error ? err.message : String(err) }] }) },
+        { role: "user" as const, content: repairPrompt({ ...input, validationErrors: [{ path: "/", code: "parse", message: errMsg }] }) },
       ];
       result = await chat({
         model,
         messages: repairMessages,
         format: diagramDocumentSchema,
         temperature: 0.1,
-        numCtx: settings.numCtx ?? 32768,
-        numPredict: settings.numPredict ?? 4096,
+        numCtx: configuredCtx,
+        numPredict: repairPredict,
         keepAlive: settings.keepAlive ?? "5m",
         timeoutMs: settings.timeoutSeconds ? settings.timeoutSeconds*1000 : undefined,
         signal: internal.controller.signal,
@@ -387,7 +464,7 @@ async function runJob(jobId: string): Promise<void> {
           emitTextChunk(jobId, text);
         },
       });
-      parsed = extractJson(result.content);
+      parsed = sanitizeModelDocument(extractJson(result.content));
       internal.detail.metrics = {
         ...internal.detail.metrics,
         promptEvalCount: (internal.detail.metrics?.promptEvalCount ?? 0) + (result.promptEvalCount ?? 0),

@@ -43,7 +43,7 @@ const CONTRACT = [
   "You are a diagram generation engine for a local diagramming application.",
   "",
   "OUTPUT CONTRACT (strict):",
-  "1. Reply with ONLY a single JSON object — no markdown fences, no prose, no HTML/SVG, no comments, no executable content.",
+  "1. Reply with ONLY a single JSON object — no markdown fences, no prose, no HTML/SVG, no comments, no executable content. Even if the user mentions Eraser.io Diagram-as-Code, Mermaid, or PlantUML syntax, ALWAYS translate all requested actors, phases, alt/par/loop/opt blocks, and numbered steps into this canonical JSON schema.",
   `2. The JSON object must conform exactly to this JSON Schema (schemaVersion must be ${SCHEMA_VERSION}):`,
   "",
   JSON.stringify(diagramDocumentSchema, null, 2),
@@ -74,6 +74,7 @@ const CONTRACT = [
   "   - Set node.icon when applicable using ONLY these valid catalog IDs: compute:server, compute:container, compute:serverless, compute:load-balancer, compute:auto-scale, data:database, data:object-storage, data:queue, data:cache, data:warehouse, network:globe, network:cdn, network:firewall, network:gateway, security:shield, security:lock, security:identity, people:user, people:team, other:clock, other:email, other:mobile, other:workflow, other:bucket.",
   "   - Keep edge.label concise (1–3 words, e.g. \"HTTPS\", \"Verify token\", \"TCP 5432\"), never full sentences.",
   "   - For architecture diagrams with 4+ nodes, organize components into logical groups (region, vpc, subnet, cluster, boundary, securityGroup) and orient edges consistently along a primary flow (layout.direction: \"LR\" or \"TB\"), avoiding redundant parallel or reverse edges unless semantically required.",
+  "   - Emit compact JSON (minimal whitespace; omit empty optional fields like empty `notes`, `subtitle`, or `scenes` unless requested) so large diagrams with 20–50 steps complete cleanly without hitting token limits.",
 ].join("\n");
 
 export interface PromptAttachment {

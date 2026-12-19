@@ -7,7 +7,7 @@ import {
 } from '@smart-diagram/shared';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
 import * as api from '../api/client';
-import { GlassSpinner } from '../components/MotionPrimitives';
+import { GlassSpinner, triggerRipple } from '../components/MotionPrimitives';
 import { useToast } from '../components/ToastContext';
 
 interface ExportMenuProps {
@@ -169,11 +169,14 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
   return (
     <div className="relative" ref={ref}>
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={(e) => {
+          triggerRipple(e);
+          setOpen((o) => !o);
+        }}
         disabled={busy !== null}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="text-xs font-medium px-3 py-1.5 rounded-full bg-white/85 border border-slate-200/80 text-slate-700 hover:bg-white shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+        className="lg-pill lg-ripple-host text-xs font-medium px-3 py-1.5 rounded-full text-slate-700 hover:bg-white/85 dark:text-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-1.5 disabled:opacity-50 transition-all"
         title="Export diagram"
       >
         {busy ? (
@@ -190,7 +193,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
         <div
           role="menu"
           aria-label="Export options"
-          className="lg-surface lg-scale-in absolute right-0 top-full mt-2 w-64 rounded-2xl py-2 z-50 origin-top-right"
+          className="lg-popover lg-menu-pop absolute right-0 top-full mt-2 w-64 rounded-2xl py-2 z-[80] origin-top-right"
         >
           <div className="px-3 pb-2 mb-1 border-b border-slate-100 space-y-2 text-xs">
             <label className="block text-slate-600">
@@ -248,10 +251,14 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
             <button
               key={item.label}
               role="menuitem"
-              onClick={() => void run(item.label, item.action)}
-              className="w-full text-left px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+              onClick={(e) => {
+                triggerRipple(e);
+                void run(item.label, item.action);
+              }}
+              className="lg-ripple-host w-full text-left px-3 py-1.5 text-sm text-slate-700 dark:text-slate-100 hover:bg-blue-500/10 dark:hover:bg-white/10 rounded-lg mx-1 transition-colors flex items-center gap-2"
+              style={{ width: 'calc(100% - 8px)' }}
             >
-              <item.icon className="w-4 h-4 text-slate-600" />
+              <item.icon className="w-4 h-4 text-slate-600 dark:text-slate-300" />
               {item.label}
             </button>
           ))}

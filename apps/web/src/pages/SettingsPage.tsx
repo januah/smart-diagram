@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { AI_ROLE_PRESETS, DEFAULT_AI_ROLE } from '@smart-diagram/shared';
 import { useStore } from '../store/StoreContext';
+import { useTheme } from '../components/ThemeContext';
 import * as api from '../api/client';
 import { GlassSpinner, SuccessBurstCheck, triggerRipple } from '../components/MotionPrimitives';
 import { useToast } from '../components/ToastContext';
@@ -30,6 +31,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  *  unwired (see TASKS.md). */
 export function SettingsPage() {
   const { models, refresh, connection } = useStore();
+  const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
@@ -37,7 +39,7 @@ export function SettingsPage() {
   const [enforceProbeGate, setEnforceProbeGate] = useState(true);
   const [aiRole, setAiRole] = useState<string>(DEFAULT_AI_ROLE);
   const [grid, setGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
-  const [budget,setBudget]=useState({numCtx:32768,numPredict:4096,temperature:0.15,keepAlive:'5m',timeoutSeconds:300});
+  const [budget,setBudget]=useState({numCtx:32768,numPredict:8192,temperature:0.15,keepAlive:'5m',timeoutSeconds:300});
   const [diagnostic,setDiagnostic]=useState('');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -361,7 +363,27 @@ export function SettingsPage() {
               <h2 className="font-semibold text-slate-900">Appearance</h2>
             </div>
             <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
-              <Field label="Theme"><p className="text-xs text-slate-600">Light · Liquid Glass</p></Field>
+              <Field label="Theme">
+                <div className="lg-segmented inline-flex gap-0.5" role="group" aria-label="Theme mode">
+                  {(['light', 'dark'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      data-testid={`settings-theme-${mode}`}
+                      aria-pressed={theme === mode}
+                      onClick={(e) => {
+                        triggerRipple(e);
+                        setTheme(mode);
+                      }}
+                      className={`lg-morph lg-ripple-host px-3.5 py-1 rounded-full text-xs font-medium capitalize ${
+                        theme === mode ? 'lg-seg-active' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </Field>
               <label className="flex items-end pb-1 gap-2 cursor-pointer text-xs text-slate-700">
                 <input type="checkbox" checked={grid} onChange={(e) => setGrid(e.target.checked)} className="accent-blue-600" />
                 Show canvas grid

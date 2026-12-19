@@ -16,6 +16,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
+  BackgroundVariant,
   ConnectionMode,
   MiniMap,
   NodeResizer,
@@ -47,6 +48,7 @@ import {
   type DiagramDocument,
 } from '@smart-diagram/shared';
 import type { LayoutResult, PositionedGroup, PositionedNode } from './useElkLayout';
+import { useTheme } from '../components/ThemeContext';
 import { SEQ_HEADER_H } from './useElkLayout';
 import { IconGlyph } from '../components/IconGlyph';
 import type { StreamingElement } from '../utils/streamingParser';
@@ -1049,8 +1051,15 @@ function OrthogonalEdge(props: EdgeProps) {
   const sceneHighlight = d.sceneHighlight === true;
   const stroke = selected ? TOKEN.selected : d.strokeColor ?? TOKEN.connector;
   const midPoint = findPathMidpoint(points);
-  const labelText = typeof label === 'string' ? label : undefined;
-  const labelW = labelText ? Math.max(labelText.length * 6.2 + 10, 24) : 0;
+  const rawLabel = typeof label === 'string' ? label : undefined;
+  const labelText =
+    d.isSequence && rawLabel && rawLabel.length > 44
+      ? `${rawLabel.slice(0, 42)}…`
+      : rawLabel;
+  const isSelfLoop = source === target && points.length >= 4;
+  const labelW = labelText ? Math.max(labelText.length * 6.0 + 12, 26) : 0;
+  const labelX = isSelfLoop ? (points[1]?.x ?? midPoint.x) + labelW / 2 + 10 : midPoint.x;
+  const labelY = isSelfLoop ? ((points[0]?.y ?? midPoint.y) + (points[2]?.y ?? midPoint.y)) / 2 : d.isSequence ? midPoint.y - 12 : midPoint.y;
 
   // Determine final segment angle for ERD crow's-foot orientation.
   let angleDeg = 0;
@@ -1089,19 +1098,21 @@ function OrthogonalEdge(props: EdgeProps) {
       )}
       {labelText && points.length > 1 && (
         <g pointerEvents="none">
+          <title>{rawLabel}</title>
           <rect
-            x={midPoint.x - (labelW + 4) / 2}
-            y={d.isSequence ? midPoint.y - 20 : midPoint.y - 8}
+            x={labelX - (labelW + 4) / 2}
+            y={labelY - 8}
             width={labelW + 4}
             height={16}
             rx={4}
             fill="#FFFFFF"
-            stroke="#E2E8F0"
+            fillOpacity={0.96}
+            stroke="#CBD5E1"
             strokeWidth={0.8}
           />
           <text
-            x={midPoint.x}
-            y={d.isSequence ? midPoint.y - 9 : midPoint.y + 3.5}
+            x={labelX}
+            y={labelY + 3.5}
             fontSize={10}
             fontWeight={500}
             textAnchor="middle"
@@ -1152,6 +1163,9 @@ function CanvasInner({
 }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
   const { fitView, zoomTo, setCenter, getNodes, getZoom } = useReactFlow();
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+  const canvasBg = isDark ? '#111318' : TOKEN.canvasBg;
   const updateNodeInternals = useUpdateNodeInternals();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -1834,7 +1848,7 @@ function CanvasInner({
           color: TOKEN.textSecondary,
           fontSize: 13,
           fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-          background: TOKEN.canvasBg,
+          background: canvasBg,
         }}
       >
         No diagram content to render.
@@ -1845,7 +1859,7 @@ function CanvasInner({
   return (
     <div
       className={`${className ?? ''}${playback?.reducedMotion ? ' sd-reduced-motion' : ''}`}
-      style={{ width: '100%', height: '100%', background: TOKEN.canvasBg, position: 'relative' }}
+      style={{ width: '100%', height: '100%', background: canvasBg, position: 'relative' }}
     >
       <ReactFlow
         nodes={liveNodes}
@@ -1881,25 +1895,36 @@ function CanvasInner({
         edgesReconnectable={canEditElements}
         elementsSelectable={effectiveMode === 'select'}
         selectionOnDrag={effectiveMode === 'select' && !readOnly}
-        panOnDrag={effectiveMode === 'pan' ? true : [1, 2]}
+        panOnDrag={readOnly || effectiveMode === 'pan' ? true : [1, 2]}
+        zoomOnScroll
+        zoomOnPinch
+        minZoom={0.15}
+        maxZoom={2.5}
         fitView
-        fitViewOptions={{ padding: 0.26 }}
+        fitViewOptions={{ padding: 0.22, minZoom: 0.15 }}
         proOptions={{ hideAttribution: true }}
-        className={effectiveMode === 'pan' ? 'sd-mode-pan' : 'sd-mode-select'}
-        style={{ background: TOKEN.canvasBg }}
+        className={readOnly || effectiveMode === 'pan' ? 'sd-mode-pan' : 'sd-mode-select'}
+        style={{ background: canvasBg }}
       >
-        {showGrid && <Background color="#E2E8F0" gap={24} size={1.2} />}
+        {showGrid && (
+          <Background
+            variant={BackgroundVariant.Dots}
+            color={isDark ? '#303540' : '#94A3B8'}
+            gap={20}
+            size={1.6}
+          />
+        )}
         {showMiniMap && (
           <MiniMap
             pannable
             zoomable
             style={{ width: 112, height: 72 }}
-            bgColor="rgba(255,255,255,0.45)"
-            maskColor="rgba(148, 163, 184, 0.18)"
+            bgColor={isDark ? 'rgba(20,22,26,0.72)' : 'rgba(255,255,255,0.45)'}
+            maskColor={isDark ? 'rgba(17,19,24,0.48)' : 'rgba(148, 163, 184, 0.18)'}
             nodeColor={(node) =>
               node.type === 'groupFrame' || node.type === 'sequenceFragment'
                 ? 'rgba(148, 118, 223, 0.45)'
-                : '#64748B'
+                : isDark ? '#94A3B8' : '#64748B'
             }
             nodeStrokeWidth={1}
             ariaLabel="Diagram minimap"
@@ -1912,7 +1937,7 @@ function CanvasInner({
           onClick={onHideMiniMap}
           title="Dismiss minimap"
           aria-label="Dismiss minimap"
-          className="absolute bottom-[110px] right-[18px] z-20 w-4 h-4 rounded-full bg-white/90 border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white shadow-sm flex items-center justify-center text-[10px] leading-none"
+          className="absolute bottom-[110px] right-[18px] z-20 w-4 h-4 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white shadow-sm flex items-center justify-center text-[10px] leading-none"
         >
           ×
         </button>
@@ -1921,7 +1946,7 @@ function CanvasInner({
         <div
           data-testid="diagram-legend"
           aria-label="Diagram legend"
-          className="absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] text-slate-700 shadow-sm pointer-events-none max-w-[calc(100%-220px)]"
+          className="lg-pill absolute bottom-3 left-3.5 z-10 flex flex-wrap items-center gap-3 rounded-full px-3.5 py-1.5 text-[11px] text-slate-700 dark:text-slate-200 pointer-events-none max-w-[calc(100%-220px)]"
         >
           <span className="font-semibold text-slate-800">Legend:</span>
           {legendItems.map((item) => (

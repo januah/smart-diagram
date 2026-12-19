@@ -21,7 +21,7 @@ const SETTINGS_FILE = process.env.SETTINGS_FILE?.trim() || join(DATA_DIR, "setti
 function defaultSettings(): AppSettings {
   return {
     ollamaUrl: env.ollamaUrl,
-    numCtx:32768, numPredict:4096, temperature:0.15, keepAlive:"5m",
+    numCtx:32768, numPredict:8192, temperature:0.15, keepAlive:"5m",
     timeoutSeconds: Math.ceil(env.ollamaTimeoutMs/1000),
     maxUploadMb: env.maxUploadMb,
     activeModel: env.activeModel !== "" ? env.activeModel : null,

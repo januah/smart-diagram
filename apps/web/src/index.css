@@ -107,56 +107,132 @@ button:disabled { cursor:not-allowed; }
 }
 
 /* ================================================================== */
-/* Apple Liquid Glass Material System (macOS Tahoe / iOS 26 inspired) */
+/* Apple Liquid Glass Material System (neutral light & dark)          */
 /* ================================================================== */
 
+:root {
+  --sd-canvas-bg: #ffffff;
+  --sd-grid-dot: #cbd5e1;
+}
+html.dark {
+  --sd-canvas-bg: #111318;
+  --sd-grid-dot: #303540;
+  color-scheme: dark;
+}
+
+/* Clean neutral backdrops — frosted glass translucency without colored wallpaper */
 .lg-ambient-bg {
-  background-color: #f4f7fb;
+  background-color: #f4f5f7;
   background-image:
-    radial-gradient(60% 50% at 8% 0%, rgba(147, 197, 253, 0.24) 0%, transparent 70%),
-    radial-gradient(55% 45% at 92% 4%, rgba(196, 181, 253, 0.20) 0%, transparent 70%),
-    radial-gradient(50% 50% at 50% 100%, rgba(153, 246, 228, 0.16) 0%, transparent 72%);
+    radial-gradient(60% 50% at 10% 0%, rgba(255, 255, 255, 0.90) 0%, transparent 68%),
+    radial-gradient(55% 45% at 92% 6%, rgba(229, 231, 235, 0.55) 0%, transparent 70%),
+    radial-gradient(60% 50% at 50% 100%, rgba(226, 228, 233, 0.45) 0%, transparent 72%);
+  color: #0f172a;
+}
+
+html.dark .lg-ambient-bg {
+  background-color: #0c0d10;
+  background-image:
+    radial-gradient(60% 50% at 12% 0%, rgba(255, 255, 255, 0.05) 0%, transparent 65%),
+    radial-gradient(55% 45% at 90% 10%, rgba(255, 255, 255, 0.035) 0%, transparent 65%),
+    radial-gradient(65% 50% at 50% 100%, rgba(161, 161, 170, 0.04) 0%, transparent 70%);
+  color: #f4f4f5;
 }
 
 .lg-surface {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 250, 252, 0.78) 100%);
-  backdrop-filter: blur(22px) saturate(190%);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.82);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 249, 251, 0.78) 100%);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
   box-shadow:
-    0 12px 36px -8px rgba(15, 23, 42, 0.10),
-    0 2px 8px -2px rgba(15, 23, 42, 0.05),
-    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 12px 36px -8px rgba(0, 0, 0, 0.10),
+    0 2px 8px -2px rgba(0, 0, 0, 0.05),
+    0 0 0 1px rgba(0, 0, 0, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
     inset 0 -1px 0 rgba(255, 255, 255, 0.35);
 }
 
+html.dark .lg-surface {
+  background: linear-gradient(180deg, rgba(30, 32, 38, 0.76) 0%, rgba(20, 22, 26, 0.68) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 18px 46px -10px rgba(0, 0, 0, 0.50),
+    0 2px 10px -2px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+  color: #f4f4f5;
+}
+
 .lg-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.78) 100%);
-  backdrop-filter: blur(20px) saturate(185%);
-  -webkit-backdrop-filter: blur(20px) saturate(185%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(248, 249, 251, 0.78) 100%);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow:
-    0 8px 24px -4px rgba(15, 23, 42, 0.10),
-    0 2px 6px -1px rgba(15, 23, 42, 0.04),
-    0 0 0 1px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+    0 8px 24px -4px rgba(0, 0, 0, 0.10),
+    0 2px 6px -1px rgba(0, 0, 0, 0.04),
+    0 0 0 1px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+html.dark .lg-pill {
+  background: linear-gradient(180deg, rgba(32, 34, 40, 0.80) 0%, rgba(22, 24, 28, 0.72) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 32px -6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+}
+
+/* Higher-density Liquid Glass popover for dropdown menus (Export, context menus) so background text never bleeds through */
+.lg-popover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 249, 251, 0.90) 100%);
+  backdrop-filter: blur(32px) saturate(160%);
+  -webkit-backdrop-filter: blur(32px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 20px 50px -10px rgba(0, 0, 0, 0.18),
+    0 4px 14px -2px rgba(0, 0, 0, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+html.dark .lg-popover {
+  background: linear-gradient(180deg, rgba(30, 32, 38, 0.94) 0%, rgba(20, 22, 26, 0.91) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 22px 54px -10px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  color: #f4f4f5;
 }
 
 .lg-segmented {
-  background: rgba(226, 232, 240, 0.55);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+  background: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
   border-radius: 9999px;
   padding: 3px;
 }
 
+html.dark .lg-segmented {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
 .lg-seg-active {
-  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.86) 100%);
   box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.10),
+    0 2px 6px rgba(15, 23, 42, 0.12),
     0 0 0 0.5px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+    inset 0 1px 0 rgba(255, 255, 255, 1);
   color: #0f172a;
+}
+
+html.dark .lg-seg-active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.12) 100%);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
 .lg-btn-primary {
@@ -164,42 +240,120 @@ button:disabled { cursor:not-allowed; }
   color: #ffffff;
   border: 1px solid rgba(29, 78, 216, 0.45);
   box-shadow:
-    0 4px 14px -2px rgba(37, 99, 235, 0.40),
-    0 1px 2px rgba(15, 23, 42, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.36);
-  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+    0 4px 16px -2px rgba(37, 99, 235, 0.45),
+    0 1px 2px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 140ms ease, box-shadow 140ms ease;
 }
 .lg-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.04);
+  filter: brightness(1.06);
   box-shadow:
-    0 6px 18px -2px rgba(37, 99, 235, 0.46),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+    0 8px 22px -2px rgba(37, 99, 235, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.48);
 }
 .lg-btn-primary:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.96);
 }
 
 .lg-btn-ghost {
   background: transparent;
-  color: #334155;
-  transition: background-color 130ms ease, color 130ms ease;
+  color: #1e293b;
+  transition: background-color 140ms ease, color 140ms ease, transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .lg-btn-ghost:hover:not(:disabled) {
-  background: rgba(15, 23, 42, 0.06);
+  background: rgba(15, 23, 42, 0.08);
   color: #0f172a;
+}
+.lg-btn-ghost:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+html.dark .lg-btn-ghost {
+  color: #cbd5e1;
+}
+html.dark .lg-btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .lg-input {
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(148, 163, 184, 0.38);
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.05), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  color: #0f172a;
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 .lg-input:focus {
   outline: none;
-  background: #ffffff;
-  border-color: rgba(59, 130, 246, 0.65);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(59, 130, 246, 0.75);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+html.dark .lg-input {
+  background: rgba(24, 26, 31, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
+  color: #f4f4f5;
+}
+html.dark .lg-input:focus {
+  background: rgba(24, 26, 31, 0.94);
+  border-color: rgba(96, 165, 250, 0.75);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.26);
+}
+
+/* Global readable dark-mode surface helpers for existing Tailwind slate/white classes */
+.lg-shell-header {
+  background: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 4px 20px -6px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html.dark .lg-shell-header {
+  background: rgba(20, 22, 26, 0.76);
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 8px 26px -6px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+html.dark .sd-nav a.active { color: #ffffff; }
+html.dark .lg-shell-header .lg-seg-active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.11) 100%) !important;
+  color: #ffffff !important;
+}
+html.dark h1, html.dark h2, html.dark h3 { color: #f8fafc; }
+html.dark .text-slate-900 { color: #f4f4f5 !important; }
+html.dark .text-slate-800 { color: #e4e4e7 !important; }
+html.dark .text-slate-700 { color: #d4d4d8 !important; }
+html.dark .text-slate-600 { color: #a1a1aa !important; }
+html.dark .text-slate-500 { color: #a1a1aa !important; }
+html.dark aside select,
+html.dark aside textarea,
+html.dark aside input[type="text"],
+html.dark aside input[type="search"],
+html.dark aside input[type="number"] {
+  background-color: rgba(24, 26, 31, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f4f4f5 !important;
+}
+html.dark aside button.bg-white\/75,
+html.dark aside button.bg-white\/80,
+html.dark aside .bg-white\/50,
+html.dark header .bg-white\/60,
+html.dark header .bg-white\/80 {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #e4e4e7 !important;
+}
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-200\/60,
+html.dark .border-slate-200\/50,
+html.dark .border-slate-100 {
+  border-color: rgba(255, 255, 255, 0.10) !important;
+}
+html.dark dialog.lg-surface {
+  color: #f4f4f5;
+}
+html.dark select option {
+  background: #14161a;
+  color: #f4f4f5;
 }
 
 /* Eraser-style crisp 8-control NodeResizer with generous 12px side-edge hit zones */
@@ -338,12 +492,25 @@ button:disabled { cursor:not-allowed; }
   height: 100% !important;
 }
 
-/* Keep React Flow canvas crisp white even if OS/browser prefers dark color scheme */
+/* Respect ThemeProvider light/dark canvas color while keeping background grid dots crisp */
 .react-flow {
-  --xy-background-color: #ffffff !important;
-  --xy-background-color-default: #ffffff !important;
-  background-color: #ffffff !important;
-  color-scheme: light;
+  --xy-background-color: var(--sd-canvas-bg) !important;
+  --xy-background-color-default: var(--sd-canvas-bg) !important;
+  background-color: var(--sd-canvas-bg) !important;
+}
+html.dark .react-flow__minimap {
+  background: rgba(20, 22, 26, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Menu spring/scale-pop animation for dropdowns & popovers */
+@keyframes lg-menu-pop {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.92); }
+  65% { opacity: 1; transform: translateY(1px) scale(1.015); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.lg-menu-pop {
+  animation: lg-menu-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 /* Selected leaf nodes elevate above siblings; group frames keep React Flow's nested z-index so children never disappear */
@@ -550,8 +717,14 @@ dialog[open] {
 .lg-header-stuck {
   background: rgba(255, 255, 255, 0.88) !important;
   box-shadow:
-    0 6px 24px -8px rgba(15, 23, 42, 0.12),
+    0 6px 24px -8px rgba(0, 0, 0, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+html.dark .lg-header-stuck {
+  background: rgba(20, 22, 26, 0.88) !important;
+  box-shadow:
+    0 8px 28px -8px rgba(0, 0, 0, 0.54),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
 
 .lg-reveal {

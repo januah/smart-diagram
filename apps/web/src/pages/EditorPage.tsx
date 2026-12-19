@@ -16,6 +16,7 @@ import {
   Maximize,
   Minimize,
   Minus,
+  Moon,
   MousePointer2,
   PanelLeft,
   PanelRight,
@@ -24,6 +25,7 @@ import {
   Redo2,
   RefreshCw,
   SquareStack,
+  Sun,
   Trash2,
   Undo2,
   Unlink,
@@ -43,6 +45,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { DiagramCanvas, StreamingCanvas, useElkLayout } from '../renderers';
 import { StreamingHudPill } from '../renderers/StreamingCanvas';
 import { useStore } from '../store/StoreContext';
+import { useTheme } from '../components/ThemeContext';
 import { useToast } from '../components/ToastContext';
 import { triggerRipple } from '../components/MotionPrimitives';
 import * as api from '../api/client';
@@ -64,6 +67,7 @@ let drillTrail: TrailEntry[] = [];
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
   const { showToast } = useToast();
   useEffect(()=>()=>{ if (!window.location.pathname.startsWith('/diagrams/')) drillTrail=[]; },[]);
   const {
@@ -895,24 +899,30 @@ export function EditorPage() {
       />
       {/* Present mode: fullscreen canvas overlay (Esc or the exit button). */}
       {presenting && diagramDocument && (
-        <div className="fixed inset-0 z-50 bg-white flex flex-col">
-          <div className="flex items-center gap-2 px-4 h-12 border-b border-slate-200 shrink-0">
-            <span className="text-sm font-medium truncate">{diagramDocument.diagram.name}</span>
-            <span className="text-[11px] text-slate-600 border border-slate-200 rounded px-1.5 py-0.5">
+        <div className="fixed inset-0 z-50 lg-ambient-bg flex flex-col p-2 gap-2 lg-scale-in">
+          <div className="lg-pill rounded-2xl flex items-center gap-2 px-4 h-12 shrink-0">
+            <span className="text-sm font-semibold truncate">{diagramDocument.diagram.name}</span>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300 border border-white/60 dark:border-white/15 bg-white/50 dark:bg-white/10 rounded-full px-2 py-0.5 capitalize">
               {diagramDocument.diagram.type}
             </span>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300 hidden md:inline ml-2">
+              Drag to pan · Scroll to zoom
+            </span>
             <div className="flex-1" />
-            <span className="text-[11px] text-slate-600 hidden sm:inline">Esc to exit</span>
+            <span className="text-[11px] text-slate-600 dark:text-slate-300 hidden sm:inline">Esc to exit</span>
             <button
-              onClick={exitPresent}
-              className="p-1.5 rounded hover:bg-slate-100 text-slate-700"
+              onClick={(e) => {
+                triggerRipple(e);
+                exitPresent();
+              }}
+              className="lg-ripple-host p-1.5 rounded-full lg-btn-ghost"
               title="Exit present mode (Esc)"
               aria-label="Exit present mode"
             >
               <Minimize className="w-4 h-4" />
             </button>
           </div>
-          <div className="flex-1 min-h-0">
+          <div className="flex-1 min-h-0 rounded-2xl overflow-hidden shadow-xl border border-white/50 dark:border-white/15">
             <ErrorBoundary
               exportDoc={diagramDocument}
               diagramName={diagram?.name}
@@ -931,8 +941,8 @@ export function EditorPage() {
         </div>
       )}
 
-      {/* Floating Liquid Glass Top Header Capsule */}
-      <header className="lg-pill rounded-2xl h-12 flex items-center px-3 gap-2 shrink-0 z-10">
+      {/* Floating Liquid Glass Top Header Capsule (relative z-40 so Export menu renders above canvas controls) */}
+      <header className="lg-pill relative z-40 rounded-2xl h-12 flex items-center px-3 gap-2 shrink-0">
         <Link
           to="/"
           className="w-8 h-8 rounded-xl bg-blue-50/80 hover:bg-blue-100/80 flex items-center justify-center text-blue-600 transition-colors shrink-0"
@@ -1059,7 +1069,20 @@ export function EditorPage() {
             <LayoutDashboard className="w-4 h-4" />
           </button>
         </div>
-        <div className="w-px h-5 bg-slate-300/60 mx-0.5" />
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          onClick={(e) => {
+            triggerRipple(e);
+            toggleTheme();
+          }}
+          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          className="lg-ripple-host w-8 h-8 rounded-full lg-btn-ghost flex items-center justify-center shrink-0"
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
+        </button>
+        <div className="w-px h-5 bg-slate-300/60 dark:bg-white/15 mx-0.5" />
         {diagramDocument ? <ExportMenu
           getSvg={() => canvasSvg}
           filename={diagram?.name ?? 'diagram'}
@@ -1068,16 +1091,22 @@ export function EditorPage() {
           selectedGroupId={inspectorNode?.groupId}
         /> : <button disabled title="Create a diagram before exporting" className="text-xs px-3 py-1.5 rounded-full text-slate-400">Export</button>}
         <button
-          onClick={() => setImportOpen(true)}
-          className="text-xs font-medium px-3 py-1.5 rounded-full bg-white/85 border border-slate-200/80 text-slate-700 hover:bg-white shadow-sm flex items-center gap-1.5 transition-colors"
+          onClick={(e) => {
+            triggerRipple(e);
+            setImportOpen(true);
+          }}
+          className="lg-pill lg-ripple-host text-xs font-medium px-3 py-1.5 rounded-full text-slate-700 dark:text-slate-100 hover:bg-white/85 dark:hover:bg-slate-800/80 flex items-center gap-1.5 transition-all"
           title="Import Mermaid flowchart source (FR-16)"
         >
           <ImportIcon className="w-3.5 h-3.5" /> Import
         </button>
         <button
-          onClick={enterPresent}
+          onClick={(e) => {
+            triggerRipple(e);
+            enterPresent();
+          }}
           disabled={!diagramDocument}
-          className={`text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5 ${
+          className={`lg-ripple-host text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5 ${
             diagramDocument
               ? 'lg-btn-primary'
               : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
@@ -1121,7 +1150,7 @@ export function EditorPage() {
         )}
 
         <main className="flex-1 flex flex-col min-w-0 gap-2">
-          <div className="flex-1 min-h-0 rounded-2xl bg-white border border-white/85 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.05)] flex items-stretch relative overflow-hidden">
+          <div className="flex-1 min-h-0 rounded-2xl bg-white dark:bg-[#111318] border border-white/85 dark:border-white/10 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.05)] flex items-stretch relative overflow-hidden">
             {/* Eraser-style Left Floating Mode Switcher + Creation Pill Rail */}
             {diagram && project && !load.loading && !activeProposal && !isStreamingHere && (
               <div
@@ -1138,9 +1167,9 @@ export function EditorPage() {
                     type="button"
                     aria-label="Select mode"
                     aria-pressed={interactionMode === 'select'}
-                    onClick={() => setInteractionMode('select')}
+                    onClick={(e) => { triggerRipple(e); setInteractionMode('select'); }}
                     title="Select & edit elements (V) — click, box-select, drag nodes, resize sides"
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                    className={`lg-ripple-host w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
                       interactionMode === 'select'
                         ? 'lg-btn-primary text-white'
                         : 'lg-btn-ghost text-slate-600'
@@ -1152,9 +1181,9 @@ export function EditorPage() {
                     type="button"
                     aria-label="Move canvas mode"
                     aria-pressed={interactionMode === 'pan'}
-                    onClick={() => setInteractionMode('pan')}
+                    onClick={(e) => { triggerRipple(e); setInteractionMode('pan'); }}
                     title="Move / pan diagram (H, or hold Space) — drag anywhere to pan"
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                    className={`lg-ripple-host w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
                       interactionMode === 'pan'
                         ? 'lg-btn-primary text-white'
                         : 'lg-btn-ghost text-slate-600'

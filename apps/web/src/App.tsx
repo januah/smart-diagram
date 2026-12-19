@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from 'react-router-dom';
 import { ShellNav } from './components/ShellNav';
+import { ThemeProvider } from './components/ThemeContext';
 import { ToastProvider } from './components/ToastContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { EditorPage } from './pages/EditorPage';
@@ -7,6 +8,7 @@ import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
   return (
+    <ThemeProvider>
     <ToastProvider>
     <Routes>
       <Route
@@ -47,5 +49,6 @@ export default function App() {
       />
     </Routes>
     </ToastProvider>
+    </ThemeProvider>
   );
 }

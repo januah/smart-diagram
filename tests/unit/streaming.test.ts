@@ -153,4 +153,41 @@ describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-
     expect(systemPrompt(DEFAULT_AI_ROLE)).toContain("Senior Systems Architect");
     expect(systemPrompt("")).not.toContain("DOMAIN ROLE:");
   });
+
+  it("sanitizeModelDocument moves extra edge properties into variant so strict schema passes", async () => {
+    const { sanitizeModelDocument } = await import("../../apps/api/src/ollama/jobs.js");
+    const { validateDiagramDocument } = await import("@smart-diagram/shared");
+    const raw = {
+      schemaVersion: 1,
+      project: { id: "p1", name: "P" },
+      diagram: { id: "d1", type: "sequence", name: "Seq" },
+      groups: [{ id: "g1", label: "Phase 1", kind: "boundary", extraNote: "drop me" }],
+      nodes: [
+        { id: "c", label: "Customer", kind: "person", activationBar: true },
+        { id: "m", label: "Merchant", kind: "service" },
+      ],
+      edges: [
+        {
+          id: "e1",
+          source: "c",
+          target: "m",
+          label: "Checkout",
+          groupId: "g1",
+          step: 1,
+          variant: { sequenceKind: "request" },
+        },
+      ],
+      layout: { pins: [], direction: "TB" },
+      warnings: [],
+      assumptions: [],
+    };
+    const cleaned = sanitizeModelDocument(raw);
+    const check = validateDiagramDocument(cleaned);
+    expect(check.valid).toBe(true);
+    expect((cleaned as { edges: { variant: Record<string, unknown> }[] }).edges[0]!.variant).toEqual({
+      groupId: "g1",
+      step: 1,
+      sequenceKind: "request",
+    });
+  });
 });

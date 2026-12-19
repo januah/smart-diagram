@@ -14,6 +14,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
+  BackgroundVariant,
   MarkerType,
   useReactFlow,
   type Edge,
@@ -36,6 +37,7 @@ import { IconGlyph } from '../components/IconGlyph';
 import { buildOrthogonalPath, findPathMidpoint, GroupFrameNode } from './DiagramCanvas';
 import { semanticCardStyle } from './nodeStyles';
 import { useElkLayout, type LayoutResult } from './useElkLayout';
+import { useTheme } from '../components/ThemeContext';
 
 const TOKEN = {
   canvasBg: '#FFFFFF',
@@ -230,12 +232,15 @@ function buildInstantFallbackLayout(nodes: DocumentNode[], edges: DocumentEdge[]
       queue.push(n.id);
     }
   }
-  while (queue.length > 0) {
+  let bfsSteps = 0;
+  const maxSteps = Math.max(64, nodes.length * 8);
+  while (queue.length > 0 && bfsSteps++ < maxSteps) {
     const cur = queue.shift()!;
     const r = rank.get(cur) ?? 0;
+    const nextRank = Math.min(r + 1, 6);
     for (const next of adj.get(cur) ?? []) {
-      if ((rank.get(next) ?? -1) < r + 1) {
-        rank.set(next, Math.min(r + 1, 6));
+      if ((rank.get(next) ?? -1) < nextRank) {
+        rank.set(next, nextRank);
         queue.push(next);
       }
     }
@@ -373,6 +378,9 @@ function StreamingCanvasInner({
   hudLabel = 'Drawing…',
   className = '',
 }: StreamingCanvasProps) {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+  const canvasBg = isDark ? '#111318' : TOKEN.canvasBg;
   // Derive nodes/edges from streamingElements if caller didn't pass structured arrays.
   const nodes = useMemo<DocumentNode[]>(() => {
     if (propNodes) return propNodes;
@@ -396,9 +404,10 @@ function StreamingCanvasInner({
     if (nodes.length === 0) return null;
     const groupIds = new Set(groups.map((g) => g.id));
     const nodeIds = new Set(nodes.map((n) => n.id));
+    const isSeq = diagramType === 'sequence';
     const safeGroups = groups.map((g) => ({
       ...g,
-      parentId: g.parentId && groupIds.has(g.parentId) ? g.parentId : undefined,
+      parentId: !isSeq && g.parentId && groupIds.has(g.parentId) && g.parentId !== g.id ? g.parentId : undefined,
     }));
     const safeNodes = nodes.map((n) => ({
       ...n,
@@ -422,7 +431,8 @@ function StreamingCanvasInner({
   const elkLayout = useElkLayout(partialDoc);
   const fallbackLayout = useMemo(
     () => buildInstantFallbackLayout(nodes, edges),
-    [nodes, edges],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [structureKey],
   );
   const activeLayout = elkLayout.nodes.length > 0 ? elkLayout : fallbackLayout;
 
@@ -522,7 +532,9 @@ function StreamingCanvasInner({
     return [...groupNodes, ...leafNodes];
   }, [activeLayout, nodes, groups, edges.length, newestNodeId]);
 
+  // Only render edges once ELK supplies routes; fallback cards don't expose handles.
   const rfEdges = useMemo<Edge[]>(() => {
+    if (elkLayout.edges.length === 0) return [];
     const docEdgeById = new Map(edges.map((e) => [e.id, e]));
     return activeLayout.edges
       .filter((e) => docEdgeById.has(e.id))
@@ -546,7 +558,7 @@ function StreamingCanvasInner({
           },
         };
       });
-  }, [activeLayout.edges, edges, newestEdgeId]);
+  }, [elkLayout.edges.length, activeLayout.edges, edges, newestEdgeId]);
 
   const hintText =
     statusHint ||
@@ -562,7 +574,7 @@ function StreamingCanvasInner({
     <div
       className={className}
       data-testid="streaming-canvas"
-      style={{ width: '100%', height: '100%', background: TOKEN.canvasBg, position: 'relative' }}
+      style={{ width: '100%', height: '100%', background: canvasBg, position: 'relative' }}
     >
       <style>{STREAMING_STYLES}</style>
 
@@ -602,11 +614,19 @@ function StreamingCanvasInner({
           elementsSelectable={false}
           nodesDraggable={false}
           fitView
-          fitViewOptions={{ padding: 0.22 }}
+          fitViewOptions={{ padding: 0.22, minZoom: 0.15 }}
+          minZoom={0.15}
           proOptions={{ hideAttribution: true }}
-          style={{ background: TOKEN.canvasBg }}
+          style={{ background: canvasBg }}
         >
-          {showGrid && <Background color={TOKEN.canvasGrid} gap={24} size={1} />}
+          {showGrid && (
+            <Background
+              variant={BackgroundVariant.Dots}
+              color={isDark ? '#303540' : '#94A3B8'}
+              gap={20}
+              size={1.6}
+            />
+          )}
           <AutoFitOnGrowth signature={`${activeLayout.groups.length}:${activeLayout.nodes.length}:${activeLayout.edges.length}`} />
         </ReactFlow>
       )}
