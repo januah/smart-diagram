@@ -121,26 +121,33 @@ async function run() {
   check("start/end event labels present", bpmn.hasStart && bpmn.hasEnd);
   await page.screenshot({ path: "tests/e2e/screenshots/bpmn.png" });
 
-  /* ---------------- Sequence (generic service-card path) ---------------- */
+  /* ---------------- Sequence (dedicated lifeline renderer) ---------------- */
   console.log("Sequence (d-checkout-seq)");
   await openDiagram(page, "d-checkout-seq");
   await waitForLayout(page, 4);
+  await page.waitForFunction(
+    () => document.querySelectorAll(".react-flow__edge").length >= 5,
+    null,
+    { timeout: 10_000 },
+  );
+  await page.waitForTimeout(200);
 
   const seq = await page.evaluate(() => {
     const body = document.body.textContent ?? "";
     const nodes = [...document.querySelectorAll(".react-flow__node")];
+    const edgeEls = [...document.querySelectorAll(".react-flow__edge")];
     // Sequence participants are leaf nodes (no group frames in this fixture).
     return {
       participantCount: nodes.length,
+      renderedEdgeCount: edgeEls.length,
       hasClient: body.includes("Client"),
       hasPaymentGateway: body.includes("Payment Gateway"),
-      hasMessageLabels: body.includes("1. POST /checkout") && body.includes("5. 201 order created"),
-      // React Flow v12 renders edge geometry in the viewport SVG layer; count
-      // drawn edge paths as a sanity signal that the document has edges.
-      edgePathCount: document.querySelectorAll(".react-flow__viewport path").length,
+      hasMessageLabels: edgeEls.some((el) => (el.textContent ?? "").includes("1. POST /checkout")) &&
+        edgeEls.some((el) => (el.textContent ?? "").includes("5. 201 order created")),
     };
   });
   check("4 participants rendered", seq.participantCount === 4, `got ${seq.participantCount}`);
+  check("5 message arrows rendered", seq.renderedEdgeCount === 5, `got ${seq.renderedEdgeCount}`);
   check("participant labels present", seq.hasClient && seq.hasPaymentGateway);
   check("message labels present (first and last)", seq.hasMessageLabels);
   await page.screenshot({ path: "tests/e2e/screenshots/sequence.png" });

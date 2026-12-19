@@ -15,7 +15,7 @@
 import { Router, type Request, type Response, type RequestHandler } from "express";
 import { detectDiagramType, type DiagramDocument, type PromptAttachment } from "@smart-diagram/shared";
 import { validateDocument } from "../validation.js";
-import { cancelJob, enqueueJob, getJob, onJobEvent, onTextChunk } from "../ollama/jobs.js";
+import { cancelJob, enqueueJob, getJob, getJobStreamedText, onJobEvent, onStreamReset, onTextChunk } from "../ollama/jobs.js";
 import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
@@ -267,6 +267,7 @@ function handleJobEvents(req: Request, res: Response): void {
     return;
   }
 
+  req.socket?.setNoDelay(true);
   res.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
@@ -281,6 +282,10 @@ function handleJobEvents(req: Request, res: Response): void {
 
   // Initial snapshot so reconnecting clients can reconcile via polling too.
   send("job", getJob(jobId));
+  const existingText = getJobStreamedText(jobId);
+  if (existingText) {
+    send("text_chunk", existingText);
+  }
 
   const unsubscribe = onJobEvent(jobId, (job) => {
     send("job", job);
@@ -296,6 +301,9 @@ function handleJobEvents(req: Request, res: Response): void {
   const textUnsubscribe = onTextChunk(jobId, (text) => {
     send("text_chunk", text);
   });
+  const resetUnsubscribe = onStreamReset(jobId, () => {
+    send("stream_reset", {});
+  });
 
   // Heartbeat keeps proxies/browsers from dropping idle streams.
   const heartbeat = setInterval(() => {
@@ -309,6 +317,7 @@ function handleJobEvents(req: Request, res: Response): void {
     clearInterval(heartbeat);
     unsubscribe();
     textUnsubscribe();
+    resetUnsubscribe();
   }
 
   req.on("close", cleanup);

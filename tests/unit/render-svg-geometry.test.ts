@@ -32,10 +32,39 @@ describe("renderSvg geometry, pins, direction, arrowheads, legend, sequence (UX-
     const svg = await renderDocumentToSvg(doc);
     const rects = parseRects(svg);
     // At least one node card should sit well away from the top-left origin inside its nested group.
-    const movedRightOrDown = rects.some((r) => r.width === 120 && r.height === 56 && (r.x > 60 || r.y > 60));
+    const movedRightOrDown = rects.some((r) => r.width === 160 && r.height === 58 && (r.x > 60 || r.y > 60));
     expect(movedRightOrDown).toBe(true);
     // Legend should be rendered by default for grouped architecture diagrams.
     expect(svg).toContain("Legend:");
+  });
+
+  it("resolves ELK edge.container offsets so grouped edges attach directly to node borders (d-vpc)", async () => {
+    const doc = structuredClone(seedDocuments["d-vpc"]!);
+    const svg = await renderDocumentToSvg(doc, { includeLegend: false });
+    const rects = parseRects(svg).filter((r) => r.width === 160 && r.height === 58);
+    expect(rects.length).toBe(doc.nodes.length);
+
+    // Every connector startPoint and endPoint must land within 6px of a rendered node rectangle.
+    const edgePathRe = /<path d="M ([\d.-]+) ([\d.-]+) [^"]*L ([\d.-]+) ([\d.-]+)" fill="none" stroke="#82909C"/g;
+    const endpoints: { x: number; y: number }[] = [];
+    let m: RegExpExecArray | null;
+    while ((m = edgePathRe.exec(svg)) !== null) {
+      endpoints.push({ x: Number(m[1]), y: Number(m[2]) });
+      endpoints.push({ x: Number(m[3]), y: Number(m[4]) });
+    }
+    expect(endpoints.length).toBe(doc.edges.length * 2);
+
+    const tol = 6;
+    for (const pt of endpoints) {
+      const touchesNode = rects.some(
+        (r) =>
+          pt.x >= r.x - tol &&
+          pt.x <= r.x + r.width + tol &&
+          pt.y >= r.y - tol &&
+          pt.y <= r.y + r.height + tol,
+      );
+      expect(touchesNode, `edge endpoint (${pt.x}, ${pt.y}) missed all node cards`).toBe(true);
+    }
   });
 
   it("respects includeLegend: false", async () => {
@@ -68,6 +97,32 @@ describe("renderSvg geometry, pins, direction, arrowheads, legend, sequence (UX-
     expect(svgPinned).not.toBe(svgUnpinned);
     const rects = parseRects(svgPinned);
     expect(rects.some((r) => r.width === 210 && r.height === 90)).toBe(true);
+  });
+
+  it("applies groupId position and size pins and shifts descendant nodes in exported SVG", async () => {
+    const baseDoc: DiagramDocument = {
+      schemaVersion: 1,
+      project: { id: "p", name: "P" },
+      diagram: { id: "d-grp", type: "architecture", name: "Grouped" },
+      groups: [{ id: "g1", label: "Core", kind: "vpc" }],
+      nodes: [
+        { id: "a", label: "API", kind: "service", groupId: "g1" },
+        { id: "b", label: "Client", kind: "external" },
+      ],
+      edges: [{ id: "e1", source: "b", target: "a" }],
+      layout: { pins: [], direction: "LR" },
+      warnings: [],
+      assumptions: [],
+    };
+    const svgUnpinned = await renderDocumentToSvg(structuredClone(baseDoc), { includeLegend: false });
+
+    const pinnedDoc = structuredClone(baseDoc);
+    pinnedDoc.layout.pins = [{ groupId: "g1", x: 420, y: 260, width: 320, height: 220 }];
+    const svgPinned = await renderDocumentToSvg(pinnedDoc, { includeLegend: false });
+
+    expect(svgPinned).not.toBe(svgUnpinned);
+    const rects = parseRects(svgPinned);
+    expect(rects.some((r) => r.width === 320 && r.height === 220)).toBe(true);
   });
 
   it("omits marker-end arrowhead when edge.directed is false", async () => {

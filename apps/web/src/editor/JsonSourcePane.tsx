@@ -188,7 +188,7 @@ export function JsonSourcePane({
   const errorCount = validation && !validation.valid ? validation.errors.length : 0;
 
   return (
-    <div className="border-t border-slate-200 bg-white shrink-0">
+    <div className="lg-surface rounded-2xl shrink-0 overflow-hidden">
       {!collapsed && (
         <div
           role="separator"
@@ -198,7 +198,7 @@ export function JsonSourcePane({
           className="h-1 cursor-row-resize hover:bg-blue-200 transition-colors"
         />
       )}
-      <div className="flex items-center text-xs px-3 h-9 gap-4">
+      <div className="flex items-center text-xs px-3 h-8 gap-4">
         {tabBtn('json', 'JSON source')}
         {tabBtn(
           'diagnostics',

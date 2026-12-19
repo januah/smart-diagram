@@ -26,8 +26,7 @@ body {
 
 /* App shell nav */
 .sd-nav a.active {
-  color: var(--sd-selected);
-  border-bottom: 2px solid var(--sd-selected);
+  color: #0f172a;
 }
 
 /* Diagram element treatments (editor canvas) */
@@ -94,3 +93,499 @@ body {
 .graph-tools input[type=color] { height:38px; padding:3px; }
 :focus-visible { outline: 2px solid #1d4ed8 !important; outline-offset: 2px; }
 button:disabled { cursor:not-allowed; }
+
+/* Eraser-inspired clean canvas: keep handles mounted for connecting, reveal on hover/selection */
+.sd-node-handle {
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.react-flow__node:hover .sd-node-handle,
+.react-flow__node.selected .sd-node-handle {
+  opacity: 0.9 !important;
+}
+.sd-node-handle:hover {
+  transform: scale(1.25);
+}
+
+/* ================================================================== */
+/* Apple Liquid Glass Material System (macOS Tahoe / iOS 26 inspired) */
+/* ================================================================== */
+
+.lg-ambient-bg {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(60% 50% at 8% 0%, rgba(147, 197, 253, 0.24) 0%, transparent 70%),
+    radial-gradient(55% 45% at 92% 4%, rgba(196, 181, 253, 0.20) 0%, transparent 70%),
+    radial-gradient(50% 50% at 50% 100%, rgba(153, 246, 228, 0.16) 0%, transparent 72%);
+}
+
+.lg-surface {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 250, 252, 0.78) 100%);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 12px 36px -8px rgba(15, 23, 42, 0.10),
+    0 2px 8px -2px rgba(15, 23, 42, 0.05),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.lg-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.78) 100%);
+  backdrop-filter: blur(20px) saturate(185%);
+  -webkit-backdrop-filter: blur(20px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow:
+    0 8px 24px -4px rgba(15, 23, 42, 0.10),
+    0 2px 6px -1px rgba(15, 23, 42, 0.04),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+.lg-segmented {
+  background: rgba(226, 232, 240, 0.55);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+  border-radius: 9999px;
+  padding: 3px;
+}
+
+.lg-seg-active {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.10),
+    0 0 0 0.5px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  color: #0f172a;
+}
+
+.lg-btn-primary {
+  background: linear-gradient(180deg, #3b82f6 0%, #2563eb 100%);
+  color: #ffffff;
+  border: 1px solid rgba(29, 78, 216, 0.45);
+  box-shadow:
+    0 4px 14px -2px rgba(37, 99, 235, 0.40),
+    0 1px 2px rgba(15, 23, 42, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+}
+.lg-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.04);
+  box-shadow:
+    0 6px 18px -2px rgba(37, 99, 235, 0.46),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+.lg-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.lg-btn-ghost {
+  background: transparent;
+  color: #334155;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+.lg-btn-ghost:hover:not(:disabled) {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+.lg-input {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.38);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+.lg-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: rgba(59, 130, 246, 0.65);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+/* Eraser-style crisp 8-control NodeResizer with generous 12px side-edge hit zones */
+.react-flow__resize-control.line {
+  border-color: transparent !important;
+  pointer-events: all !important;
+  z-index: 30 !important;
+}
+.react-flow__resize-control.line.left,
+.react-flow__resize-control.line.right {
+  width: 12px !important;
+  border-width: 0 !important;
+  transform: translate(-50%, 0) !important;
+  cursor: ew-resize !important;
+}
+.react-flow__resize-control.line.top,
+.react-flow__resize-control.line.bottom {
+  height: 12px !important;
+  border-width: 0 !important;
+  transform: translate(0, -50%) !important;
+  cursor: ns-resize !important;
+}
+/* Crisp visible blue border line + mid-side pill grip so side resizing is unmistakable */
+.react-flow__resize-control.line.left::before,
+.react-flow__resize-control.line.right::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: rgba(37, 99, 235, 0.72);
+  pointer-events: none;
+}
+.react-flow__resize-control.line.top::before,
+.react-flow__resize-control.line.bottom::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  transform: translateY(-50%);
+  background: rgba(37, 99, 235, 0.72);
+  pointer-events: none;
+}
+.react-flow__resize-control.line.left::after,
+.react-flow__resize-control.line.right::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #2563eb;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.react-flow__resize-control.line.top::after,
+.react-flow__resize-control.line.bottom::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #2563eb;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+  pointer-events: none;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.react-flow__resize-control.line:hover::after {
+  transform: translate(-50%, -50%) scale(1.22);
+}
+.react-flow__resize-control.handle {
+  width: 10px !important;
+  height: 10px !important;
+  z-index: 25 !important;
+  background: #ffffff !important;
+  border: 1.5px solid #2563eb !important;
+  border-radius: 3px !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22) !important;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.react-flow__resize-control.handle:hover {
+  transform: translate(-50%, -50%) scale(1.28);
+}
+
+/* Keep connection handles clear of the 12px side-resize zones when selected */
+.react-flow__node.selected .sd-node-handle.react-flow__handle-left { left: -14px !important; z-index: 10; }
+.react-flow__node.selected .sd-node-handle.react-flow__handle-right { right: -14px !important; z-index: 10; }
+.react-flow__node.selected .sd-node-handle.react-flow__handle-top { top: -14px !important; z-index: 10; }
+.react-flow__node.selected .sd-node-handle.react-flow__handle-bottom { bottom: -14px !important; z-index: 10; }
+
+/* Select vs Hand/Pan mode cursors */
+.sd-mode-pan .react-flow__pane,
+.sd-mode-pan .react-flow__node {
+  cursor: grab !important;
+}
+.sd-mode-pan .react-flow__pane:active,
+.sd-mode-pan .react-flow__node:active {
+  cursor: grabbing !important;
+}
+.sd-mode-select .react-flow__node {
+  cursor: move;
+}
+
+/* Ultra-compact floating Liquid Glass minimap tucked cleanly above viewport capsule */
+.react-flow__minimap {
+  width: 112px !important;
+  height: 72px !important;
+  right: 12px !important;
+  bottom: 54px !important;
+  margin: 0 !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  background: rgba(255, 255, 255, 0.74) !important;
+  backdrop-filter: blur(18px) saturate(185%);
+  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow:
+    0 8px 24px -4px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+.react-flow__minimap svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Selected leaf nodes elevate above siblings; group frames keep React Flow's nested z-index so children never disappear */
+.react-flow__node:not(.react-flow__node-groupFrame).selected {
+  z-index: 20 !important;
+}
+.react-flow__nodesselection-rect {
+  background: rgba(59, 130, 246, 0.07) !important;
+  border: 1.5px dashed rgba(37, 99, 235, 0.55) !important;
+  border-radius: 10px !important;
+  pointer-events: none !important;
+}
+.react-flow__selection {
+  background: rgba(59, 130, 246, 0.08) !important;
+  border: 1.5px solid rgba(37, 99, 235, 0.55) !important;
+  border-radius: 6px !important;
+}
+
+/* ================================================================== */
+/* Apple Liquid Glass Motion & Micro-Interaction System               */
+/* ================================================================== */
+
+/* 1. Screen & Element Transitions */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lg-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes lg-scale-in {
+  from { opacity: 0; transform: scale(0.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes lg-spring-in {
+  0% { opacity: 0; transform: translateY(-6px) scale(0.92); }
+  70% { opacity: 1; transform: translateY(1px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes lg-slide-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes lg-slide-left {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes lg-slide-right {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.lg-fade-in { animation: lg-fade-in 200ms ease both; }
+.lg-scale-in { animation: lg-scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.lg-spring-in { animation: lg-spring-in 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.lg-slide-up { animation: lg-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.lg-slide-left { animation: lg-slide-left 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.lg-slide-right { animation: lg-slide-right 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Liquid Glass Morph for pills, toggles, search expansion, and modals */
+.lg-morph {
+  transition:
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+dialog[open] {
+  animation: lg-scale-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2. Micro-Interactions & Feedback */
+.lg-interactive-card {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 180ms ease;
+}
+.lg-interactive-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 16px 38px -10px rgba(15, 23, 42, 0.13),
+    0 4px 12px -2px rgba(37, 99, 235, 0.08),
+    0 0 0 1px rgba(59, 130, 246, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+.lg-interactive-card:active {
+  transform: translateY(0) scale(0.992);
+}
+
+.lg-ripple-host {
+  position: relative;
+  overflow: hidden;
+}
+@keyframes lg-ripple-expand {
+  0% { transform: scale(0); opacity: 0.42; }
+  100% { transform: scale(1); opacity: 0; }
+}
+.lg-ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.65) 0%, rgba(59, 130, 246, 0.25) 70%, transparent 100%);
+  pointer-events: none;
+  animation: lg-ripple-expand 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes lg-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+.lg-shake {
+  animation: lg-shake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes lg-toast-in {
+  from { opacity: 0; transform: translate3d(24px, 12px, 0) scale(0.94); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes lg-toast-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(32px, 0, 0) scale(0.92); }
+}
+.lg-toast-enter { animation: lg-toast-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.lg-toast-exit { animation: lg-toast-out 200ms ease forwards; }
+
+/* 3. Loading & Progress */
+@keyframes lg-shimmer-sweep {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.lg-shimmer {
+  background: linear-gradient(
+    105deg,
+    rgba(226, 232, 240, 0.55) 25%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(226, 232, 240, 0.55) 75%
+  );
+  background-size: 200% 100%;
+  animation: lg-shimmer-sweep 1.5s linear infinite;
+}
+
+@keyframes lg-spin {
+  to { transform: rotate(360deg); }
+}
+.lg-spinner {
+  animation: lg-spin 700ms linear infinite;
+}
+
+.lg-progress-bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.lg-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #3b82f6 0%, #6366f1 100%);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes lg-check-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes lg-check-ring-pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes lg-burst-pop {
+  0% { transform: rotate(var(--angle)) translateY(0) scale(0.4); opacity: 0.95; }
+  100% { transform: rotate(var(--angle)) translateY(-13px) scale(0); opacity: 0; }
+}
+.lg-check-ring {
+  transform-origin: center;
+  animation: lg-check-ring-pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.lg-check-stroke {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: lg-check-draw 340ms 80ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.lg-burst-dot {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 9999px;
+  background: #10b981;
+  pointer-events: none;
+  animation: lg-burst-pop 460ms 60ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 4. Scroll & Spatial Motion */
+.lg-header-stuck {
+  background: rgba(255, 255, 255, 0.88) !important;
+  box-shadow:
+    0 6px 24px -8px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+.lg-reveal {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: calc(var(--stagger-i, 0) * 45ms);
+}
+.lg-reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.lg-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, visibility 240ms;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.lg-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+.lg-accordion > div {
+  overflow: hidden;
+}
+
+/* Respect reduced motion globally */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .lg-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

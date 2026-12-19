@@ -380,7 +380,12 @@ export const cancelJob = (jobId: string): Promise<void> =>
  *  `onTextChunk` receives raw text chunks during generation for live preview (UX-16). */
 export function streamJobEvents(
   jobId: string,
-  handlers: { onJob?: (job: GenerationJobDetail) => void; onError?: (err: Event) => void; onTextChunk?: (text: string) => void },
+  handlers: {
+    onJob?: (job: GenerationJobDetail) => void;
+    onError?: (err: Event) => void;
+    onTextChunk?: (text: string) => void;
+    onStreamReset?: () => void;
+  },
 ): () => void {
   const es = new EventSource(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/events`);
   es.addEventListener('job', (e: MessageEvent<string>) => {
@@ -398,6 +403,9 @@ export function streamJobEvents(
     } catch {
       handlers.onTextChunk?.(e.data);
     }
+  });
+  es.addEventListener('stream_reset', () => {
+    handlers.onStreamReset?.();
   });
   es.onerror = (err) => handlers.onError?.(err);
   return () => es.close();

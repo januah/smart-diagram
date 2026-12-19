@@ -1,19 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ChevronDown,
+  ArrowLeftRight,
+  Box,
   ChevronRight,
+  Copy,
+  Database,
+  Globe,
   Grid3x3,
-  Map as MapIcon,
+  Hand,
   Import as ImportIcon,
+  Layers,
   LayoutDashboard,
+  Map as MapIcon,
   Maximize,
   Minimize,
+  Minus,
+  MousePointer2,
+  PanelLeft,
+  PanelRight,
   Play,
+  Plus,
   Redo2,
   RefreshCw,
+  SquareStack,
   Trash2,
   Undo2,
+  Unlink,
   Waypoints,
 } from 'lucide-react';
 import { GraphTools } from '../editor/GraphTools';
@@ -26,8 +39,11 @@ import { PlaybackBar } from '../editor/PlaybackBar';
 import { ShellNav } from '../components/ShellNav';
 import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-import { DiagramCanvas, useElkLayout } from '../renderers';
+import { DiagramCanvas, StreamingCanvas, useElkLayout } from '../renderers';
+import { StreamingHudPill } from '../renderers/StreamingCanvas';
 import { useStore } from '../store/StoreContext';
+import { useToast } from '../components/ToastContext';
+import { triggerRipple } from '../components/MotionPrimitives';
 import * as api from '../api/client';
 import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
 import { recordVisit, truncateTrail, type TrailEntry } from '../store/drillTrail';
@@ -47,6 +63,7 @@ let drillTrail: TrailEntry[] = [];
 export function EditorPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { showToast } = useToast();
   useEffect(()=>()=>{ if (!window.location.pathname.startsWith('/diagrams/')) drillTrail=[]; },[]);
   const {
     getDiagram,
@@ -68,22 +85,29 @@ export function EditorPage() {
     // UX-16: streaming preview
     streamingElements,
     streamingCursorPosition,
-    streamingIsComplete,
+    liveStream,
+    proposalPreview,
   } = useStore();
   const diagram = getDiagram(id ?? '');
+  const project = getProject(diagram?.projectId ?? '');
   const storedDocument = getDocument(id ?? '') ?? null;
   // Collapse state hides descendant content on the canvas only; edits below all
   // operate on the stored document so nothing is lost when a group expands.
   const diagramDocument = storedDocument;
   const visibleDocument = viewDocument(id ?? '') ?? storedDocument;
-  const layout = useElkLayout(visibleDocument);
+  const isStreamingHere = liveStream.active && liveStream.diagramId === id;
+  const activeProposal = proposalPreview?.diagramId === id ? proposalPreview : null;
+  const canvasDocument = activeProposal?.document ?? visibleDocument ?? diagramDocument;
+  const layout = useElkLayout(canvasDocument);
   const [leftOpen, setLeftOpen] = useState(location.search !== '?blank');
   const [rightOpen, setRightOpen] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [useElkCanvas, setUseElkCanvas] = useState(true);
   const [showGrid, setShowGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
   const [showMiniMap, setShowMiniMap] = useState(true);
+  const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>('select');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
@@ -174,6 +198,17 @@ export function EditorPage() {
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
+      if (!mod && !e.altKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'v') {
+          setInteractionMode('select');
+          return;
+        }
+        if (lower === 'h') {
+          setInteractionMode('pan');
+          return;
+        }
+      }
       if (!mod) return;
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
@@ -226,6 +261,222 @@ export function EditorPage() {
         layout: { ...diagramDocument.layout, pins },
       };
       void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  /** Freeform atomic move + resize pin commit from 8-handle NodeResizer. */
+  const handleNodeTransform = useCallback(
+    (nodeId: string, x: number, y: number, width: number, height: number) => {
+      if (!diagramDocument) return;
+      const existing = diagramDocument.layout.pins.find((p) => p.nodeId === nodeId);
+      const pins = diagramDocument.layout.pins.filter((p) => p.nodeId !== nodeId);
+      pins.push({ ...existing, nodeId, x, y, width, height });
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        layout: { ...diagramDocument.layout, pins },
+      });
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleGroupMoved = useCallback(
+    (groupId: string, x: number, y: number) => {
+      if (!diagramDocument) return;
+      const existing = diagramDocument.layout.pins.find((p) => p.groupId === groupId);
+      const pins = diagramDocument.layout.pins.filter((p) => p.groupId !== groupId);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        pins.push({ ...existing, groupId, x, y });
+      }
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        layout: { ...diagramDocument.layout, pins },
+      });
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleGroupTransform = useCallback(
+    (groupId: string, x: number, y: number, width: number, height: number) => {
+      if (!diagramDocument) return;
+      const existing = diagramDocument.layout.pins.find((p) => p.groupId === groupId);
+      const pins = diagramDocument.layout.pins.filter((p) => p.groupId !== groupId);
+      pins.push({ ...existing, groupId, x, y, width, height });
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        layout: { ...diagramDocument.layout, pins },
+      });
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleRenameElement = useCallback(
+    (targetId: string, isGroup: boolean, label: string) => {
+      if (!diagramDocument || !label.trim()) return;
+      if (isGroup) {
+        void updateDocument(diagramDocument.diagram.id, {
+          ...diagramDocument,
+          groups: diagramDocument.groups.map((g) => (g.id === targetId ? { ...g, label: label.trim() } : g)),
+        });
+      } else {
+        void updateDocument(diagramDocument.diagram.id, {
+          ...diagramDocument,
+          nodes: diagramDocument.nodes.map((n) => (n.id === targetId ? { ...n, label: label.trim() } : n)),
+        });
+      }
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleEditGroup = useCallback(
+    (groupId: string, patch: { label?: string; kind?: string }) => {
+      if (!diagramDocument) return;
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        groups: diagramDocument.groups.map((g) =>
+          g.id === groupId
+            ? {
+                ...g,
+                ...(patch.label !== undefined ? { label: patch.label } : {}),
+                ...(patch.kind !== undefined ? { kind: patch.kind as DiagramDocument['groups'][number]['kind'] } : {}),
+              }
+            : g,
+        ),
+      });
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleDeleteGroup = useCallback(
+    (groupId: string) => {
+      if (!diagramDocument) return;
+      const targetGroup = diagramDocument.groups.find((g) => g.id === groupId);
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        groups: diagramDocument.groups
+          .filter((g) => g.id !== groupId)
+          .map((g) => (g.parentId === groupId ? { ...g, parentId: targetGroup?.parentId } : g)),
+        nodes: diagramDocument.nodes.map((n) =>
+          n.groupId === groupId ? { ...n, groupId: targetGroup?.parentId } : n,
+        ),
+        layout: {
+          ...diagramDocument.layout,
+          pins: diagramDocument.layout.pins.filter((p) => p.groupId !== groupId),
+        },
+      });
+      setSelectedGroupId(null);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleUnpinElement = useCallback(
+    (targetId: string, isGroup: boolean) => {
+      if (!diagramDocument) return;
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        layout: {
+          ...diagramDocument.layout,
+          pins: diagramDocument.layout.pins.filter((p) => (isGroup ? p.groupId !== targetId : p.nodeId !== targetId)),
+        },
+      });
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const ensureBaseDoc = useCallback((): DiagramDocument | null => {
+    if (diagramDocument) return diagramDocument;
+    if (!diagram || !project) return null;
+    return {
+      schemaVersion: 1,
+      diagram: {
+        id: diagram.id,
+        name: diagram.name,
+        type: (diagram.type as DiagramDocument['diagram']['type']) || 'architecture',
+      },
+      project: { id: project.id, name: project.name },
+      warnings: [],
+      assumptions: [],
+      groups: [],
+      nodes: [],
+      edges: [],
+      layout: { pins: [], direction: 'LR' },
+    };
+  }, [diagramDocument, diagram, project]);
+
+  const handleQuickAddNode = useCallback(
+    (kind: 'service' | 'database' | 'queue' | 'external', defaultLabel: string) => {
+      const base = ensureBaseDoc();
+      if (!base || !diagram) return;
+      const newId = `n-${crypto.randomUUID().slice(0, 8)}`;
+      const offset = (base.nodes.length % 5) * 28;
+      const next: DiagramDocument = {
+        ...base,
+        nodes: [...base.nodes, { id: newId, label: defaultLabel, kind }],
+        layout: {
+          ...base.layout,
+          pins: [...base.layout.pins, { nodeId: newId, x: 80 + offset, y: 80 + offset }],
+        },
+      };
+      void updateDocument(diagram.id, next);
+      setSelectedNodeId(newId);
+      setSelectedNodeIds([newId]);
+      showToast({ title: `Added ${defaultLabel}`, detail: 'Double-click to rename', tone: 'success', durationMs: 2200 });
+    },
+    [ensureBaseDoc, diagram, updateDocument, showToast],
+  );
+
+  const handleQuickAddGroup = useCallback(() => {
+    const base = ensureBaseDoc();
+    if (!base || !diagram) return;
+    const newId = `g-${crypto.randomUUID().slice(0, 8)}`;
+    const selSet = new Set(selectedNodeIds);
+    const next: DiagramDocument = {
+      ...base,
+      groups: [
+        ...base.groups,
+        { id: newId, label: 'New group', kind: base.diagram.type === 'bpmn' ? 'lane' : 'boundary' },
+      ],
+      nodes:
+        selSet.size > 0
+          ? base.nodes.map((n) => (selSet.has(n.id) ? { ...n, groupId: newId } : n))
+          : base.nodes,
+    };
+    void updateDocument(diagram.id, next);
+    setSelectedGroupId(newId);
+    setSelectedNodeId(null);
+  }, [ensureBaseDoc, diagram, selectedNodeIds, updateDocument]);
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      if (!diagramDocument) return;
+      const orig = diagramDocument.nodes.find((n) => n.id === nodeId);
+      if (!orig) return;
+      const copyId = `n-${crypto.randomUUID().slice(0, 8)}`;
+      const origPos = layout.nodes.find((n) => n.id === nodeId);
+      const pins = [...diagramDocument.layout.pins];
+      if (origPos) {
+        pins.push({ nodeId: copyId, x: origPos.x + 36, y: origPos.y + 36, width: origPos.width, height: origPos.height });
+      }
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        nodes: [...diagramDocument.nodes, { ...orig, id: copyId, label: `${orig.label} copy` }],
+        layout: { ...diagramDocument.layout, pins },
+      });
+      setSelectedNodeId(copyId);
+      setSelectedNodeIds([copyId]);
+    },
+    [diagramDocument, layout.nodes, updateDocument],
+  );
+
+  const handleReverseEdge = useCallback(
+    (edgeId: string) => {
+      if (!diagramDocument) return;
+      void updateDocument(diagramDocument.diagram.id, {
+        ...diagramDocument,
+        edges: diagramDocument.edges.map((e) =>
+          e.id === edgeId ? { ...e, source: e.target, target: e.source } : e,
+        ),
+      });
     },
     [diagramDocument, updateDocument],
   );
@@ -378,6 +629,14 @@ export function EditorPage() {
     [selectedEdgeId, storedDocument],
   );
 
+  const inspectorGroup = useMemo(() => {
+    if (!selectedGroupId || !storedDocument) return null;
+    const g = storedDocument.groups.find((gr) => gr.id === selectedGroupId);
+    if (!g) return null;
+    const pinned = storedDocument.layout.pins.some((p) => p.groupId === g.id);
+    return { id: g.id, label: g.label, kind: g.kind, pinned };
+  }, [selectedGroupId, storedDocument]);
+
   const groupOptions = useMemo(
     () => (storedDocument?.groups ?? []).map((g) => ({ id: g.id, label: g.label })),
     [storedDocument],
@@ -482,8 +741,6 @@ export function EditorPage() {
     window.dispatchEvent(new CustomEvent('sd-canvas-fit'));
   };
 
-  const project = getProject(diagram?.projectId ?? '');
-
   /** Commit an imported Mermaid document as a new revision (FR-16). The parser
    *  has already schema-validated it; updateDocument records the previous state
    *  on the undo stack, so an import is reversible like any other edit. Loss
@@ -586,6 +843,7 @@ export function EditorPage() {
       layout: { ...diagramDocument.layout, pins: [] },
     };
     void updateDocument(diagramDocument.diagram.id, next);
+    showToast({ title: 'Auto-layout applied', detail: 'Cleared manual pins', tone: 'info', durationMs: 2200 });
   };
 
   // The store starts with fixture data; once the live list has loaded, an id
@@ -616,7 +874,7 @@ export function EditorPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
+    <div className="lg-ambient-bg h-screen flex flex-col overflow-hidden p-2 gap-2">
       <ImportMermaidDialog
         open={importOpen}
         projectId={diagram?.projectId ?? ''}
@@ -666,27 +924,27 @@ export function EditorPage() {
         </div>
       )}
 
-      {/* Top bar */}
-      <header className="bg-white border-b border-slate-200 h-12 flex items-center px-3 gap-2 shrink-0 z-10">
-        <Link to="/" className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700 mr-1" title="Dashboard">
-          <Waypoints className="w-4 h-4 text-blue-600" />
+      {/* Floating Liquid Glass Top Header Capsule */}
+      <header className="lg-pill rounded-2xl h-12 flex items-center px-3 gap-2 shrink-0 z-10">
+        <Link
+          to="/"
+          className="w-8 h-8 rounded-xl bg-blue-50/80 hover:bg-blue-100/80 flex items-center justify-center text-blue-600 transition-colors shrink-0"
+          title="Dashboard"
+        >
+          <Waypoints className="w-4 h-4" />
         </Link>
-        {/* AC-07: the trail reflects drill-down history. Each crumb navigates
-            back to that diagram, so the user can always return to the original. */}
-        <nav className="text-sm text-slate-500 flex items-center gap-1 min-w-0" aria-label="Diagram trail">
-          <Link to="/" className="hover:text-slate-700 truncate">
+        {/* AC-07: clickable drill-down breadcrumb trail */}
+        <nav className="text-sm text-slate-600 flex items-center gap-1 min-w-0" aria-label="Diagram trail">
+          <Link to="/" className="hover:text-slate-900 truncate">
             {project?.name ?? 'Dashboard'}
           </Link>
           <span className="text-slate-300">/</span>
-          {/* Every crumb is a button, including the current diagram: clicking a
-              crumb navigates (and the trail memo truncates), so the current one
-              stays clickable rather than becoming dead text. */}
           {trail.map((entry, i) => (
             <span key={entry.id} className="flex items-center gap-1 min-w-0">
               <button
                 type="button"
-                className={`truncate max-w-[10rem] ${
-                  i === trail.length - 1 ? 'text-slate-800 font-medium' : 'hover:text-slate-700 hover:underline'
+                className={`truncate max-w-[11rem] ${
+                  i === trail.length - 1 ? 'text-slate-900 font-semibold' : 'hover:text-slate-900 hover:underline'
                 }`}
                 title={i === trail.length - 1 ? `Viewing ${entry.name}` : `Back to ${entry.name}`}
                 data-testid="crumb-current"
@@ -699,14 +957,14 @@ export function EditorPage() {
             </span>
           ))}
         </nav>
-        <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5 shrink-0">
+        <span className="text-[10.5px] font-medium uppercase tracking-wide text-slate-600 bg-white/80 border border-slate-200/80 rounded-full px-2 py-0.5 shrink-0">
           {diagram?.type ?? 'architecture'}
         </span>
         <span
-          className="text-xs text-emerald-600 flex items-center gap-1 shrink-0"
+          className="text-xs flex items-center gap-1.5 shrink-0 rounded-full bg-white/60 border border-white/80 px-2.5 py-0.5"
           title="Autosave (debounced revision commits, PRD FR-09)"
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          <span className={`w-1.5 h-1.5 rounded-full ${saveStatus[id ?? ''] === 'Save failed' ? 'bg-red-500' : 'bg-emerald-500'}`} />
           <span role="status" className={saveStatus[id ?? '']==='Save failed'?'text-red-700 font-medium':'text-slate-700'}>
             {saveStatus[id ?? ''] === 'Save failed' ? "Couldn't save. Your changes are still here." : (saveStatus[id ?? ''] ?? (diagram?.latestRevisionId ? 'Saved' : 'Draft'))}
           </span>
@@ -714,7 +972,7 @@ export function EditorPage() {
             <>
               <button
                 onClick={() => void retrySave(id)}
-                className="p-0.5 rounded hover:bg-slate-100 text-red-700"
+                className="p-0.5 rounded-full hover:bg-red-50 text-red-700"
                 title="Retry failed save (UX-03)"
                 aria-label="Retry save"
               >
@@ -733,11 +991,46 @@ export function EditorPage() {
 
         <div className="flex-1" />
 
-        <div className="flex items-center gap-1">
+        <div className="lg-segmented hidden sm:flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() =>
+              setLeftOpen((o) => {
+                const next = !o;
+                if (next && singleDock) setRightOpen(false);
+                return next;
+              })
+            }
+            className={`px-2 py-1 rounded-full text-xs flex items-center gap-1 transition-all ${leftOpen ? 'lg-seg-active font-medium' : 'text-slate-600 hover:text-slate-900'}`}
+            title={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
+            aria-label={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">AI</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setRightOpen((o) => {
+                const next = !o;
+                if (next && singleDock) setLeftOpen(false);
+                return next;
+              })
+            }
+            className={`px-2 py-1 rounded-full text-xs flex items-center gap-1 transition-all ${rightOpen ? 'lg-seg-active font-medium' : 'text-slate-600 hover:text-slate-900'}`}
+            title={rightOpen ? 'Hide inspector' : 'Show inspector'}
+            aria-label={rightOpen ? 'Hide inspector' : 'Show inspector'}
+          >
+            <PanelRight className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Inspector</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-0.5">
           <button
             onClick={() => diagramId && void undoDocument(diagramId)}
             disabled={!undoAvailable}
-            className={`p-1.5 rounded ${undoAvailable ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            className={`p-1.5 rounded-full ${undoAvailable ? 'lg-btn-ghost' : 'text-slate-300 cursor-not-allowed'}`}
             title="Undo (Ctrl+Z)"
           >
             <Undo2 className="w-4 h-4" />
@@ -745,108 +1038,57 @@ export function EditorPage() {
           <button
             onClick={() => diagramId && void redoDocument(diagramId)}
             disabled={!redoAvailable}
-            className={`p-1.5 rounded ${redoAvailable ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            className={`p-1.5 rounded-full ${redoAvailable ? 'lg-btn-ghost' : 'text-slate-300 cursor-not-allowed'}`}
             title="Redo (Ctrl+Y)"
           >
             <Redo2 className="w-4 h-4" />
           </button>
-        </div>
-        <div className="w-px h-5 bg-slate-200 mx-1" />
-        <div className="flex items-center gap-1">
           <button
             onClick={handleRelayout}
             disabled={!diagramDocument}
-            className={`p-1.5 rounded ${diagramDocument ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300 cursor-not-allowed'}`}
+            className={`p-1.5 rounded-full ${diagramDocument ? 'lg-btn-ghost' : 'text-slate-300 cursor-not-allowed'}`}
             title="Re-layout (ELK): clears all user pins and recomputes the layout"
           >
             <LayoutDashboard className="w-4 h-4" />
           </button>
-          <button onClick={emitFit} className="p-1.5 rounded hover:bg-slate-100 text-slate-500" title="Fit view">
-            <Maximize className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() =>
-              setShowGrid((g) => {
-                const next = !g;
-                localStorage.setItem('sd-grid', next ? 'on' : 'off');
-                return next;
-              })
-            }
-            className={`p-1.5 rounded ${showGrid ? 'hover:bg-slate-100 text-slate-600' : 'text-slate-400'}`}
-            title={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
-            aria-label={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
-            aria-pressed={showGrid}
-          >
-            <Grid3x3 className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => setShowMiniMap((m) => !m)}
-            className={`p-1.5 rounded ${showMiniMap ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300'}`}
-            title={showMiniMap ? 'Hide minimap' : 'Show minimap'}
-            aria-pressed={showMiniMap}
-          >
-            <MapIcon className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              const next = Math.max(0.2, zoom - 0.1);
-              setZoom(next);
-              emitZoom(next);
-            }}
-            className="text-xs text-slate-500 w-12 text-center select-none hover:bg-slate-100 rounded py-1"
-            title="Zoom out"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <button
-            onClick={() => {
-              const next = Math.min(2, zoom + 0.1);
-              setZoom(next);
-              emitZoom(next);
-            }}
-            className="text-xs text-slate-500 w-6 select-none hover:bg-slate-100 rounded"
-            title="Zoom in"
-          >
-            +
-          </button>
         </div>
-        <div className="w-px h-5 bg-slate-200 mx-1" />
+        <div className="w-px h-5 bg-slate-300/60 mx-0.5" />
         {diagramDocument ? <ExportMenu
           getSvg={() => canvasSvg}
           filename={diagram?.name ?? 'diagram'}
           diagramId={id}
           getDocument={() => diagramDocument}
           selectedGroupId={inspectorNode?.groupId}
-        /> : <button disabled title="Create a diagram before exporting" className="text-sm text-slate-500">Export</button>}
+        /> : <button disabled title="Create a diagram before exporting" className="text-xs px-3 py-1.5 rounded-full text-slate-400">Export</button>}
         <button
           onClick={() => setImportOpen(true)}
-          className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"
+          className="text-xs font-medium px-3 py-1.5 rounded-full bg-white/85 border border-slate-200/80 text-slate-700 hover:bg-white shadow-sm flex items-center gap-1.5 transition-colors"
           title="Import Mermaid flowchart source (FR-16)"
         >
-          <ImportIcon className="w-4 h-4" /> Import
+          <ImportIcon className="w-3.5 h-3.5" /> Import
         </button>
         <button
           onClick={enterPresent}
           disabled={!diagramDocument}
-          className={`text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${
+          className={`text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5 ${
             diagramDocument
-              ? 'bg-blue-600 text-white hover:bg-blue-700'
-              : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+              ? 'lg-btn-primary'
+              : 'bg-slate-200/80 text-slate-400 cursor-not-allowed'
           }`}
           title={diagramDocument ? 'Present (fullscreen canvas, Esc to exit)' : 'Open a diagram first'}
         >
-          <Play className="w-4 h-4" /> Present
+          <Play className="w-3.5 h-3.5" /> Present
         </button>
       </header>
 
-      {/* Body */}
-      <div className="flex-1 flex min-h-0">
+      {/* Body: detached Liquid Glass islands */}
+      <div className="flex-1 flex min-h-0 gap-2 relative">
         <div
           style={!narrowScreen && leftOpen ? { width: leftWidth } : undefined}
           className={
             narrowScreen
-              ? (leftOpen ? 'w-full fixed inset-0 z-40 bg-white border-r' : 'hidden')
-              : leftOpen ? 'shrink-0 hidden md:flex' : 'hidden'
+              ? (leftOpen ? 'w-full fixed inset-2 z-40 lg-slide-left' : 'hidden')
+              : leftOpen ? 'shrink-0 hidden md:flex lg-slide-left' : 'hidden'
           }
         >
           <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
@@ -857,57 +1099,310 @@ export function EditorPage() {
             aria-orientation="vertical"
             aria-label="Resize prompt panel"
             onPointerDown={startDockResize('left')}
-            className="hidden md:block w-1 cursor-col-resize bg-transparent hover:bg-blue-200 transition-colors shrink-0"
+            className="hidden md:block w-1.5 -mx-1 cursor-col-resize rounded-full bg-transparent hover:bg-blue-400/35 transition-colors shrink-0 z-20"
           />
         )}
-        <button
-          onClick={() =>
-            setLeftOpen((o) => {
-              const next = !o;
-              if (next && singleDock) setRightOpen(false);
-              return next;
-            })
-          }
-          className={
-            narrowScreen
-              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 absolute left-0 top-1/2 -translate-y-1/2 z-30 rounded-r-lg'
-              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600'
-          }
-          title={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
-          aria-label={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
-        >
-          <ChevronDown className={`w-4 h-4 transition-transform ${leftOpen ? 'rotate-90' : '-rotate-90'}`} />
-        </button>
 
-        <main className={
-          narrowScreen
-            ? 'flex-1 flex flex-col min-w-0 bg-sd-canvas-alt'
-            : 'flex-1 flex flex-col min-w-0 bg-sd-canvas-alt'
-        }>
-          {diagram && project && !load.loading && <div className="flex flex-wrap gap-3 px-4 py-2 bg-white border-b text-sm text-blue-700 [&>button:disabled]:text-slate-400">
-            <GraphTools key={diagram.id} selected={selectedNodeId} document={storedDocument ?? {
-              schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:(diagram.type as DiagramDocument['diagram']['type']) || 'architecture'},project:{id:project.id,name:project.name},
-              warnings:[],assumptions:[],groups:[], nodes:[], edges:[],layout:{pins:[]}
-            }} save={doc=>updateDocument(diagram.id,doc)}/>
-          </div>}
-          <div className="flex-1 overflow-hidden p-3">
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm min-h-0 h-full flex items-stretch">
-              {useElkCanvas && diagramDocument ? (
+        <main className="flex-1 flex flex-col min-w-0 gap-2">
+          <div className="flex-1 min-h-0 rounded-2xl bg-white border border-white/85 shadow-[0_8px_30px_-8px_rgba(15,23,42,0.08),0_0_0_1px_rgba(15,23,42,0.05)] flex items-stretch relative overflow-hidden">
+            {/* Eraser-style Left Floating Mode Switcher + Creation Pill Rail */}
+            {diagram && project && !load.loading && !activeProposal && !isStreamingHere && (
+              <div
+                data-testid="canvas-tool-rail"
+                className="absolute left-3 top-3 z-20 flex flex-col gap-1.5"
+              >
+                <div
+                  data-testid="canvas-mode-toggle"
+                  role="group"
+                  aria-label="Canvas interaction mode"
+                  className="lg-pill rounded-2xl p-1 flex flex-col gap-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-label="Select mode"
+                    aria-pressed={interactionMode === 'select'}
+                    onClick={() => setInteractionMode('select')}
+                    title="Select & edit elements (V) — click, box-select, drag nodes, resize sides"
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                      interactionMode === 'select'
+                        ? 'lg-btn-primary text-white'
+                        : 'lg-btn-ghost text-slate-600'
+                    }`}
+                  >
+                    <MousePointer2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Move canvas mode"
+                    aria-pressed={interactionMode === 'pan'}
+                    onClick={() => setInteractionMode('pan')}
+                    title="Move / pan diagram (H, or hold Space) — drag anywhere to pan"
+                    className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                      interactionMode === 'pan'
+                        ? 'lg-btn-primary text-white'
+                        : 'lg-btn-ghost text-slate-600'
+                    }`}
+                  >
+                    <Hand className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="lg-pill rounded-2xl p-1 flex flex-col gap-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => { triggerRipple(e); handleQuickAddNode('service', 'Service'); }}
+                    title="Add service node"
+                    aria-label="Add service node"
+                    className="w-8 h-8 rounded-xl lg-btn-ghost lg-ripple-host lg-morph flex items-center justify-center"
+                  >
+                    <Box className="w-4 h-4 text-blue-600" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { triggerRipple(e); handleQuickAddNode('database', 'Database'); }}
+                    title="Add database node"
+                    aria-label="Add database node"
+                    className="w-8 h-8 rounded-xl lg-btn-ghost lg-ripple-host lg-morph flex items-center justify-center"
+                  >
+                    <Database className="w-4 h-4 text-amber-600" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { triggerRipple(e); handleQuickAddNode('queue', 'Queue'); }}
+                    title="Add queue node"
+                    aria-label="Add queue node"
+                    className="w-8 h-8 rounded-xl lg-btn-ghost lg-ripple-host lg-morph flex items-center justify-center"
+                  >
+                    <Layers className="w-4 h-4 text-emerald-600" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => { triggerRipple(e); handleQuickAddNode('external', 'External'); }}
+                    title="Add external service / actor"
+                    aria-label="Add external node"
+                    className="w-8 h-8 rounded-xl lg-btn-ghost lg-ripple-host lg-morph flex items-center justify-center"
+                  >
+                    <Globe className="w-4 h-4 text-slate-600" />
+                  </button>
+                  <div className="h-px bg-slate-200/80 mx-1 my-0.5" />
+                  <button
+                    type="button"
+                    onClick={(e) => { triggerRipple(e); handleQuickAddGroup(); }}
+                    title={selectedNodeIds.length > 0 ? 'Group selected nodes' : 'Add container group'}
+                    aria-label="Add container group"
+                    className="w-8 h-8 rounded-xl lg-btn-ghost lg-ripple-host lg-morph flex items-center justify-center"
+                  >
+                    <SquareStack className="w-4 h-4 text-violet-600" />
+                  </button>
+                </div>
+                <div className="lg-pill rounded-2xl p-1 flex flex-col gap-0.5">
+                  <GraphTools
+                    variant="rail"
+                    key={diagram.id}
+                    selected={selectedNodeId}
+                    document={storedDocument ?? {
+                      schemaVersion: 1,
+                      diagram: { id: diagram.id, name: diagram.name, type: (diagram.type as DiagramDocument['diagram']['type']) || 'architecture' },
+                      project: { id: project.id, name: project.name },
+                      warnings: [],
+                      assumptions: [],
+                      groups: [],
+                      nodes: [],
+                      edges: [],
+                      layout: { pins: [] },
+                    }}
+                    save={(doc) => updateDocument(diagram.id, doc)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Contextual Floating Liquid Glass Selection Pill */}
+            {!activeProposal && !isStreamingHere && diagramDocument && (inspectorNode || inspectorGroup || inspectorEdge) && (
+              <div className="absolute top-3 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+              <div
+                data-testid="selection-toolbar"
+                className="lg-pill lg-spring-in pointer-events-auto rounded-full flex items-center gap-1.5 px-2.5 py-1 text-xs max-w-[82%]"
+              >
+                {inspectorNode && (
+                  <>
+                    <div className="flex items-center gap-1 pr-1.5 border-r border-slate-200/80">
+                      {(['#FFFFFF', '#EFF6FF', '#FFFBEB', '#ECFDF5', '#F5F3FF', '#FFF1F2'] as const).map((sw) => (
+                        <button
+                          key={sw}
+                          type="button"
+                          onClick={() => handleNodeEdit(inspectorNode.id, { color: sw })}
+                          title={`Fill ${sw}`}
+                          aria-label={`Set color ${sw}`}
+                          style={{ background: sw }}
+                          className={`w-4 h-4 rounded-full border ${inspectorNode.color === sw ? 'border-blue-600 ring-1 ring-blue-500/40' : 'border-slate-300'}`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-0.5 pr-1.5 border-r border-slate-200/80">
+                      {(['rounded', 'pill', 'rectangle'] as const).map((sh) => (
+                        <button
+                          key={sh}
+                          type="button"
+                          onClick={() => handleNodeEdit(inspectorNode.id, { shape: sh })}
+                          className={`px-2 py-0.5 rounded-full text-[11px] capitalize ${(inspectorNode.shape ?? 'rounded') === sh ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          {sh === 'rectangle' ? 'Rect' : sh}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateNode(inspectorNode.id)}
+                      className="p-1 rounded-full lg-btn-ghost"
+                      title="Duplicate node"
+                      aria-label="Duplicate node"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    {inspectorNode.pinned && (
+                      <button
+                        type="button"
+                        onClick={() => handleUnpinElement(inspectorNode.id, false)}
+                        className="p-1 rounded-full lg-btn-ghost text-blue-700"
+                        title="Unpin position and size"
+                        aria-label="Unpin node"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteNodes(selectedNodeIds.length > 0 ? selectedNodeIds : [inspectorNode.id])}
+                      className="p-1 rounded-full text-red-600 hover:bg-red-50"
+                      title="Delete selected (Delete key)"
+                      aria-label="Delete selected node"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                {!inspectorNode && inspectorGroup && (
+                  <>
+                    <span className="font-medium text-slate-800 px-1 truncate max-w-[8rem]">{inspectorGroup.label}</span>
+                    <select
+                      aria-label="Group style"
+                      value={inspectorGroup.kind}
+                      onChange={(e) => handleEditGroup(inspectorGroup.id, { kind: e.target.value })}
+                      className="text-[11px] bg-white/80 border border-slate-200 rounded-full px-2 py-0.5 text-slate-700"
+                    >
+                      <option value="vpc">VPC</option>
+                      <option value="region">Region</option>
+                      <option value="subnet">Subnet</option>
+                      <option value="securityGroup">Security group</option>
+                      <option value="boundary">Boundary</option>
+                      <option value="lane">Lane</option>
+                    </select>
+                    {inspectorGroup.pinned && (
+                      <button
+                        type="button"
+                        onClick={() => handleUnpinElement(inspectorGroup.id, true)}
+                        className="p-1 rounded-full lg-btn-ghost text-blue-700"
+                        title="Unpin group"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteGroup(inspectorGroup.id)}
+                      className="p-1 rounded-full text-red-600 hover:bg-red-50"
+                      title="Remove group (keep child nodes)"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                {!inspectorNode && !inspectorGroup && inspectorEdge && (
+                  <>
+                    <div className="flex items-center gap-0.5 pr-1.5 border-r border-slate-200/80">
+                      {(['solid', 'dashed', 'dotted'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => handleEditEdge(inspectorEdge.id, { style: st })}
+                          className={`px-2 py-0.5 rounded-full text-[11px] capitalize ${(inspectorEdge.style ?? 'solid') === st ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-100'}`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleEditEdge(inspectorEdge.id, { directed: inspectorEdge.directed === false })}
+                      className={`px-2 py-0.5 rounded-full text-[11px] ${inspectorEdge.directed !== false ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-600 hover:bg-slate-100'}`}
+                    >
+                      Arrow
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleReverseEdge(inspectorEdge.id)}
+                      className="p-1 rounded-full lg-btn-ghost"
+                      title="Reverse direction"
+                      aria-label="Reverse connection direction"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteEdge(inspectorEdge.id)}
+                      className="p-1 rounded-full text-red-600 hover:bg-red-50"
+                      title="Delete connection"
+                      aria-label="Delete connection"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+              </div>
+            )}
+
+            {isStreamingHere && liveStream.kind === 'generate' ? (
+              <StreamingCanvas
+                streamingElements={streamingElements}
+                streamingCursorPosition={streamingCursorPosition}
+                streamingIsComplete={false}
+                groups={liveStream.groups}
+                nodes={liveStream.nodes}
+                edges={liveStream.edges}
+                diagramType={liveStream.diagramType}
+                statusHint={liveStream.statusHint}
+                stage={liveStream.stage}
+                charCount={liveStream.charCount}
+                onCancel={liveStream.onCancel}
+                showGrid={showGrid}
+                className="w-full h-full"
+              />
+            ) : useElkCanvas && canvasDocument ? (
+              <>
                 <ErrorBoundary
-                  exportDoc={diagramDocument}
+                  exportDoc={canvasDocument}
                   diagramName={diagram?.name}
                 >
                   <DiagramCanvas
-                    document={visibleDocument ?? diagramDocument}
+                    document={canvasDocument}
                     layout={layout}
                     showGrid={showGrid}
-                    showMiniMap={showMiniMap && !playbackFocus.focus.length}
+                    showMiniMap={showMiniMap && !playbackFocus.focus.length && !activeProposal && !isStreamingHere}
+                    interactionMode={interactionMode}
+                    onHideMiniMap={() => setShowMiniMap(false)}
+                    readOnly={Boolean(activeProposal)}
                     className="w-full h-full"
                     onSelectNode={setSelectedNodeId}
+                    onSelectGroup={setSelectedGroupId}
                     onSelectEdge={setSelectedEdgeId}
                     onSelectionChange={setSelectedNodeIds}
                     onNodeMoved={handleNodeMoved}
+                    onGroupMoved={handleGroupMoved}
                     onNodeResized={handleNodeResized}
+                    onNodeTransform={handleNodeTransform}
+                    onGroupTransform={handleGroupTransform}
+                    onRenameElement={handleRenameElement}
                     onConnectEdge={handleConnectEdge}
                     onReconnectEdge={handleReconnectEdge}
                     onZoomChange={setZoom}
@@ -916,18 +1411,158 @@ export function EditorPage() {
                     collapsedGroups={collapsedGroups(diagram?.id ?? '')}
                     collapsedCounts={collapsedCounts}
                     onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
-                    fullGroups={storedDocument?.groups}
+                    fullGroups={activeProposal ? activeProposal.document.groups : storedDocument?.groups}
                     playback={effectivePlayback}
-                    streamingElements={streamingElements}
-                    streamingCursorPosition={streamingCursorPosition}
-                    streamingIsComplete={streamingIsComplete}
                   />
                 </ErrorBoundary>
-              ) : (
-                diagramDocument ? <ReferenceCanvas /> : <div className="m-auto text-center p-6"><h2 className="font-semibold text-lg">{load.loading ? 'Opening diagram…' : 'Start your diagram'}</h2><p className="text-sm text-slate-600 mt-2">Use Add node, describe it in Generate or import a Mermaid flowchart.</p><button className="mt-4 text-blue-700" onClick={() => setImportOpen(true)}>Import flowchart</button></div>
-              )}
+                {isStreamingHere && liveStream.kind === 'refine' && (
+                  <StreamingHudPill
+                    label="Drawing changes…"
+                    statusHint={liveStream.statusHint}
+                    groupCount={liveStream.groups.length}
+                    nodeCount={liveStream.nodes.length}
+                    edgeCount={liveStream.edges.length}
+                    onCancel={liveStream.onCancel}
+                  />
+                )}
+                {activeProposal && (
+                  <div className="absolute top-3 inset-x-0 z-20 flex justify-center pointer-events-none px-4">
+                  <div
+                    data-testid="canvas-proposal-banner"
+                    role="status"
+                    className="lg-pill lg-spring-in pointer-events-auto flex items-center gap-3 rounded-full px-4 py-1.5 text-xs text-slate-800 max-w-[92%]"
+                  >
+                    <span className="font-semibold text-blue-700 shrink-0">Previewing AI proposal</span>
+                    <span className="text-slate-600 truncate">{activeProposal.summary}</span>
+                    <button
+                      type="button"
+                      disabled={activeProposal.applying}
+                      onClick={activeProposal.onApply}
+                      className="lg-btn-primary rounded-full px-3 py-1 text-[11px] font-medium disabled:opacity-50 shrink-0"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeProposal.applying}
+                      onClick={activeProposal.onDiscard}
+                      className="rounded-full border border-slate-300/80 bg-white/80 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-white disabled:opacity-50 shrink-0"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              diagramDocument ? <ReferenceCanvas /> : (
+                <div className="m-auto text-center p-8 max-w-sm lg-fade-in">
+                  {load.loading ? (
+                    <div className="space-y-3 w-64 mx-auto" aria-label="Loading diagram">
+                      <div className="h-5 w-40 mx-auto rounded-full lg-shimmer" />
+                      <div className="h-14 w-full rounded-2xl lg-shimmer" />
+                      <div className="h-14 w-52 mx-auto rounded-2xl lg-shimmer" />
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className="font-semibold text-lg text-slate-900">Start your diagram</h2>
+                      <p className="text-sm text-slate-500 mt-2">Pick a shape on the left rail, describe it in Generate, or import a Mermaid flowchart.</p>
+                      <div className="mt-4 flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => { triggerRipple(e); handleQuickAddNode('service', 'Service'); }}
+                          className="lg-btn-primary lg-ripple-host rounded-full px-4 py-1.5 text-xs font-medium"
+                        >
+                          + Add first node
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          onClick={() => setImportOpen(true)}
+                        >
+                          Import flowchart
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            )}
+
+            {/* Compact Floating Liquid Glass Bottom-Right Viewport Capsule */}
+            <div className="lg-pill rounded-full absolute bottom-3 right-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs text-slate-700">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.max(0.2, zoom - 0.1);
+                  setZoom(next);
+                  emitZoom(next);
+                }}
+                className="w-6 h-6 rounded-full lg-btn-ghost flex items-center justify-center"
+                title="Zoom out"
+                aria-label="Zoom out"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={emitFit}
+                className="min-w-[42px] px-1 h-6 rounded-full lg-btn-ghost text-[11px] font-medium tabular-nums"
+                title="Zoom to fit"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = Math.min(2, zoom + 0.1);
+                  setZoom(next);
+                  emitZoom(next);
+                }}
+                className="w-6 h-6 rounded-full lg-btn-ghost flex items-center justify-center"
+                title="Zoom in"
+                aria-label="Zoom in"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <div className="w-px h-4 bg-slate-300/60 mx-0.5" />
+              <button
+                type="button"
+                onClick={emitFit}
+                className="w-6 h-6 rounded-full lg-btn-ghost flex items-center justify-center"
+                title="Fit view"
+                aria-label="Fit view"
+              >
+                <Maximize className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setShowGrid((g) => {
+                    const next = !g;
+                    localStorage.setItem('sd-grid', next ? 'on' : 'off');
+                    return next;
+                  })
+                }
+                className={`w-6 h-6 rounded-full flex items-center justify-center ${showGrid ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
+                title={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
+                aria-label={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
+                aria-pressed={showGrid}
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMiniMap((m) => !m)}
+                className={`w-6 h-6 rounded-full flex items-center justify-center ${showMiniMap ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
+                title={showMiniMap ? 'Hide minimap' : 'Show minimap'}
+                aria-pressed={showMiniMap}
+              >
+                <MapIcon className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
+
           {(storedDocument?.scenes?.length ?? 0) > 0 && (
             <PlaybackBar
               scenes={storedDocument!.scenes!}
@@ -936,11 +1571,12 @@ export function EditorPage() {
               onNavigate={(linkedDiagramId) => handleDrillDown('', linkedDiagramId)}
             />
           )}
-          <div className="px-3 pb-1 text-[11px] text-slate-400 flex items-center gap-2">
+
+          <div className="px-2 text-[11px] text-slate-500 flex items-center gap-3">
             {selectedNodeIds.length > 0 && (
               <button
                 onClick={() => deleteNodes(selectedNodeIds)}
-                className="flex items-center gap-1 text-red-500 hover:text-red-600 hover:underline"
+                className="flex items-center gap-1 text-red-600 hover:text-red-700 hover:underline font-medium"
                 title="Delete selected nodes (Delete key)"
               >
                 <Trash2 className="w-3 h-3" /> Delete {selectedNodeIds.length} node
@@ -949,15 +1585,19 @@ export function EditorPage() {
             )}
             <button
               onClick={() => setUseElkCanvas((v) => !v)}
-              className="hover:text-slate-600 underline decoration-dotted"
+              className="hover:text-slate-800 underline decoration-dotted"
               title="Toggle between the ELK/React Flow rendered canvas and the hand-built reference fixture"
             >
               {useElkCanvas ? 'Showing: ELK-rendered canvas' : 'Showing: reference fixture'}
             </button>
+            <span className="hidden lg:inline text-slate-400">
+              Double-click any node or group to rename · Drag any of 8 handles to resize
+            </span>
             {diagramDocument && useElkCanvas && layout.nodes.length === 0 && (
-              <span className="text-amber-600">— no layout result (check console)</span>
+              <span className="text-amber-700">— no layout result (check console)</span>
             )}
           </div>
+
           <JsonSourcePane key={id}
             document={diagramDocument}
             diagramId={diagram?.id}
@@ -967,31 +1607,13 @@ export function EditorPage() {
           />
         </main>
 
-        <button
-          onClick={() =>
-            setRightOpen((o) => {
-              const next = !o;
-              if (next && singleDock) setLeftOpen(false);
-              return next;
-            })
-          }
-          className={
-            narrowScreen
-              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 absolute right-0 top-1/2 -translate-y-1/2 z-30 rounded-l-lg'
-              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600'
-          }
-          title={rightOpen ? 'Hide inspector' : 'Show inspector'}
-          aria-label={rightOpen ? 'Hide inspector' : 'Show inspector'}
-        >
-          <ChevronDown className={`w-4 h-4 transition-transform ${rightOpen ? '-rotate-90' : 'rotate-90'}`} />
-        </button>
         {!narrowScreen && rightOpen && (
           <div
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize inspector panel"
             onPointerDown={startDockResize('right')}
-            className="hidden md:block w-1 cursor-col-resize bg-transparent hover:bg-blue-200 transition-colors shrink-0"
+            className="hidden md:block w-1.5 -mx-1 cursor-col-resize rounded-full bg-transparent hover:bg-blue-400/35 transition-colors shrink-0 z-20"
           />
         )}
         {rightOpen && (
@@ -999,15 +1621,19 @@ export function EditorPage() {
             style={!narrowScreen ? { width: rightWidth } : undefined}
             className={
               narrowScreen
-                ? 'w-full fixed inset-0 z-40 bg-white border-l'
+                ? 'w-full fixed inset-2 z-40'
                 : 'shrink-0 hidden md:flex'
             }
           >
             <InspectorPanel
               node={inspectorNode}
+              group={inspectorGroup}
               edge={inspectorEdge}
               groups={groupOptions}
               onEdit={handleNodeEdit}
+              onEditGroup={handleEditGroup}
+              onDeleteGroup={handleDeleteGroup}
+              onUnpinElement={handleUnpinElement}
               onEditEdge={handleEditEdge}
               onDeleteEdge={handleDeleteEdge}
               document={diagramDocument}

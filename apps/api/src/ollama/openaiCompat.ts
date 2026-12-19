@@ -123,6 +123,32 @@ function buildResponseFormat(
   return { response_format: { type: "json_object" } };
 }
 
+/** Remember the working response_format mode per (baseUrl, model) so we skip stalled retries. */
+const preferredFormatMode = new Map<string, "json_schema" | "json_object" | "none">();
+
+export function clearOpenAiFormatCache(): void {
+  preferredFormatMode.clear();
+}
+
+function formatModeOrder(
+  base: string,
+  model: string,
+  hasSchema: boolean,
+): { modes: ("json_schema" | "json_object" | "none")[]; cached?: "json_schema" | "json_object" | "none" } {
+  if (!hasSchema) return { modes: ["none"] };
+  const cacheKey = `${base}::${model}`;
+  const cached = preferredFormatMode.get(cacheKey);
+  if (cached === "json_schema") return { modes: ["json_schema", "json_object", "none"], cached };
+  if (cached === "json_object") return { modes: ["json_object", "none"], cached };
+  if (cached === "none") return { modes: ["none"], cached };
+  // Third-party OpenAI-compatible gateways often stall on nested json_schema constraints;
+  // default to json_object so tokens stream immediately (full AJV + repair validates output).
+  if (!/^https:\/\/api\.openai\.com(\/|$)/i.test(base)) {
+    return { modes: ["json_object", "none"] };
+  }
+  return { modes: ["json_schema", "json_object", "none"] };
+}
+
 export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
   const base = normalizeLlmBaseUrl(opts.settingsOllamaUrl || env.llmBaseUrl || env.ollamaUrl);
   const controller = new AbortController();
@@ -134,9 +160,8 @@ export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
   if (opts.signal?.aborted) controller.abort();
 
   const startedAt = performance.now();
-  const modes: ("json_schema" | "json_object" | "none")[] = opts.format
-    ? ["json_schema", "json_object", "none"]
-    : ["none"];
+  const cacheKey = `${base}::${opts.model}`;
+  const { modes, cached } = formatModeOrder(base, opts.model, Boolean(opts.format));
 
   try {
     for (let i = 0; i < modes.length; i++) {
@@ -168,10 +193,39 @@ export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
 
       const contentType = res.headers.get("content-type") ?? "";
       let rawContent = "";
+      let emittedLength = 0;
       let finishReason: string | undefined;
       let promptTokens: number | undefined;
       let completionTokens: number | undefined;
       const chunks: string[] = [];
+      const shouldStreamLive = mode !== "json_schema" || cached === "json_schema" || i === modes.length - 1;
+
+      const emitDelta = (delta: string): void => {
+        if (!shouldStreamLive) {
+          chunks.push(delta);
+          return;
+        }
+        const trimmedStart = rawContent.trimStart();
+        if (trimmedStart.startsWith("<think>")) {
+          const closeIdx = rawContent.toLowerCase().indexOf("</think>");
+          if (closeIdx === -1) return; // hold emitting until think block finishes
+          const stripped = stripThinkBlock(rawContent);
+          if (stripped.length > emittedLength) {
+            opts.onTextChunk?.(stripped.slice(emittedLength));
+            emittedLength = stripped.length;
+          }
+          return;
+        }
+        // Wait if only a partial `<think` prefix has arrived so we never leak it.
+        if (trimmedStart.length > 0 && "<think>".startsWith(trimmedStart.toLowerCase())) {
+          return;
+        }
+        const unsent = rawContent.slice(emittedLength);
+        if (unsent.length > 0) {
+          opts.onTextChunk?.(unsent);
+          emittedLength = rawContent.length;
+        }
+      };
 
       if (contentType.includes("application/json") || !res.body) {
         const data = (await res.json()) as SseChunkPayload;
@@ -180,7 +234,7 @@ export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
         finishReason = choice?.finish_reason ?? undefined;
         promptTokens = data.usage?.prompt_tokens;
         completionTokens = data.usage?.completion_tokens;
-        if (rawContent) chunks.push(rawContent);
+        if (rawContent) chunks.push(stripThinkBlock(rawContent));
       } else {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -213,11 +267,7 @@ export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
           const delta = choice.delta?.content;
           if (typeof delta === "string" && delta.length > 0) {
             rawContent += delta;
-            if (mode !== "json_schema" || i === modes.length - 1) {
-              opts.onTextChunk?.(delta);
-            } else {
-              chunks.push(delta);
-            }
+            emitDelta(delta);
           }
         };
 
@@ -251,13 +301,22 @@ export async function openAiChat(opts: ChatOptions): Promise<ChatResult> {
         if (!validJson) {
           continue;
         }
-        for (const delta of chunks) opts.onTextChunk?.(delta);
+        if (!shouldStreamLive) {
+          for (const delta of chunks) opts.onTextChunk?.(delta);
+        }
       } else if (contentType.includes("application/json") || !res.body) {
         for (const delta of chunks) opts.onTextChunk?.(delta);
+      } else if (shouldStreamLive && content.length > emittedLength) {
+        // Flush any remaining bytes held back during `<think` prefix disambiguation.
+        opts.onTextChunk?.(content.slice(emittedLength));
       }
 
       if (content.trim() === "") {
         throw new Error("LLM API returned empty message content");
+      }
+
+      if (opts.format) {
+        preferredFormatMode.set(cacheKey, mode);
       }
 
       const elapsedNs = Math.round((performance.now() - startedAt) * 1_000_000);

@@ -50,6 +50,8 @@ interface InternalJob {
   detail: GenerationJobDetail;
   controller: AbortController;
   started?: boolean;
+  /** Accumulated streamed text so late-connecting SSE clients don't miss early tokens. */
+  streamedText: string;
   /** Set when the job reaches a terminal state; drives LRU/TTL eviction. */
   settledAt?: string;
 }
@@ -71,8 +73,9 @@ const TERMINAL_TTL_MS = env.terminalJobTtlMs;
 
 let activeCount = 0;
 
-// Text chunk listeners for UX-16 (Live Preview) SSE streaming.
+// Text chunk & reset listeners for UX-16 (Live Preview) SSE streaming.
 const textChunkListeners = new Map<string, Set<(text: string) => void>>();
+const streamResetListeners = new Map<string, Set<() => void>>();
 
 /** Subscribe to text chunk emissions for a job. Returns an unsubscribe function. */
 export function onTextChunk(jobId: string, fn: (text: string) => void): () => void {
@@ -91,10 +94,49 @@ export function onTextChunk(jobId: string, fn: (text: string) => void): () => vo
   };
 }
 
+/** Subscribe to stream reset events (emitted when entering a bounded repair retry). */
+export function onStreamReset(jobId: string, fn: () => void): () => void {
+  let set = streamResetListeners.get(jobId);
+  if (!set) {
+    set = new Set();
+    streamResetListeners.set(jobId, set);
+  }
+  set.add(fn);
+  return () => {
+    const s = streamResetListeners.get(jobId);
+    if (s) {
+      s.delete(fn);
+      if (s.size === 0) streamResetListeners.delete(jobId);
+    }
+  };
+}
+
+export function getJobStreamedText(jobId: string): string {
+  return jobs.get(jobId)?.streamedText ?? "";
+}
+
 function emitTextChunk(jobId: string, text: string): void {
+  const internal = jobs.get(jobId);
+  if (internal) {
+    internal.streamedText += text;
+  }
   for (const fn of textChunkListeners.get(jobId) ?? []) {
     try {
       fn(text);
+    } catch {
+      // A dead listener must not break the job.
+    }
+  }
+}
+
+function emitStreamReset(jobId: string): void {
+  const internal = jobs.get(jobId);
+  if (internal) {
+    internal.streamedText = "";
+  }
+  for (const fn of streamResetListeners.get(jobId) ?? []) {
+    try {
+      fn();
     } catch {
       // A dead listener must not break the job.
     }
@@ -130,6 +172,8 @@ function evictTerminalJobs(): void {
       jobs.delete(jobId);
       payloads.delete(jobId);
       listeners.delete(jobId);
+      textChunkListeners.delete(jobId);
+      streamResetListeners.delete(jobId);
     } else {
       break;
     }
@@ -321,6 +365,7 @@ async function runJob(jobId: string): Promise<void> {
   } catch (err) {
     // Repair attempt: re-prompt once with validation errors.
     setStage(internal, "repairing", "running");
+    emitStreamReset(jobId);
     try {
       const repairMessages = [
         { role: "system" as const, content: systemPrompt() },
@@ -448,7 +493,7 @@ export function enqueueJob(input: EnqueueInput): GenerationJobDetail {
       ? { attachmentIds: input.attachmentIds }
       : {}),
   };
-  jobs.set(jobId, { detail, controller: new AbortController() });
+  jobs.set(jobId, { detail, controller: new AbortController(), streamedText: "" });
   payloads.set(jobId, input);
   queue.push(jobId);
   evictTerminalJobs();

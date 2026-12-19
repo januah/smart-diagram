@@ -24,11 +24,17 @@ export function detectDiagramType(prompt: string): DiagramType {
   if (/\b(sequence(?: diagram)?|lifeline|request\/reply)\b/i.test(prompt)) {
     return "sequence";
   }
-  if (/\b(bpmn|swimlane|gateway|start event|end event)\b/i.test(prompt)) {
+  if (
+    /\b(bpmn|swimlane|start event|end event)\b/i.test(prompt) ||
+    /\b(?:xor|and|or|exclusive|parallel|inclusive|event[- ]based)\s+gateway\b/i.test(prompt)
+  ) {
     return "bpmn";
   }
   if (/\b(flow ?chart|workflow|process flow|decision|steps?)\b/i.test(prompt) || /->|→/.test(prompt)) {
     return "flowchart";
+  }
+  if (/\b(architecture|vpc|subnet|microservice|cloud|kubernetes|k8s)\b/i.test(prompt)) {
+    return "architecture";
   }
   return "architecture";
 }
@@ -62,6 +68,12 @@ const CONTRACT = [
   "   Each scene is {\"id\": string, \"caption\": string, \"targetIds\": [node ids], \"highlightEdgeIds\": [edge ids], \"duration\": integer ms}.",
   "   Scene targetIds must reference node ids in the same document; highlightEdgeIds must reference edge ids in the same document.",
   "   Only add scenes when the user's description implies a narrative order (e.g. \"show the request flow first\"); otherwise omit the field or use [].",
+  "10. VISUAL & STRUCTURAL CLEANLINESS:",
+  "   - Keep node.label crisp and scannable (1–3 words, max ~24 chars, e.g. \"Payments API\", \"Ledger DB\"); put runtime, protocol, or role details in node.subtitle (1–3 words, e.g. \"ECS · Fargate\", \"PostgreSQL 16\").",
+  "   - Assign specific node.kind (\"person\", \"service\", \"database\", \"queue\", \"storage\", \"external\", \"other\") rather than defaulting everything to \"service\" or \"other\".",
+  "   - Set node.icon when applicable using ONLY these valid catalog IDs: compute:server, compute:container, compute:serverless, compute:load-balancer, compute:auto-scale, data:database, data:object-storage, data:queue, data:cache, data:warehouse, network:globe, network:cdn, network:firewall, network:gateway, security:shield, security:lock, security:identity, people:user, people:team, other:clock, other:email, other:mobile, other:workflow, other:bucket.",
+  "   - Keep edge.label concise (1–3 words, e.g. \"HTTPS\", \"Verify token\", \"TCP 5432\"), never full sentences.",
+  "   - For architecture diagrams with 4+ nodes, organize components into logical groups (region, vpc, subnet, cluster, boundary, securityGroup) and orient edges consistently along a primary flow (layout.direction: \"LR\" or \"TB\"), avoiding redundant parallel or reverse edges unless semantically required.",
 ].join("\n");
 
 export interface PromptAttachment {

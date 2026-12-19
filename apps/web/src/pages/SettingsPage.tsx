@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import * as api from '../api/client';
+import { GlassSpinner, SuccessBurstCheck, triggerRipple } from '../components/MotionPrimitives';
+import { useToast } from '../components/ToastContext';
 
 const SECTIONS = [
   ['ollama', 'Ollama'],
@@ -27,6 +29,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
  *  unwired (see TASKS.md). */
 export function SettingsPage() {
   const { models, refresh, connection } = useStore();
+  const { showToast } = useToast();
   const [defaultModel, setDefaultModel] = useState(models.find((m) => m.isDefault)?.name ?? '');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [maxUploadMb, setMaxUploadMb] = useState(10);
@@ -75,9 +78,12 @@ export function SettingsPage() {
       localStorage.setItem('sd-grid',grid?'on':'off');
       await refresh();
       setSaveState('saved');
+      showToast({ title: 'Settings saved', tone: 'success' });
     } catch (err) {
       setSaveState('error');
-      setSaveError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setSaveError(msg);
+      showToast({ title: 'Could not save settings', detail: msg, tone: 'error' });
     }
   };
 
@@ -163,23 +169,23 @@ export function SettingsPage() {
   };
 
   return (
-    <main className="flex-1 overflow-y-auto">
-      <div className="max-w-4xl mx-auto px-6 py-8 grid md:grid-cols-[180px_1fr] gap-8">
-        <nav className="text-sm space-y-1 md:sticky md:top-24 self-start">
+    <main className="lg-ambient-bg flex-1 overflow-y-auto min-h-[calc(100vh-3.5rem)]">
+      <div className="max-w-4xl mx-auto px-6 py-8 grid md:grid-cols-[190px_1fr] gap-8">
+        <nav className="text-sm space-y-1 md:sticky md:top-20 self-start lg-surface rounded-2xl p-2">
           {SECTIONS.map(([id, label]) => (
-            <a key={id} href={`#${id}`} className="block px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100">
+            <a key={id} href={`#${id}`} className="block px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-white/80 hover:text-slate-900 transition">
               {label}
             </a>
           ))}
         </nav>
 
-        <div className="space-y-8 min-w-0">
-          <section id="ollama" className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+        <div className="space-y-6 min-w-0">
+          <section id="ollama" className="lg-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/50 flex items-center gap-2">
               <Cpu className="w-4 h-4 text-slate-600" />
-              <h2 className="font-medium">Ollama connection</h2>
+              <h2 className="font-semibold text-slate-900">AI provider connection</h2>
               <span
-                className={`ml-auto text-xs flex items-center gap-1 ${ollamaUp ? 'text-emerald-600' : 'text-red-600'}`}
+                className={`ml-auto text-xs flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/70 border border-slate-200/70 ${ollamaUp ? 'text-emerald-700' : 'text-red-600'}`}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
@@ -188,18 +194,22 @@ export function SettingsPage() {
               </span>
             </div>
             <div className="p-5 space-y-4 text-sm">
-              <Field label="Server URL" hint="Loopback only by default. Remote URLs must be explicitly trusted; Ollama is never exposed publicly.">
+              <Field label="Server URL" hint="Loopback only by default. Remote URLs must be explicitly trusted; API keys stay server-side in .env.">
                 <div className="flex gap-2">
                   <input
                     aria-label="Server URL" value={ollamaUrl}
                     onChange={(e) => { setTestResult(null); setOllamaUrl(e.target.value); }}
-                    className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs"
+                    className="lg-input flex-1 rounded-xl px-3 py-1.5 font-mono text-xs"
                   />
                   <button
-                    onClick={() => void testConnection()}
+                    onClick={(e) => {
+                      triggerRipple(e);
+                      void testConnection();
+                    }}
                     disabled={testing}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                    className="lg-pill lg-ripple-host px-4 py-1.5 rounded-full text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-50 inline-flex items-center gap-1.5"
                   >
+                    {testing && <GlassSpinner size={12} />}
                     {testing ? 'Testing…' : 'Test'}
                   </button>
                   {testResult !== null && (
@@ -214,7 +224,7 @@ export function SettingsPage() {
                   <span className="text-xs font-medium text-slate-600">Installed models</span>
                   <button
                     onClick={() => void refresh()}
-                    className="text-xs text-blue-600 hover:underline flex items-center gap-1"
+                    className="text-xs text-blue-700 hover:underline flex items-center gap-1 font-medium"
                   >
                     <RefreshCw className="w-3 h-3" /> Refresh (GET /api/tags)
                   </button>
@@ -228,16 +238,16 @@ export function SettingsPage() {
                       <th className="font-medium" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-200/50">
                     {models.map((m) => (
                       <tr key={m.name}>
                         <td className="py-2 font-mono">{m.name}</td>
                         <td>{m.size !== undefined ? `${(m.size / 1e9).toFixed(1)} GB` : '—'}</td>
-                        <td className={m.structuredOutputOk ? 'text-emerald-600' : 'text-slate-600'}>
+                        <td className={m.structuredOutputOk ? 'text-emerald-700' : 'text-slate-600'}>
                           {m.structuredOutputOk ? 'probe: pass' : 'not probed'}
                         </td>
                         <td className="text-right">
-                          <label className="inline-flex items-center gap-1.5 text-slate-500 cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
                             default
                             <input
                               type="radio" aria-label={"Default model "+m.name}
@@ -252,46 +262,46 @@ export function SettingsPage() {
                     ))}
                   </tbody>
                 </table>
-                <p className="text-[11px] text-slate-600 mt-1">
-                  Only installed models are listed. No automatic downloads.
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Only available models are listed. No automatic downloads.
                 </p>
               </div>
             </div>
           </section>
 
-          <section id="generation" className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+          <section id="generation" className="lg-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/50 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-slate-600" />
-              <h2 className="font-medium">Generation</h2>
+              <h2 className="font-semibold text-slate-900">Generation</h2>
             </div>
             <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
               <Field label="Context window (num_ctx)" hint="Shared with OS, GPU and KV cache on 64 GB unified memory.">
-                <input type="number" aria-label="Context window" value={budget.numCtx} onChange={e=>setBudget({...budget,numCtx:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Context window" value={budget.numCtx} onChange={e=>setBudget({...budget,numCtx:Number(e.target.value)})} className="lg-input w-full rounded-xl px-3 py-1.5" />
               </Field>
               <Field label="Max output tokens (num_predict)">
-                <input type="number" aria-label="Max output tokens" value={budget.numPredict} onChange={e=>setBudget({...budget,numPredict:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Max output tokens" value={budget.numPredict} onChange={e=>setBudget({...budget,numPredict:Number(e.target.value)})} className="lg-input w-full rounded-xl px-3 py-1.5" />
               </Field>
               <Field label="Temperature">
-                <input type="number" step="0.05" min="0" max="1" aria-label="Temperature" value={budget.temperature} onChange={e=>setBudget({...budget,temperature:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" step="0.05" min="0" max="1" aria-label="Temperature" value={budget.temperature} onChange={e=>setBudget({...budget,temperature:Number(e.target.value)})} className="lg-input w-full rounded-xl px-3 py-1.5" />
               </Field>
               <Field label="Keep alive">
-                <select aria-label="Keep alive" value={budget.keepAlive} onChange={e=>setBudget({...budget,keepAlive:e.target.value})} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white">
+                <select aria-label="Keep alive" value={budget.keepAlive} onChange={e=>setBudget({...budget,keepAlive:e.target.value})} className="lg-input w-full rounded-xl px-3 py-1.5">
                   <option>5m</option>
                   <option>15m</option>
                   <option value="0">unload after job</option>
                 </select>
               </Field>
               <Field label="Job deadline (seconds)">
-                <input type="number" aria-label="Job deadline" value={budget.timeoutSeconds} onChange={e=>setBudget({...budget,timeoutSeconds:Number(e.target.value)})} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5" />
+                <input type="number" aria-label="Job deadline" value={budget.timeoutSeconds} onChange={e=>setBudget({...budget,timeoutSeconds:Number(e.target.value)})} className="lg-input w-full rounded-xl px-3 py-1.5" />
               </Field>
-              <label className="flex items-end pb-1 gap-2 cursor-pointer">
+              <label className="flex items-end pb-1 gap-2 cursor-pointer text-xs text-slate-600">
                 <input type="checkbox" disabled defaultChecked className="accent-blue-600" /> One inference job at a time (queue the rest)
               </label>
               <Field
                 label="Enforce probe gate"
                 hint="PRD §6.1: reject generation requests whose active model failed the structured-output capability probe. Explicitly selecting a model for a request always overrides the gate."
               >
-                <label className="flex items-center gap-2 cursor-pointer">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-700">
                   <input
                     type="checkbox"
                     checked={enforceProbeGate}
@@ -304,24 +314,24 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section id="appearance" className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+          <section id="appearance" className="lg-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/50 flex items-center gap-2">
               <Palette className="w-4 h-4 text-slate-600" />
-              <h2 className="font-medium">Appearance</h2>
+              <h2 className="font-semibold text-slate-900">Appearance</h2>
             </div>
             <div className="p-5 grid sm:grid-cols-2 gap-4 text-sm">
-              <Field label="Theme"><p>Light · Dark mode unavailable</p></Field>
-              <label className="flex items-end pb-1 gap-2 cursor-pointer">
+              <Field label="Theme"><p className="text-xs text-slate-600">Light · Liquid Glass</p></Field>
+              <label className="flex items-end pb-1 gap-2 cursor-pointer text-xs text-slate-700">
                 <input type="checkbox" checked={grid} onChange={(e) => setGrid(e.target.checked)} className="accent-blue-600" />
                 Show canvas grid
               </label>
             </div>
           </section>
 
-          <section id="storage" className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+          <section id="storage" className="lg-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/50 flex items-center gap-2">
               <HardDrive className="w-4 h-4 text-slate-600" />
-              <h2 className="font-medium">Storage &amp; backup</h2>
+              <h2 className="font-semibold text-slate-900">Storage &amp; backup</h2>
             </div>
             <div className="p-5 space-y-4 text-sm">
               <div className="grid sm:grid-cols-2 gap-4">
@@ -330,32 +340,32 @@ export function SettingsPage() {
                     type="number"
                     aria-label="Max attachment size" value={maxUploadMb}
                     onChange={(e) => setMaxUploadMb(Number(e.target.value))}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                    className="lg-input w-full rounded-xl px-3 py-1.5"
                   />
                 </Field>
-                <Field label="Revision retention"><p>All revisions are kept. Automatic deletion is unavailable.</p></Field>
+                <Field label="Revision retention"><p className="text-xs text-slate-600">All revisions are kept. Automatic deletion is unavailable.</p></Field>
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   onClick={() => void handleBackup()}
                   disabled={backupState === 'working'}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                  className="lg-pill px-4 py-1.5 rounded-full text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-50"
                 >
                   Back up now
                 </button>
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   disabled={backupState === 'working'}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-50 flex items-center gap-1.5"
+                  className="lg-pill px-4 py-1.5 rounded-full text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  <Upload className="w-4 h-4" /> Restore from backup…
+                  <Upload className="w-3.5 h-3.5" /> Restore from backup…
                 </button>
                 <button
                   onClick={() => void handleClear()}
                   disabled={backupState === 'working'}
-                  className="px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-4 py-1.5 rounded-full border border-red-200 bg-red-50/70 text-red-700 text-xs font-medium hover:bg-red-100/70 disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  <Trash2 className="w-4 h-4" /> Clear all data…
+                  <Trash2 className="w-3.5 h-3.5" /> Clear all data…
                 </button>
                 <input
                   ref={fileInputRef}
@@ -371,13 +381,13 @@ export function SettingsPage() {
               </div>
               {backupMessage && (
                 <p
-                  className={`text-xs ${backupState === 'error' ? 'text-red-600' : 'text-emerald-600'}`}
+                  className={`text-xs ${backupState === 'error' ? 'text-red-600' : 'text-emerald-700'}`}
                   role={backupState === 'error' ? 'alert' : undefined}
                 >
                   {backupMessage}
                 </p>
               )}
-              <p className="text-[11px] text-slate-600">
+              <p className="text-[11px] text-slate-500">
                 Backup v2 exports the full dataset (projects, diagrams, revision history, attachment manifest,
                 and embedded attachment file bytes with SHA-256 verification) as a portable JSON envelope.
                 v1 manifest-only backups remain accepted on restore. At-rest encryption relies on OS disk encryption.
@@ -385,32 +395,40 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section id="diagnostics" className="bg-white rounded-xl border border-slate-200">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+          <section id="diagnostics" className="lg-surface rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200/50 flex items-center gap-2">
               <Activity className="w-4 h-4 text-slate-600" />
-              <h2 className="font-medium">Diagnostics</h2>
+              <h2 className="font-semibold text-slate-900">Diagnostics</h2>
             </div>
             <div className="p-5 space-y-3 text-sm">
-              <p>Check the saved model’s structured output capability.</p>
-              <button className="border rounded-lg px-3 py-2" onClick={async()=>{
+              <p className="text-xs text-slate-600">Check the saved model’s structured output capability.</p>
+              <button className="lg-pill rounded-full px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-white" onClick={async()=>{
                 setDiagnostic('Checking…');
                 try {
                   const result=await api.checkCapabilities();
                   setDiagnostic(result.structuredOutputOk?'Structured output supported':result.message ?? 'No successful probe. Check the saved model.');
                 } catch {setDiagnostic('Could not contact the model. Check your connection.');}
               }}>Check model capability</button>
-              <p role="status">{diagnostic}</p>
+              <p role="status" className="text-xs text-slate-700">{diagnostic}</p>
             </div>
           </section>
 
-          <div className="flex justify-end gap-3 items-center pb-4">
-            {saveError && <span className="text-xs text-red-600">{saveError}</span>}
-            {saveState === 'saved' && <span className="text-xs text-emerald-600">Saved</span>}
+          <div className="flex justify-end gap-3 items-center pb-6">
+            {saveError && <span className="text-xs text-red-600 lg-shake">{saveError}</span>}
+            {saveState === 'saved' && (
+              <span className="text-xs text-emerald-700 font-medium inline-flex items-center gap-1.5 lg-fade-in">
+                <SuccessBurstCheck size={16} /> Saved
+              </span>
+            )}
             <button
-              onClick={() => void saveSettings()}
+              onClick={(e) => {
+                triggerRipple(e);
+                void saveSettings();
+              }}
               disabled={saveState === 'saving'}
-              className="px-5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+              className="lg-btn-primary lg-ripple-host px-6 py-2 rounded-full text-sm disabled:opacity-50 inline-flex items-center gap-2"
             >
+              {saveState === 'saving' && <GlassSpinner size={14} />}
               {saveState === 'saving' ? 'Saving…' : 'Save settings'}
             </button>
           </div>

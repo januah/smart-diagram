@@ -11,6 +11,10 @@ import {
 import type {
   DiagramDocument,
   DiagramSummary,
+  DiagramType,
+  DocumentEdge,
+  DocumentGroup,
+  DocumentNode,
   ProjectSummary,
 } from '@smart-diagram/shared';
 import { applyTemplate, collapseDocument } from '@smart-diagram/shared';
@@ -44,6 +48,42 @@ export interface StoreLoadState {
   loading: boolean;
   /** Last fetch/mutation error, if any. Pages surface this. */
   error: string | null;
+}
+
+export interface LiveStreamState {
+  active: boolean;
+  kind: 'generate' | 'refine';
+  diagramId: string | null;
+  stage: string;
+  groups: DocumentGroup[];
+  nodes: DocumentNode[];
+  edges: DocumentEdge[];
+  diagramType?: DiagramType;
+  statusHint: string;
+  charCount: number;
+  onCancel?: () => void;
+}
+
+export const IDLE_LIVE_STREAM: LiveStreamState = {
+  active: false,
+  kind: 'generate',
+  diagramId: null,
+  stage: 'queued',
+  groups: [],
+  nodes: [],
+  edges: [],
+  statusHint: '',
+  charCount: 0,
+};
+
+export interface ProposalPreviewState {
+  diagramId: string;
+  document: DiagramDocument;
+  kind: 'generate' | 'refine';
+  summary: string;
+  applying: boolean;
+  onApply: () => void;
+  onDiscard: () => void;
 }
 
 interface StoreValue {
@@ -100,10 +140,14 @@ interface StoreValue {
   streamingCursorPosition: number;
   streamingIsComplete: boolean;
   streamingDiagramId: string | null;
+  liveStream: LiveStreamState;
+  proposalPreview: ProposalPreviewState | null;
   setStreamingElements: (elements: StreamingElement[]) => void;
   setStreamingCursorPosition: (pos: number) => void;
   setStreamingIsComplete: (complete: boolean) => void;
   setStreamingDiagramId: (id: string | null) => void;
+  setLiveStream: (next: LiveStreamState) => void;
+  setProposalPreview: (next: ProposalPreviewState | null) => void;
   clearStreamingState: () => void;
 }
 
@@ -139,6 +183,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [streamingCursorPosition, setStreamingCursorPosition] = useState(0);
   const [streamingIsComplete, setStreamingIsComplete] = useState(false);
   const [streamingDiagramId, setStreamingDiagramId] = useState<string | null>(null);
+  const [liveStream, setLiveStream] = useState<LiveStreamState>(IDLE_LIVE_STREAM);
+  const [proposalPreview, setProposalPreview] = useState<ProposalPreviewState | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -358,6 +404,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setStreamingCursorPosition(0);
     setStreamingIsComplete(false);
     setStreamingDiagramId(null);
+    setLiveStream(IDLE_LIVE_STREAM);
   }, []);
 
   /** Apply a history swap (undo or redo): move the current document between
@@ -439,13 +486,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       streamingCursorPosition,
       streamingIsComplete,
       streamingDiagramId,
+      liveStream,
+      proposalPreview,
       setStreamingElements,
       setStreamingCursorPosition,
       setStreamingIsComplete,
       setStreamingDiagramId,
+      setLiveStream,
+      setProposalPreview,
       clearStreamingState,
     }),
-    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, createDiagramFromTemplate, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, getUnsavedDocument, hasUnsavedChanges, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId, clearStreamingState],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, createDiagramFromTemplate, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, getUnsavedDocument, hasUnsavedChanges, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId, liveStream, proposalPreview, clearStreamingState],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

@@ -1,13 +1,14 @@
-import { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Waypoints } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 
 export type NavKey = 'dashboard' | 'editor' | 'settings';
 
-/** Shared app-shell top bar for chrome pages (dashboard, settings). */
+/** Shared app-shell top bar for chrome pages (dashboard, settings) with sticky collapsing Liquid Glass motion. */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
   const { connection, models, diagrams, projects } = useStore();
+  const [scrolled, setScrolled] = useState(false);
   const ollamaUp = models.length > 0;
   // "Editor" points at the first real diagram; the dashboard handles the
   // empty case. A fake /diagrams/demo route would render an empty editor.
@@ -15,13 +16,24 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
   const editorTo = recent ? `/diagrams/${recent.id}` : '/';
   const editorActive = active === 'editor' || (editorTo !== '/' && window.location.pathname === editorTo);
 
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 14);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const link = (key: NavKey, to: string, label: string) => {
     const isActive = key === 'editor' ? editorActive : active === key;
     return (
       <NavLink
         to={to}
         end
-        className={`pb-0.5 h-14 flex items-center ${isActive ? 'active text-sd-selected' : ''}`}
+        className={`lg-morph px-3 py-1.5 rounded-full text-xs font-medium ${
+          isActive
+            ? 'active lg-seg-active text-slate-900'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+        }`}
       >
         {label}
       </NavLink>
@@ -30,28 +42,36 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
 
   return (
     <>
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-10">
-      <div className="max-w-6xl mx-auto px-6 h-14 flex items-center gap-6">
-        <NavLink to="/" className="flex items-center gap-2 font-semibold">
-          <Waypoints className="w-5 h-5 text-blue-600" />
+    <header
+      data-scrolled={scrolled ? 'true' : 'false'}
+      className={`sticky top-0 z-30 border-b border-white/80 bg-white/75 backdrop-blur-xl shadow-[0_1px_3px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] transition-all duration-200 ${
+        scrolled ? 'lg-header-stuck' : ''
+      }`}
+    >
+      <div className={`max-w-6xl mx-auto px-6 flex items-center gap-5 transition-all duration-200 ${scrolled ? 'h-12' : 'h-14'}`}>
+        <NavLink to="/" className="flex items-center gap-2 font-semibold text-slate-900 tracking-tight group">
+          <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105">
+            <Waypoints className="w-4 h-4" />
+          </span>
           <span>Diagram Studio</span>
-          <span className="text-xs font-normal text-slate-500 border border-slate-200 rounded px-1.5 py-0.5">
+          <span className="text-[10px] font-medium text-slate-500 border border-slate-200/80 bg-white/70 rounded-full px-2 py-0.5">
             local
           </span>
         </NavLink>
-        <nav className="sd-nav flex items-center gap-5 text-sm text-slate-600 flex-1 ml-4">
+        <nav className="sd-nav lg-segmented flex items-center gap-0.5 p-1 rounded-full ml-2">
           {link('dashboard', '/', 'Dashboard')}
           {recent && link('editor', editorTo, 'Editor')}
           {link('settings', '/settings', 'Settings')}
         </nav>
+        <div className="flex-1" />
         <div
-          className="flex items-center gap-2 text-xs text-slate-500"
-          title={ollamaUp ? 'Ollama reachable' : 'Ollama not reachable — check Settings'}
+          className="flex items-center gap-2 text-xs text-slate-600 px-3 py-1 rounded-full bg-white/70 border border-slate-200/70 shadow-sm"
+          title={ollamaUp ? 'AI provider reachable' : 'AI provider not reachable — check Settings'}
         >
           <span
-            className={`w-2 h-2 rounded-full inline-block ${ollamaUp ? 'bg-emerald-500' : 'bg-red-400'}`}
+            className={`w-2 h-2 rounded-full inline-block ${ollamaUp ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]' : 'bg-red-400'}`}
           />
-          {connection}
+          <span className="truncate max-w-[14rem]">{connection}</span>
         </div>
       </div>
     </header>

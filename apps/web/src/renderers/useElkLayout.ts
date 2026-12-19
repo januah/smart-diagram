@@ -4,7 +4,13 @@
  * column layout for sequence diagrams so ordering is semantic per FR-11).
  */
 import { useEffect, useRef, useState } from 'react';
-import type { DiagramDocument, LayoutPin } from '@smart-diagram/shared';
+import {
+  computeSiblingPortOffsets,
+  routeOrthogonalConnection,
+  type Box2D,
+  type DiagramDocument,
+  type LayoutPin,
+} from '@smart-diagram/shared';
 import type { ElkNode } from 'elkjs/lib/elk.bundled.js';
 import ElkWorker from '../workers/elk.worker?worker';
 import { buildElkInput } from './buildElkInput';
@@ -71,14 +77,25 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
   const height = SEQ_TOP + messageSpan + SEQ_BOTTOM_PAD;
   const centerX = (idx: number): number => SEQ_PAD + idx * SEQ_LIFE_W + SEQ_LIFE_W / 2;
 
+  const pinByNode = new Map<string, LayoutPin>();
+  for (const p of document.layout?.pins ?? []) {
+    if (p.nodeId) pinByNode.set(p.nodeId, p);
+  }
+
   const byId = new Map(participants.map((p, i) => [p.id, i]));
-  const nodes: PositionedNode[] = participants.map((p, i) => ({
-    id: p.id,
-    x: centerX(i) - 64,
-    y: SEQ_PAD,
-    width: 128,
-    height: height - SEQ_PAD - SEQ_BOTTOM_PAD,
-  }));
+  const nodes: PositionedNode[] = participants.map((p, i) => {
+    const pin = pinByNode.get(p.id);
+    const w = pin && typeof pin.width === 'number' && pin.width > 0 ? pin.width : 128;
+    const h = pin && typeof pin.height === 'number' && pin.height > 0 ? pin.height : height - SEQ_PAD - SEQ_BOTTOM_PAD;
+    const x = pin && typeof pin.x === 'number' && Number.isFinite(pin.x) ? pin.x : centerX(i) - w / 2;
+    const y = pin && typeof pin.y === 'number' && Number.isFinite(pin.y) ? pin.y : SEQ_PAD;
+    return { id: p.id, x, y, width: w, height: h };
+  });
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const participantCenterX = (id: string, fallbackIdx: number): number => {
+    const n = nodeById.get(id);
+    return n ? n.x + n.width / 2 : centerX(fallbackIdx);
+  };
 
   const groups: PositionedGroup[] = document.groups.map((g) => {
     const members = participants
@@ -99,8 +116,8 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
     const ti = byId.get(edge.target);
     if (si === undefined || ti === undefined) return;
     const y = SEQ_TOP + 28 + order * SEQ_ROW_H;
-    const x1 = centerX(si);
-    const x2 = centerX(ti);
+    const x1 = participantCenterX(edge.source, si);
+    const x2 = participantCenterX(edge.target, ti);
     const points =
       si === ti
         ? [
@@ -121,70 +138,117 @@ export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
 
 /**
  * Override ELK-computed positions AND dimensions with user pins (PRD FR-04).
- * Position pins (`x`, `y`) and resize pins (`width`, `height`) are applied
+ * Supports both node pins (`nodeId`) and group pins (`groupId`), applied
  * independently so size-only pins take effect even without `x`/`y` pins.
+ * Edges touching any pinned node (or node inside a pinned group) are cleanly
+ * rerouted with `routeOrthogonalConnection` using root-absolute boxes.
  */
 export function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
   if (pins.length === 0) return;
 
-  const posById = new Map<string, { x: number; y: number }>();
-  const sizeById = new Map<string, { width: number; height: number }>();
+  const posByNodeId = new Map<string, { x: number; y: number }>();
+  const sizeByNodeId = new Map<string, { width: number; height: number }>();
+  const posByGroupId = new Map<string, { x: number; y: number }>();
+  const sizeByGroupId = new Map<string, { width: number; height: number }>();
 
   for (const p of pins) {
-    if (!p.nodeId) continue;
-    if (
+    const hasPos =
       typeof p.x === 'number' &&
       Number.isFinite(p.x) &&
       typeof p.y === 'number' &&
-      Number.isFinite(p.y)
-    ) {
-      posById.set(p.nodeId, { x: p.x, y: p.y });
-    }
-    if (
+      Number.isFinite(p.y);
+    const hasSize =
       typeof p.width === 'number' &&
       Number.isFinite(p.width) &&
       p.width > 0 &&
       typeof p.height === 'number' &&
       Number.isFinite(p.height) &&
-      p.height > 0
-    ) {
-      sizeById.set(p.nodeId, { width: p.width, height: p.height });
+      p.height > 0;
+
+    if (p.nodeId) {
+      if (hasPos) posByNodeId.set(p.nodeId, { x: p.x!, y: p.y! });
+      if (hasSize) sizeByNodeId.set(p.nodeId, { width: p.width!, height: p.height! });
+    } else if (p.groupId) {
+      if (hasPos) posByGroupId.set(p.groupId, { x: p.x!, y: p.y! });
+      if (hasSize) sizeByGroupId.set(p.groupId, { width: p.width!, height: p.height! });
     }
   }
 
-  if (posById.size === 0 && sizeById.size === 0) return;
-
-  const deltas = new Map<string, { dx: number; dy: number }>();
-  for (const n of result.nodes) {
-    const pos = posById.get(n.id);
+  const touchedGroups = new Set<string>();
+  for (const g of result.groups) {
+    const pos = posByGroupId.get(g.id);
     if (pos) {
-      deltas.set(n.id, { dx: pos.x - n.x, dy: pos.y - n.y });
+      g.x = pos.x;
+      g.y = pos.y;
+      touchedGroups.add(g.id);
+    }
+    const size = sizeByGroupId.get(g.id);
+    if (size) {
+      g.width = size.width;
+      g.height = size.height;
+      touchedGroups.add(g.id);
+    }
+  }
+
+  const touchedNodes = new Set<string>();
+  for (const n of result.nodes) {
+    const pos = posByNodeId.get(n.id);
+    if (pos) {
       n.x = pos.x;
       n.y = pos.y;
+      touchedNodes.add(n.id);
     }
-    const size = sizeById.get(n.id);
+    const size = sizeByNodeId.get(n.id);
     if (size) {
       n.width = size.width;
       n.height = size.height;
+      touchedNodes.add(n.id);
     }
   }
 
-  if (deltas.size === 0) return;
+  if (touchedNodes.size === 0 && touchedGroups.size === 0) return;
 
-  // Re-anchor edge endpoints touching moved nodes by their delta so connectors
-  // stay attached to the moved node without collapsing to top-left origin.
+  // Build root-absolute bounding boxes for every group and node after applying pins.
+  const groupById = new Map(result.groups.map((g) => [g.id, g]));
+  const absGroupOffset = (groupId: string | undefined): { x: number; y: number; touched: boolean } => {
+    let x = 0;
+    let y = 0;
+    let touched = false;
+    let cursor = groupId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      const g = groupById.get(cursor);
+      if (!g) break;
+      x += g.x;
+      y += g.y;
+      if (touchedGroups.has(g.id)) touched = true;
+      cursor = g.parentId;
+    }
+    return { x, y, touched };
+  };
+
+  const absBoxes = new Map<string, Box2D>();
+  for (const n of result.nodes) {
+    const parent = absGroupOffset(n.parentId);
+    absBoxes.set(n.id, {
+      x: parent.x + n.x,
+      y: parent.y + n.y,
+      width: n.width,
+      height: n.height,
+    });
+    if (parent.touched) touchedNodes.add(n.id);
+  }
+
+  if (touchedNodes.size === 0) return;
+
+  const portOffsets = computeSiblingPortOffsets(result.edges);
   for (const edge of result.edges) {
-    const points = edge.points;
-    if (points.length === 0) continue;
-    const sDelta = deltas.get(edge.source);
-    const tDelta = deltas.get(edge.target);
-    if (sDelta) {
-      points[0] = { x: points[0].x + sDelta.dx, y: points[0].y + sDelta.dy };
-    }
-    if (tDelta) {
-      const last = points.length - 1;
-      points[last] = { x: points[last].x + tDelta.dx, y: points[last].y + tDelta.dy };
-    }
+    if (!touchedNodes.has(edge.source) && !touchedNodes.has(edge.target)) continue;
+    const srcBox = absBoxes.get(edge.source);
+    const tgtBox = absBoxes.get(edge.target);
+    if (!srcBox || !tgtBox) continue;
+    edge.points = routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(edge.id) ?? 0);
   }
 }
 
@@ -213,12 +277,33 @@ function flatten(
 }
 
 /**
- * Extract ELK edges into ROOT-ABSOLUTE coordinates by accumulating compound
- * parent offsets (matching apps/api/src/exports/renderSvg.ts).
+ * Record the root-absolute (x, y) offset for every ELK node/group so edges with
+ * an explicit `edge.container` resolve to the right coordinate frame.
+ */
+function collectAbsOffsets(
+  elkNode: ElkNode,
+  map: Map<string, { x: number; y: number }>,
+  offsetX = 0,
+  offsetY = 0,
+) {
+  const isRoot = elkNode.id === 'root';
+  const absX = isRoot ? 0 : offsetX + (elkNode.x ?? 0);
+  const absY = isRoot ? 0 : offsetY + (elkNode.y ?? 0);
+  map.set(elkNode.id, { x: absX, y: absY });
+  for (const child of elkNode.children ?? []) {
+    collectAbsOffsets(child, map, absX, absY);
+  }
+}
+
+/**
+ * Extract ELK edges into ROOT-ABSOLUTE coordinates by honoring `edge.container`
+ * (under `hierarchyHandling: INCLUDE_CHILDREN`, ELK leaves grouped edges on
+ * `root.edges` while expressing their waypoints relative to `edge.container`).
  */
 function extractEdges(
   elkNode: ElkNode,
   out: LayoutResult,
+  absOffsets: Map<string, { x: number; y: number }>,
   offsetX = 0,
   offsetY = 0,
 ) {
@@ -228,11 +313,13 @@ function extractEdges(
   for (const edge of elkNode.edges ?? []) {
     const section = edge.sections?.[0];
     if (section) {
+      const containerId = (edge as { container?: string }).container;
+      const base = (containerId ? absOffsets.get(containerId) : undefined) ?? { x: absX, y: absY };
       const points = [
         section.startPoint,
         ...(section.bendPoints ?? []),
         section.endPoint,
-      ].map((p) => ({ x: p.x + absX, y: p.y + absY }));
+      ].map((p) => ({ x: p.x + base.x, y: p.y + base.y }));
       out.edges.push({
         id: edge.id,
         source: edge.sources[0],
@@ -242,7 +329,7 @@ function extractEdges(
     }
   }
   for (const child of elkNode.children ?? []) {
-    extractEdges(child, out, absX, absY);
+    extractEdges(child, out, absOffsets, absX, absY);
   }
 }
 
@@ -277,8 +364,10 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
       }
       const out: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height: 0 };
       const groupIds = new Set(document.groups.map((g) => g.id));
+      const absOffsets = new Map<string, { x: number; y: number }>();
+      collectAbsOffsets(response.graph, absOffsets);
       flatten(response.graph, undefined, out, groupIds);
-      extractEdges(response.graph, out);
+      extractEdges(response.graph, out, absOffsets);
       out.width = response.graph.width ?? 0;
       out.height = response.graph.height ?? 0;
       applyPins(out, document.layout.pins);

@@ -7,6 +7,8 @@ import {
 } from '@smart-diagram/shared';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
 import * as api from '../api/client';
+import { GlassSpinner } from '../components/MotionPrimitives';
+import { useToast } from '../components/ToastContext';
 
 interface ExportMenuProps {
   /** Getter so the live canvas SVG is read at click time, not render time. */
@@ -38,6 +40,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
   const [revisionId, setRevisionId] = useState<string>('');
   const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
   const ref = useRef<HTMLDivElement>(null);
+  const { showToast } = useToast();
 
   const doc = getDocument?.() ?? null;
   const groups = doc?.groups ?? [];
@@ -86,8 +89,11 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     setOpen(false);
     try {
       await fn();
+      showToast({ title: `Exported ${label}`, tone: 'success' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      showToast({ title: 'Export failed', detail: msg, tone: 'error' });
     } finally {
       setBusy(null);
     }
@@ -167,14 +173,16 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
         disabled={busy !== null}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50"
+        className="text-xs font-medium px-3 py-1.5 rounded-full bg-white/85 border border-slate-200/80 text-slate-700 hover:bg-white shadow-sm flex items-center gap-1.5 disabled:opacity-50 transition-colors"
         title="Export diagram"
       >
         {busy ? (
-          busy
+          <>
+            <GlassSpinner size={12} /> {busy}
+          </>
         ) : (
           <>
-            <FileImage className="w-4 h-4" /> Export <ChevronDown className="w-3.5 h-3.5" />
+            <FileImage className="w-4 h-4" /> Export <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />
           </>
         )}
       </button>
@@ -182,7 +190,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
         <div
           role="menu"
           aria-label="Export options"
-          className="absolute right-0 top-full mt-1 w-64 bg-white rounded-xl border border-slate-200 shadow-lg py-2 z-50"
+          className="lg-surface lg-scale-in absolute right-0 top-full mt-2 w-64 rounded-2xl py-2 z-50 origin-top-right"
         >
           <div className="px-3 pb-2 mb-1 border-b border-slate-100 space-y-2 text-xs">
             <label className="block text-slate-600">

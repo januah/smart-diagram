@@ -1,11 +1,13 @@
 import { Link, Route, Routes } from 'react-router-dom';
 import { ShellNav } from './components/ShellNav';
+import { ToastProvider } from './components/ToastContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { EditorPage } from './pages/EditorPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
   return (
+    <ToastProvider>
     <Routes>
       <Route
         path="/"
@@ -44,5 +46,6 @@ export default function App() {
         }
       />
     </Routes>
+    </ToastProvider>
   );
 }

@@ -8,3 +8,4 @@ export * from "./type-profiles.js";
 export * from "./templates.js";
 export * from "./document-diff.js";
 export * from "./prompts.js";
+export * from "./orthogonal-router.js";

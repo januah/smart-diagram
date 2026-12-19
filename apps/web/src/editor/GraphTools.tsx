@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { FolderPlus, GitMerge, PlusCircle, SlidersHorizontal } from 'lucide-react';
 import type { DiagramDocument } from '@smart-diagram/shared';
 
 type Tool = 'Node' | 'Group' | 'Connection';
@@ -7,10 +8,11 @@ interface Props {
   document: DiagramDocument;
   selected: string | null;
   save: (next: DiagramDocument) => Promise<boolean>;
+  variant?: 'default' | 'rail';
 }
 
 /** The same forms serve mouse and keyboard users, including reconnect and resize. */
-export function GraphTools({ document: doc, selected, save }: Props) {
+export function GraphTools({ document: doc, selected, save, variant = 'default' }: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const [session,setSession] = useState(0);
   const [tool, setTool] = useState<Tool>('Node');
@@ -66,11 +68,57 @@ export function GraphTools({ document: doc, selected, save }: Props) {
   const names = new Map(doc.nodes.map(n=>[n.id,n.label]));
   const options = doc.nodes.map(n=><option key={n.id} value={n.id}>{n.label}</option>);
   return <>
-    <button onClick={()=>open('Node')}>+ Add node</button>
-    <button onClick={()=>open('Node',selected ?? doc.nodes[0]?.id)} disabled={!doc.nodes.length}>Edit node</button>
-    <button onClick={()=>open('Connection')} disabled={doc.nodes.length<2}>Connections</button>
-    <button onClick={()=>open('Group')} disabled={!doc.nodes.length}>Groups</button>
-    <dialog ref={modal} aria-label="Diagram tools" className="graph-tools m-auto p-6 rounded-2xl shadow-xl w-[27rem] max-h-[85vh] backdrop:bg-slate-900/40" onCancel={e=>{if(busy)e.preventDefault();}}>
+    {variant === 'rail' ? (
+      <>
+        <button
+          type="button"
+          onClick={() => open('Node')}
+          title="Add node (form)"
+          aria-label="+ Add node"
+          className="w-8 h-8 rounded-xl lg-btn-ghost flex items-center justify-center text-slate-600"
+        >
+          <PlusCircle className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => open('Node', selected ?? doc.nodes[0]?.id)}
+          disabled={!doc.nodes.length}
+          title="Edit node (form)"
+          aria-label="Edit node"
+          className="w-8 h-8 rounded-xl lg-btn-ghost flex items-center justify-center text-slate-600 disabled:opacity-35"
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => open('Connection')}
+          disabled={doc.nodes.length < 2}
+          title="Connections (form)"
+          aria-label="Connections"
+          className="w-8 h-8 rounded-xl lg-btn-ghost flex items-center justify-center text-slate-600 disabled:opacity-35"
+        >
+          <GitMerge className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => open('Group')}
+          disabled={!doc.nodes.length}
+          title="Groups (form)"
+          aria-label="Groups"
+          className="w-8 h-8 rounded-xl lg-btn-ghost flex items-center justify-center text-slate-600 disabled:opacity-35"
+        >
+          <FolderPlus className="w-4 h-4" />
+        </button>
+      </>
+    ) : (
+      <>
+        <button onClick={()=>open('Node')}>+ Add node</button>
+        <button onClick={()=>open('Node',selected ?? doc.nodes[0]?.id)} disabled={!doc.nodes.length}>Edit node</button>
+        <button onClick={()=>open('Connection')} disabled={doc.nodes.length<2}>Connections</button>
+        <button onClick={()=>open('Group')} disabled={!doc.nodes.length}>Groups</button>
+      </>
+    )}
+    <dialog ref={modal} aria-label="Diagram tools" className="graph-tools lg-surface m-auto p-6 rounded-2xl w-[27rem] max-h-[85vh] backdrop:bg-slate-900/25 backdrop:backdrop-blur-sm" onCancel={e=>{if(busy)e.preventDefault();}}>
       <form className="space-y-4 text-sm text-slate-700" onSubmit={e=>{e.preventDefault();submit(new FormData(e.currentTarget));}}>
         <h2 className="text-lg font-semibold">{tool}</h2>
         <label>Choose {tool.toLowerCase()}

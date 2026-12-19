@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { detectDiagramType } from "@smart-diagram/shared";
 import { consumeNdjsonChunk } from "../../apps/api/src/ollama/client.js";
-import { consumeSseLines, normalizeOpenAiBaseUrl, stripThinkBlock } from "../../apps/api/src/ollama/openaiCompat.js";
+import {
+  clearOpenAiFormatCache,
+  consumeSseLines,
+  normalizeOpenAiBaseUrl,
+  openAiChat,
+  stripThinkBlock,
+} from "../../apps/api/src/ollama/openaiCompat.js";
 import { parseStreamingText } from "../../apps/web/src/utils/streamingParser.js";
 import { findJsonSyntaxError, tokenizeJson } from "../../apps/web/src/utils/jsonHighlight.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearOpenAiFormatCache();
+});
 
 describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-20)", () => {
   it("buffers split NDJSON chunks without dropping tokens or done metadata", () => {
@@ -45,6 +57,65 @@ describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-
       '{"id":"n3","lab';
     const state = parseStreamingText(partial);
     expect(state.elements.filter((e) => e.type === "node").length).toBe(2);
+    expect(state.diagramType).toBe("flowchart");
+    expect(state.diagramName).toBe("Demo");
+    expect(state.statusHint).toContain("Check");
+  });
+
+  it("extracts groups, nodes, edges, and status hints from fenced unclosed streams", () => {
+    const partial =
+      '```json\n{"schemaVersion":1,"diagram":{"id":"p","type":"architecture","name":"Payments"},' +
+      '"groups":[{"id":"vpc","label":"Private VPC","kind":"vpc"}],' +
+      '"nodes":[{"id":"gw","label":"API Gateway","kind":"service","groupId":"vpc"},' +
+      '{"id":"db","label":"Ledger DB","kind":"database","groupId":"vpc"}],' +
+      '"edges":[{"id":"e1","source":"gw","target":"db","label":"TCP 5432"},' +
+      '{"id":"e2","so';
+    const state = parseStreamingText(partial);
+    expect(state.diagramType).toBe("architecture");
+    expect(state.groups).toHaveLength(1);
+    expect(state.groups[0]?.label).toBe("Private VPC");
+    expect(state.nodes).toHaveLength(2);
+    expect(state.edges).toHaveLength(1);
+    expect(state.statusHint).toBe("Connecting API Gateway → Ledger DB…");
+  });
+
+  it("streams json_object immediately on third-party gateways and suppresses leading <think> blocks", async () => {
+    const sentBodies: Record<string, unknown>[] = [];
+    const encoder = new TextEncoder();
+    const sseBody =
+      'data: {"choices":[{"delta":{"content":"<think>sec"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"ret</think>{\\"ok\\":true}"}}]}\n\n' +
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
+      "data: [DONE]\n\n";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        sentBodies.push(JSON.parse(String(init?.body ?? "{}")));
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoder.encode(sseBody));
+              controller.close();
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }),
+    );
+
+    const chunks: string[] = [];
+    const res = await openAiChat({
+      model: "demo-model",
+      messages: [{ role: "user", content: "hi" }],
+      format: { type: "object" },
+      settingsOllamaUrl: "https://example-gateway.test/v1",
+      onTextChunk: (t) => chunks.push(t),
+    });
+
+    expect((sentBodies[0]?.response_format as { type?: string })?.type).toBe("json_object");
+    expect(chunks.join("")).toBe('{"ok":true}');
+    expect(res.content).toBe('{"ok":true}');
   });
 
   it("locates JSON syntax errors deterministically by line and column", () => {
@@ -62,5 +133,14 @@ describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-
     expect(toks.some((t) => t.type === "string" && t.text === '"val"')).toBe(true);
     expect(toks.some((t) => t.type === "number" && t.text === "42")).toBe(true);
     expect(toks.some((t) => t.type === "boolean" && t.text === "true")).toBe(true);
+  });
+
+  it("does not misclassify API Gateway architecture prompts as BPMN", () => {
+    expect(
+      detectDiagramType("Payment processing architecture with API Gateway and Ledger DB"),
+    ).toBe("architecture");
+    expect(
+      detectDiagramType("BPMN approval swimlane with XOR gateway and start event"),
+    ).toBe("bpmn");
   });
 });

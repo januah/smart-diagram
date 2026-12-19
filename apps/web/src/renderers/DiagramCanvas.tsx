@@ -18,9 +18,10 @@ import {
   Background,
   ConnectionMode,
   MiniMap,
+  NodeResizer,
   useReactFlow,
+  useUpdateNodeInternals,
   MarkerType,
-  NodeResizeControl,
   Handle,
   Position,
   type Connection,
@@ -28,23 +29,28 @@ import {
   type EdgeProps,
   type EdgeTypes,
   type Node,
+  type NodeChangeset,
   type NodeProps,
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { Cardinality, DiagramDocument } from '@smart-diagram/shared';
 import {
+  computeSiblingPortOffsets,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  routeOrthogonalConnection,
+  type Box2D,
+  type Cardinality,
+  type DiagramDocument,
 } from '@smart-diagram/shared';
 import type { LayoutResult, PositionedGroup, PositionedNode } from './useElkLayout';
 import { SEQ_HEADER_H } from './useElkLayout';
 import { IconGlyph } from '../components/IconGlyph';
 import type { StreamingElement } from '../utils/streamingParser';
-import { StreamingCanvas } from './StreamingCanvas';
+import { semanticCardStyle } from './nodeStyles';
 
 const TOKEN = {
   canvasBg: '#FFFFFF',
@@ -70,10 +76,16 @@ export interface DiagramCanvasProps {
   document: DiagramDocument | null;
   layout: LayoutResult;
   onSelectNode?: (nodeId: string | null) => void;
+  onSelectGroup?: (groupId: string | null) => void;
   onSelectEdge?: (edgeId: string | null) => void;
   onSelectionChange?: (nodeIds: string[]) => void;
   onNodeMoved?: (nodeId: string, x: number, y: number) => void;
+  onGroupMoved?: (groupId: string, x: number, y: number) => void;
   onNodeResized?: (nodeId: string, width: number, height: number) => void;
+  onNodeTransform?: (nodeId: string, x: number, y: number, width: number, height: number) => void;
+  onGroupTransform?: (groupId: string, x: number, y: number, width: number, height: number) => void;
+  onRenameElement?: (id: string, isGroup: boolean, label: string) => void;
+  onHideMiniMap?: () => void;
   onConnectEdge?: (source: string, target: string) => void;
   onReconnectEdge?: (edgeId: string, source: string, target: string) => void;
   resolveLink?: (variant: unknown) => string | undefined;
@@ -86,6 +98,8 @@ export interface DiagramCanvasProps {
   showGrid?: boolean;
   showMiniMap?: boolean;
   showLegend?: boolean;
+  /** Canvas pointer mode: 'select' (select/marquee/move nodes/resize) or 'pan' (move/pan whole diagram). */
+  interactionMode?: 'select' | 'pan';
   /** Disable direct editing (used in Present mode). */
   readOnly?: boolean;
   onZoomChange?: (zoom: number) => void;
@@ -227,7 +241,12 @@ function deriveLegend(document: DiagramDocument | null): LegendItem[] {
 interface LeafData {
   shape?: string;
   color?: string;
+  kind?: string;
   resize?: (id: string, width: number, height: number) => void;
+  onResizeCommit?: (id: string, x: number, y: number, width: number, height: number) => void;
+  isEditing?: boolean;
+  onCommitLabel?: (id: string, label: string) => void;
+  onCancelEdit?: () => void;
   id?: string;
   label: string;
   subtitle?: string;
@@ -237,9 +256,54 @@ interface LeafData {
   onDrillDown?: (nodeId: string, linkedDiagramId: string) => void;
 }
 
+function InlineLabelEditor({
+  initial,
+  onCommit,
+  onCancel,
+  className,
+}: {
+  initial: string;
+  onCommit: (next: string) => void;
+  onCancel: () => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const doneRef = useRef(false);
+  const commit = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== initial) onCommit(trimmed);
+    else onCancel();
+  };
+  return (
+    <input
+      autoFocus
+      aria-label="Rename label"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          doneRef.current = true;
+          onCancel();
+        }
+      }}
+      className={`nodrag nopan w-full rounded bg-white px-1 py-0.5 text-slate-900 border border-blue-500 outline-none shadow-sm ${className ?? ''}`}
+    />
+  );
+}
+
 function NodeHandles({ selected }: { selected: boolean }) {
   const style: CSSProperties = {
-    opacity: selected ? 0.95 : 0.4,
+    opacity: selected ? 0.95 : 0,
     width: 7,
     height: 7,
     background: selected ? TOKEN.selected : TOKEN.connector,
@@ -247,10 +311,10 @@ function NodeHandles({ selected }: { selected: boolean }) {
   };
   return (
     <>
-      <Handle id="l-in" type="target" position={Position.Left} style={style} />
-      <Handle id="l-out" type="source" position={Position.Right} style={style} />
-      <Handle id="t-in" type="target" position={Position.Top} style={style} />
-      <Handle id="b-in" type="source" position={Position.Bottom} style={style} />
+      <Handle className="sd-node-handle" id="l-in" type="target" position={Position.Left} style={style} />
+      <Handle className="sd-node-handle" id="l-out" type="source" position={Position.Right} style={style} />
+      <Handle className="sd-node-handle" id="t-in" type="target" position={Position.Top} style={style} />
+      <Handle className="sd-node-handle" id="b-in" type="source" position={Position.Bottom} style={style} />
     </>
   );
 }
@@ -298,67 +362,95 @@ function LinkBadge({
 
 function ServiceCardNode({ data }: NodeProps) {
   const d = data as unknown as LeafData;
+  const role = semanticCardStyle(d.kind, d.label);
+  const resolvedIcon = d.icon ?? role.defaultIcon;
+  const borderColor = d.selected ? TOKEN.selected : role.border;
   const style: CSSProperties = {
     width: '100%',
     height: '100%',
     boxSizing: 'border-box',
-    background: d.color ?? TOKEN.nodeFill,
-    border: `1px solid ${d.selected ? TOKEN.selected : TOKEN.nodeBorder}`,
+    background: d.color ?? role.bg,
+    border: `1.25px ${role.borderStyle} ${borderColor}`,
     borderRadius: d.shape === 'pill' ? 999 : d.shape === 'rectangle' ? 0 : 8,
-    padding: '6px 10px',
+    padding: '8px 12px',
     display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 2,
+    alignItems: 'center',
+    gap: 8,
     fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
     fontSize: 12,
     lineHeight: 1.25,
-    boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}33` : 'none',
+    boxShadow: d.selected
+      ? `0 0 0 2px ${TOKEN.selected}33`
+      : '0 1px 2px rgba(15, 23, 42, 0.05)',
     overflow: 'hidden',
     position: 'relative',
   };
   return (
     <>
-      {d.selected && d.resize && (
-        <NodeResizeControl
-          position="bottom-right"
-          minWidth={80}
-          minHeight={40}
-          onResizeEnd={(_, size) => d.resize?.(d.id!, Math.round(size.width), Math.round(size.height))}
-        />
-      )}
-      <div style={style} title={d.label} data-node-id={d.id} data-icon={d.icon ?? undefined}>
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={80}
+        minHeight={42}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
+      <div style={style} title={d.label} data-node-id={d.id} data-icon={d.icon ?? undefined} data-kind={d.kind ?? undefined}>
         <NodeHandles selected={d.selected} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          {d.icon && <IconGlyph iconId={d.icon} size={16} color={TOKEN.selected} />}
-          <div
-            style={{
-              fontWeight: 600,
-              color: TOKEN.textPrimary,
-              whiteSpace: 'normal',
-              wordBreak: 'break-word',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-            }}
-          >
-            {d.label}
-          </div>
+        <div
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 6,
+            background: role.iconBg,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <IconGlyph iconId={resolvedIcon} size={14} color={role.iconColor} />
         </div>
-        {d.subtitle && (
-          <div
-            style={{
-              color: TOKEN.textSecondary,
-              fontSize: 10,
-              whiteSpace: 'nowrap',
-              textOverflow: 'ellipsis',
-              overflow: 'hidden',
-            }}
-          >
-            {d.subtitle}
-          </div>
-        )}
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, gap: 1 }}>
+          {d.isEditing && d.id && d.onCommitLabel && d.onCancelEdit ? (
+            <InlineLabelEditor
+              initial={d.label}
+              onCommit={(next) => d.onCommitLabel?.(d.id!, next)}
+              onCancel={d.onCancelEdit}
+              className="text-[12px] font-semibold"
+            />
+          ) : (
+            <div
+              style={{
+                fontWeight: 600,
+                color: '#0F172A',
+                fontSize: 12,
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+                display: '-webkit-box',
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
+            >
+              {d.label}
+            </div>
+          )}
+          {d.subtitle && (
+            <div
+              style={{
+                color: '#64748B',
+                fontSize: 10.5,
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+                overflow: 'hidden',
+              }}
+            >
+              {d.subtitle}
+            </div>
+          )}
+        </div>
         <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
       </div>
     </>
@@ -368,11 +460,16 @@ function ServiceCardNode({ data }: NodeProps) {
 interface GroupData {
   label: string;
   groupId?: string;
+  selected?: boolean;
+  onResizeCommit?: (id: string, x: number, y: number, width: number, height: number) => void;
+  isEditing?: boolean;
+  onCommitLabel?: (id: string, label: string) => void;
+  onCancelEdit?: () => void;
   hiddenCount?: number;
   onToggle?: (groupId: string) => void;
 }
 
-function GroupFrameNode({ data }: NodeProps) {
+export function GroupFrameNode({ data }: NodeProps) {
   const d = data as unknown as GroupData;
   const style: CSSProperties = {
     width: '100%',
@@ -381,72 +478,93 @@ function GroupFrameNode({ data }: NodeProps) {
     borderRadius: 10,
     padding: '8px 12px 12px 12px',
     fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: 600,
-    color: '#1F2937',
+    color: '#1E293B',
     overflow: 'hidden',
   };
   const collapsed = d.hiddenCount !== undefined && d.hiddenCount > 0;
   return (
-    <div
-      style={style}
-      data-group-label={d.label}
-      data-group-id={d.groupId}
-      data-collapsed={collapsed ? 'true' : 'false'}
-    >
-      {collapsed ? (
-        <button
-          type="button"
-          className="sd-expand-group"
-          data-group-id={d.groupId}
-          title={`Expand ${d.label} (${d.hiddenCount} hidden)`}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (d.groupId) d.onToggle?.(d.groupId);
-          }}
-          style={{
-            font: 'inherit',
-            color: 'inherit',
-            background: '#FFFFFFE6',
-            border: `1px dashed ${TOKEN.regionBorder}`,
-            borderRadius: 6,
-            padding: '2px 8px',
-            cursor: 'pointer',
-          }}
-        >
-          ⊞ {d.label} · {d.hiddenCount} hidden
-        </button>
-      ) : (
-        <span className="flex items-center gap-1.5">
-          {d.groupId && d.onToggle && (
-            <button
-              type="button"
-              className="sd-collapse-group"
-              data-group-id={d.groupId}
-              title={`Collapse ${d.label}`}
-              aria-label={`Collapse ${d.label}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                d.onToggle?.(d.groupId!);
-              }}
-              style={{
-                font: 'inherit',
-                color: TOKEN.textSecondary,
-                background: '#FFFFFFE6',
-                border: '1px solid #CBD5E1',
-                borderRadius: 4,
-                lineHeight: 1,
-                padding: '1px 5px',
-                cursor: 'pointer',
-              }}
-            >
-              ⊟
-            </button>
-          )}
-          <span style={{ background: '#FFFFFFCC', padding: '0 4px', borderRadius: 3 }}>{d.label}</span>
-        </span>
-      )}
-    </div>
+    <>
+      <NodeResizer
+        isVisible={Boolean(d.selected && d.onResizeCommit && !collapsed)}
+        minWidth={140}
+        minHeight={56}
+        onResizeEnd={(_, p) => {
+          if (d.groupId) d.onResizeCommit?.(d.groupId, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+        }}
+      />
+      <div
+        style={style}
+        data-group-label={d.label}
+        data-group-id={d.groupId}
+        data-collapsed={collapsed ? 'true' : 'false'}
+      >
+        {collapsed ? (
+          <button
+            type="button"
+            className="sd-expand-group"
+            data-group-id={d.groupId}
+            title={`Expand ${d.label} (${d.hiddenCount} hidden)`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (d.groupId) d.onToggle?.(d.groupId);
+            }}
+            style={{
+              font: 'inherit',
+              color: 'inherit',
+              background: '#FFFFFFE6',
+              border: `1px dashed ${TOKEN.regionBorder}`,
+              borderRadius: 6,
+              padding: '2px 8px',
+              cursor: 'pointer',
+            }}
+          >
+            ⊞ {d.label} · {d.hiddenCount} hidden
+          </button>
+        ) : (
+          <span className="flex items-center gap-1.5">
+            {d.groupId && d.onToggle && (
+              <button
+                type="button"
+                className="sd-collapse-group"
+                data-group-id={d.groupId}
+                title={`Collapse ${d.label}`}
+                aria-label={`Collapse ${d.label}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  d.onToggle?.(d.groupId!);
+                }}
+                style={{
+                  font: 'inherit',
+                  color: TOKEN.textSecondary,
+                  background: '#FFFFFFE6',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: 4,
+                  lineHeight: 1,
+                  padding: '1px 5px',
+                  cursor: 'pointer',
+                }}
+              >
+                ⊟
+              </button>
+            )}
+            {d.isEditing && d.groupId && d.onCommitLabel && d.onCancelEdit ? (
+              <span className="inline-block w-40">
+                <InlineLabelEditor
+                  initial={d.label}
+                  onCommit={(next) => d.onCommitLabel?.(d.groupId!, next)}
+                  onCancel={d.onCancelEdit}
+                  className="text-[11.5px] font-semibold"
+                />
+              </span>
+            ) : (
+              <span style={{ background: '#FFFFFFD9', padding: '1px 6px', borderRadius: 4 }}>{d.label}</span>
+            )}
+          </span>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -456,51 +574,100 @@ function GroupFrameNode({ data }: NodeProps) {
 
 function SequenceParticipantNode({ data }: NodeProps) {
   const d = data as unknown as LeafData;
+  const role = semanticCardStyle(d.kind, d.label);
+  const resolvedIcon = d.icon ?? role.defaultIcon;
+  const cardStyle: CSSProperties = {
+    pointerEvents: 'auto',
+    height: SEQ_HEADER_H,
+    boxSizing: 'border-box',
+    background: d.color ?? role.bg,
+    border: `1.25px ${role.borderStyle} ${d.selected ? TOKEN.selected : role.border}`,
+    borderRadius: 8,
+    padding: '6px 10px',
+    display: 'flex',
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+    textAlign: 'left',
+    boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}33` : '0 1px 2px rgba(15, 23, 42, 0.04)',
+    fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
+    position: 'relative',
+  };
   return (
-    <div
-      style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}
-      data-type="sequence-participant"
-      data-node-id={d.id}
-    >
-      <div
-        style={{
-          pointerEvents: 'auto',
-          height: SEQ_HEADER_H,
-          boxSizing: 'border-box',
-          background: d.color ?? TOKEN.nodeFill,
-          border: `1px solid ${d.selected ? TOKEN.selected : TOKEN.nodeBorder}`,
-          borderRadius: 8,
-          padding: '6px 8px',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
-          textAlign: 'center',
-          boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}33` : 'none',
-          fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
-          position: 'relative',
+    <>
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={104}
+        minHeight={160}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
         }}
-        title={d.label}
+      />
+      <div
+        style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}
+        data-type="sequence-participant"
+        data-node-id={d.id}
       >
-        <NodeHandles selected={d.selected} />
-        <div style={{ fontSize: 12, fontWeight: 600, color: TOKEN.textPrimary, lineHeight: 1.2 }}>{d.label}</div>
-        {d.subtitle && (
-          <div style={{ fontSize: 10, color: TOKEN.textSecondary, marginTop: 2 }}>{d.subtitle}</div>
-        )}
-        <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
-      </div>
+        <div style={cardStyle} title={d.label}>
+          <NodeHandles selected={d.selected} />
+          <IconGlyph iconId={resolvedIcon} size={14} color={role.iconColor} />
+          <div style={{ minWidth: 0 }}>
+            {d.isEditing && d.id && d.onCommitLabel && d.onCancelEdit ? (
+              <InlineLabelEditor
+                initial={d.label}
+                onCommit={(next) => d.onCommitLabel?.(d.id!, next)}
+                onCancel={d.onCancelEdit}
+                className="text-[12px] font-semibold"
+              />
+            ) : (
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#0F172A', lineHeight: 1.2 }}>{d.label}</div>
+            )}
+            {d.subtitle && (
+              <div style={{ fontSize: 10, color: '#64748B', marginTop: 1 }}>{d.subtitle}</div>
+            )}
+          </div>
+          <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
+        </div>
       <div
         data-part="lifeline"
         style={{
           position: 'absolute',
           top: SEQ_HEADER_H,
-          bottom: 0,
+          bottom: 24,
           left: '50%',
           width: 0,
           borderLeft: `1.5px dashed ${TOKEN.connector}`,
         }}
       />
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 0,
+          left: '10%',
+          right: '10%',
+          height: 24,
+          boxSizing: 'border-box',
+          background: d.color ?? role.bg,
+          border: `1px ${role.borderStyle} ${role.border}`,
+          borderRadius: 6,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 10.5,
+          fontWeight: 600,
+          color: '#334155',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          padding: '0 6px',
+        }}
+      >
+        {d.label}
+      </div>
     </div>
+    </>
   );
 }
 
@@ -566,14 +733,15 @@ function ErdEntityNode({ data }: NodeProps) {
   };
   return (
     <>
-      {d.selected && d.resize && (
-        <NodeResizeControl
-          position="bottom-right"
-          minWidth={120}
-          minHeight={60}
-          onResizeEnd={(_, size) => d.resize?.(d.id!, Math.round(size.width), Math.round(size.height))}
-        />
-      )}
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={120}
+        minHeight={60}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
       <div style={wrapper} title={d.label} data-type="erd-entity" data-node-id={d.id}>
         <NodeHandles selected={d.selected} />
         <LinkBadge nodeId={d.id} linkedTo={d.linkedTo} onDrillDown={d.onDrillDown} />
@@ -595,18 +763,27 @@ function ErdEntityNode({ data }: NodeProps) {
             <div
               key={f.name}
               style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
                 fontSize: 11,
-                padding: '2px 10px',
-                color: f.key === 'foreign' ? TOKEN.textPrimary : TOKEN.textSecondary,
+                padding: '2.5px 10px',
+                color: f.key === 'foreign' ? '#0F172A' : TOKEN.textSecondary,
                 fontWeight: f.key === 'foreign' ? 600 : 400,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
-                textOverflow: 'ellipsis',
               }}
             >
-              {f.key === 'primary' ? 'PK ' : f.key === 'foreign' ? 'FK ' : ''}
-              {f.name}
-              {f.type ? `  ${f.type}` : ''}
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {f.key === 'primary' ? 'PK ' : f.key === 'foreign' ? 'FK ' : ''}
+                {f.name}
+              </span>
+              {f.type && (
+                <span style={{ fontSize: 10, color: '#64748B', fontFamily: 'ui-monospace, SFMono-Regular, monospace', flexShrink: 0 }}>
+                  {f.type}
+                </span>
+              )}
             </div>
           ))}
         </div>
@@ -630,14 +807,15 @@ function BpmnEventNode({ data }: NodeProps) {
   };
   return (
     <>
-      {d.selected && d.resize && (
-        <NodeResizeControl
-          position="bottom-right"
-          minWidth={40}
-          minHeight={40}
-          onResizeEnd={(_, size) => d.resize?.(d.id!, Math.round(size.width), Math.round(size.height))}
-        />
-      )}
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={40}
+        minHeight={40}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
       <div style={style} title={d.label} data-type="bpmn-event" data-node-id={d.id}>
         <NodeHandles selected={d.selected} />
         <span
@@ -646,7 +824,10 @@ function BpmnEventNode({ data }: NodeProps) {
             top: 'calc(100% + 4px)',
             left: '50%',
             transform: 'translateX(-50%)',
-            whiteSpace: 'nowrap',
+            whiteSpace: 'normal',
+            width: 72,
+            textAlign: 'center',
+            lineHeight: 1.15,
             fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif",
             fontSize: 10,
             fontWeight: 600,
@@ -687,14 +868,15 @@ function BpmnGatewayNode({ data }: NodeProps) {
   };
   return (
     <>
-      {d.selected && d.resize && (
-        <NodeResizeControl
-          position="bottom-right"
-          minWidth={44}
-          minHeight={44}
-          onResizeEnd={(_, size) => d.resize?.(d.id!, Math.round(size.width), Math.round(size.height))}
-        />
-      )}
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={44}
+        minHeight={44}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
       <div style={wrapper} title={d.label} data-type="bpmn-gateway" data-node-id={d.id}>
         <NodeHandles selected={d.selected} />
         <div style={diamond}>
@@ -738,44 +920,66 @@ function BpmnGatewayNode({ data }: NodeProps) {
 /* Custom orthogonal & typed edge component                           */
 /* ------------------------------------------------------------------ */
 
-function buildOrthogonalPath(points: { x: number; y: number }[]): string {
+/** Build an orthogonal connector path with smooth rounded 90° corners (quadratic Beziers). */
+export function buildOrthogonalPath(points: { x: number; y: number }[], radius = 7): string {
   if (points.length === 0) return '';
-  const [head, ...rest] = points;
-  let path = `M ${head.x} ${head.y}`;
-  let cursor = head;
-  for (const p of rest) {
-    if (p.x !== cursor.x && p.y !== cursor.y) {
-      path += ` L ${p.x} ${cursor.y}`;
+  const expanded: { x: number; y: number }[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const prev = expanded[expanded.length - 1];
+    const p = points[i];
+    if (p.x !== prev.x && p.y !== prev.y) {
+      expanded.push({ x: p.x, y: prev.y });
     }
-    path += ` L ${p.x} ${p.y}`;
-    cursor = p;
+    if (p.x !== expanded[expanded.length - 1].x || p.y !== expanded[expanded.length - 1].y) {
+      expanded.push(p);
+    }
   }
+  if (expanded.length === 1) return `M ${expanded[0].x} ${expanded[0].y}`;
+  if (expanded.length === 2) {
+    return `M ${expanded[0].x} ${expanded[0].y} L ${expanded[1].x} ${expanded[1].y}`;
+  }
+  let path = `M ${expanded[0].x} ${expanded[0].y}`;
+  for (let i = 1; i < expanded.length - 1; i++) {
+    const prev = expanded[i - 1];
+    const curr = expanded[i];
+    const next = expanded[i + 1];
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    const r = Math.min(radius, len1 / 2, len2 / 2);
+    if (r >= 2 && (dx1 !== 0 || dy1 !== 0) && (dx2 !== 0 || dy2 !== 0)) {
+      const startX = curr.x - (dx1 / len1) * r;
+      const startY = curr.y - (dy1 / len1) * r;
+      const endX = curr.x + (dx2 / len2) * r;
+      const endY = curr.y + (dy2 / len2) * r;
+      path += ` L ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${curr.x.toFixed(1)} ${curr.y.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`;
+    } else {
+      path += ` L ${curr.x} ${curr.y}`;
+    }
+  }
+  const last = expanded[expanded.length - 1];
+  path += ` L ${last.x} ${last.y}`;
   return path;
 }
 
-function findPathMidpoint(points: { x: number; y: number }[]): { x: number; y: number } {
+/** Midpoint of the longest segment along an orthogonal polyline for clean label placement. */
+export function findPathMidpoint(points: { x: number; y: number }[]): { x: number; y: number } {
   if (points.length < 2) return { x: 0, y: 0 };
-  let totalLength = 0;
-  const segmentLengths: number[] = [];
+  let bestLen = -1;
+  let bestMid = { x: points[0].x, y: points[0].y };
   for (let i = 1; i < points.length; i++) {
-    const len = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-    segmentLengths.push(len);
-    totalLength += len;
-  }
-  const halfLength = totalLength / 2;
-  let accumulated = 0;
-  for (let i = 0; i < segmentLengths.length; i++) {
-    if (accumulated + segmentLengths[i] >= halfLength) {
-      const remaining = halfLength - accumulated;
-      const ratio = segmentLengths[i] > 0 ? remaining / segmentLengths[i] : 0;
-      return {
-        x: points[i].x + (points[i + 1].x - points[i].x) * ratio,
-        y: points[i].y + (points[i + 1].y - points[i].y) * ratio,
-      };
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len > bestLen) {
+      bestLen = len;
+      bestMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     }
-    accumulated += segmentLengths[i];
   }
-  return points[points.length - 1];
+  return bestMid;
 }
 
 function readCardinalityFromLabel(label?: string): Cardinality | undefined {
@@ -865,6 +1069,7 @@ function OrthogonalEdge(props: EdgeProps) {
       data-selected={selected ? 'true' : 'false'}
     >
       <path
+        className="react-flow__edge-path"
         strokeDasharray={d.dash === 'dashed' ? '6 4' : d.dash === 'dotted' ? '2 3' : undefined}
         d={buildOrthogonalPath(points)}
         fill="none"
@@ -885,21 +1090,22 @@ function OrthogonalEdge(props: EdgeProps) {
       {labelText && points.length > 1 && (
         <g pointerEvents="none">
           <rect
-            x={midPoint.x - labelW / 2}
-            y={midPoint.y - (d.isSequence ? 18 : 16)}
-            width={labelW}
-            height={14}
-            rx={3}
+            x={midPoint.x - (labelW + 4) / 2}
+            y={d.isSequence ? midPoint.y - 20 : midPoint.y - 8}
+            width={labelW + 4}
+            height={16}
+            rx={4}
             fill="#FFFFFF"
-            fillOpacity={0.94}
+            stroke="#E2E8F0"
+            strokeWidth={0.8}
           />
           <text
             x={midPoint.x}
-            y={midPoint.y - (d.isSequence ? 8 : 6)}
+            y={d.isSequence ? midPoint.y - 9 : midPoint.y + 3.5}
             fontSize={10}
             fontWeight={500}
             textAnchor="middle"
-            fill={TOKEN.textPrimary}
+            fill="#334155"
           >
             {labelText}
           </text>
@@ -917,10 +1123,16 @@ function CanvasInner({
   document,
   layout,
   onSelectNode,
+  onSelectGroup,
   onSelectEdge,
   onSelectionChange,
   onNodeMoved,
+  onGroupMoved,
   onNodeResized,
+  onNodeTransform,
+  onGroupTransform,
+  onRenameElement,
+  onHideMiniMap,
   onConnectEdge,
   onReconnectEdge,
   resolveLink,
@@ -933,19 +1145,51 @@ function CanvasInner({
   showGrid = true,
   showMiniMap = true,
   showLegend = true,
+  interactionMode = 'select',
   readOnly = false,
   onZoomChange,
   className,
 }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
   const { fitView, zoomTo, setCenter, getNodes, getZoom } = useReactFlow();
+  const updateNodeInternals = useUpdateNodeInternals();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [focusIds, setFocusIds] = useState<Set<string>>(new Set());
   const [highlightEdgeIds, setHighlightEdgeIds] = useState<Set<string>>(new Set());
+  const [spacePan, setSpacePan] = useState(false);
+  const interactingRef = useRef(false);
+  const pendingOverridesRef = useRef<
+    Map<string, { x: number; y: number; width?: number; height?: number; expiresAt: number }>
+  >(new Map());
 
   const isSequence = document?.diagram?.type === 'sequence';
   const isErd = document?.diagram?.type === 'erd';
+  const effectiveMode = spacePan ? 'pan' : interactionMode;
+  const canEditElements = !readOnly && effectiveMode === 'select';
+
+  // Hold Spacebar anywhere on canvas for temporary Hand / Pan mode (Figma / Eraser convention).
+  useEffect(() => {
+    const isEditable = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    const onDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat && !isEditable(e.target)) setSpacePan(true);
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePan(false);
+    };
+    const onBlur = () => setSpacePan(false);
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const nodeTypes = useMemo<NodeTypes>(
     () => ({
@@ -991,12 +1235,56 @@ function CanvasInner({
           };
         });
 
+    const handleNodeResizeCommit = (id: string, x: number, y: number, width: number, height: number) => {
+      interactingRef.current = false;
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(width);
+      const rh = Math.round(height);
+      pendingOverridesRef.current.set(id, { x: rx, y: ry, width: rw, height: rh, expiresAt: Date.now() + 2500 });
+      setLiveNodes((prev) =>
+        prev.map((n) =>
+          n.id === id
+            ? { ...n, position: { x: rx, y: ry }, width: rw, height: rh, style: { ...n.style, width: rw, height: rh } }
+            : n,
+        ),
+      );
+      if (onNodeTransform) onNodeTransform(id, rx, ry, rw, rh);
+      else onNodeResized?.(id, rw, rh);
+    };
+    const handleGroupResizeCommit = (id: string, x: number, y: number, width: number, height: number) => {
+      interactingRef.current = false;
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const rw = Math.round(width);
+      const rh = Math.round(height);
+      pendingOverridesRef.current.set(id, { x: rx, y: ry, width: rw, height: rh, expiresAt: Date.now() + 2500 });
+      setLiveNodes((prev) =>
+        prev.map((n) =>
+          n.id === id
+            ? { ...n, position: { x: rx, y: ry }, width: rw, height: rh, style: { ...n.style, width: rw, height: rh } }
+            : n,
+        ),
+      );
+      onGroupTransform?.(id, rx, ry, rw, rh);
+    };
+    const handleCommitNodeLabel = (id: string, nextLabel: string) => {
+      setEditingId(null);
+      onRenameElement?.(id, false, nextLabel);
+    };
+    const handleCommitGroupLabel = (id: string, nextLabel: string) => {
+      setEditingId(null);
+      onRenameElement?.(id, true, nextLabel);
+    };
+    const handleCancelEdit = () => setEditingId(null);
+
     const groupNodes: Node[] = (document?.groups ?? []).map((docGroup) => {
       const laid = groups.find((g: PositionedGroup) => g.id === docGroup.id);
       const style = groupStyle(docGroup.kind);
       const isCollapsed = collapsedSet.has(docGroup.id);
-      const width = laid?.width ?? (isCollapsed ? 220 : 0);
-      const height = laid?.height ?? (isCollapsed ? 48 : 0);
+      const isGroupSelected = selectedGroupId === docGroup.id;
+      const width = laid?.width ?? (isCollapsed ? 220 : 148);
+      const height = laid?.height ?? (isCollapsed ? 48 : 42);
       const position = laid ? { x: laid.x, y: laid.y } : { x: 0, y: 0 };
       return {
         id: docGroup.id,
@@ -1006,11 +1294,18 @@ function CanvasInner({
         height,
         parentId: isSequence ? undefined : docGroup.parentId,
         expandParent: false,
-        selectable: false,
-        draggable: false,
+        selectable: !readOnly && !isSequence,
+        draggable: !readOnly && !isSequence,
+        selected: isGroupSelected,
+        zIndex: 0,
         data: {
           label: docGroup.label,
           groupId: docGroup.id,
+          selected: isGroupSelected,
+          onResizeCommit: readOnly || isSequence || !onGroupTransform ? undefined : handleGroupResizeCommit,
+          isEditing: editingId === docGroup.id,
+          onCommitLabel: handleCommitGroupLabel,
+          onCancelEdit: handleCancelEdit,
           hiddenCount: isCollapsed ? collapsedCounts?.[docGroup.id] ?? 0 : 0,
           onToggle: onToggleGroupCollapsed,
         },
@@ -1020,7 +1315,8 @@ function CanvasInner({
               width,
               height,
               background: style.fill,
-              border: `1.5px ${style.dashed ? 'dashed' : 'solid'} ${style.border}`,
+              border: `1.5px ${style.dashed ? 'dashed' : 'solid'} ${isGroupSelected ? TOKEN.selected : style.border}`,
+              borderRadius: 10,
             },
       };
     });
@@ -1044,14 +1340,20 @@ function CanvasInner({
         height: n.height,
         parentId: n.parentId,
         expandParent: false,
-        draggable: !readOnly && !isSequence,
+        draggable: !readOnly,
+        zIndex: 2,
         data: {
           id: n.id,
           label: docNode?.label ?? n.id,
           subtitle: docNode?.subtitle,
           color: docNode?.color,
           shape: docNode?.shape,
-          resize: readOnly || isSequence ? undefined : onNodeResized,
+          kind: docNode?.kind,
+          resize: readOnly ? undefined : onNodeResized,
+          onResizeCommit: readOnly ? undefined : handleNodeResizeCommit,
+          isEditing: editingId === n.id,
+          onCommitLabel: handleCommitNodeLabel,
+          onCancelEdit: handleCancelEdit,
           icon: docNode?.icon,
           selected: isSelected,
           variant: docNode?.variant,
@@ -1070,6 +1372,8 @@ function CanvasInner({
     groups,
     nodes,
     selectedIds,
+    selectedGroupId,
+    editingId,
     collapsedSet,
     collapsedCounts,
     fullGroups,
@@ -1078,12 +1382,162 @@ function CanvasInner({
     onDrillDown,
     focusIds,
     onNodeResized,
+    onNodeTransform,
+    onGroupTransform,
+    onRenameElement,
     readOnly,
     isSequence,
     isErd,
   ]);
 
+  // Controlled live node array so dragging and 8-handle resizing update geometry
+  // and reroute connected orthogonal arrows smoothly at 60 FPS in real time,
+  // while pendingOverridesRef prevents any snap-back before the async ELK worker settles
+  // and preserving `measured` keeps React Flow v13 edges mounted across selection changes.
+  const [liveNodes, setLiveNodes] = useState<Node[]>(rfNodes);
+  useEffect(() => {
+    if (interactingRef.current) return;
+    const now = Date.now();
+    const overrides = pendingOverridesRef.current;
+    setLiveNodes((prev) => {
+      const prevById = new Map(prev.map((p) => [p.id, p]));
+      return rfNodes.map((n) => {
+        const prevNode = prevById.get(n.id);
+        const measured = prevNode?.measured ? { measured: prevNode.measured } : {};
+        const ov = overrides.get(n.id);
+        if (!ov) return { ...n, ...measured };
+        if (ov.expiresAt < now) {
+          overrides.delete(n.id);
+          return { ...n, ...measured };
+        }
+        const posMatched = Math.abs(n.position.x - ov.x) <= 2 && Math.abs(n.position.y - ov.y) <= 2;
+        const sizeMatched =
+          (ov.width === undefined || Math.abs((n.width ?? 0) - ov.width) <= 2) &&
+          (ov.height === undefined || Math.abs((n.height ?? 0) - ov.height) <= 2);
+        if (posMatched && sizeMatched) {
+          overrides.delete(n.id);
+          return { ...n, ...measured };
+        }
+        return {
+          ...n,
+          ...measured,
+          position: { x: ov.x, y: ov.y },
+          ...(ov.width !== undefined ? { width: ov.width } : {}),
+          ...(ov.height !== undefined ? { height: ov.height } : {}),
+          style: {
+            ...n.style,
+            ...(ov.width !== undefined ? { width: ov.width } : {}),
+            ...(ov.height !== undefined ? { height: ov.height } : {}),
+          },
+        };
+      });
+    });
+  }, [rfNodes]);
+
+  const handleNodesChange = useCallback((changeset: NodeChangeset<Node>) => {
+    const changes = changeset.toArray();
+    const anyDragging = changes.some((c) => c.type === 'position' && c.dragging === true);
+    const anyResizing = changes.some((c) => c.type === 'dimensions' && c.resizing === true);
+    if (anyDragging || anyResizing) interactingRef.current = true;
+    const endedDrag = changes.some((c) => c.type === 'position' && c.dragging === false);
+    const endedResize = changes.some((c) => c.type === 'dimensions' && c.resizing === false);
+    if ((endedDrag || endedResize) && !anyDragging && !anyResizing) {
+      interactingRef.current = false;
+    }
+
+    setLiveNodes((prev) => {
+      const updated = changeset.applyTo(prev);
+      const dimMap = new Map<string, { width: number; height: number }>();
+      for (const c of changes) {
+        if (c.type === 'dimensions' && c.dimensions) {
+          dimMap.set(c.id, { width: c.dimensions.width, height: c.dimensions.height });
+        }
+      }
+      if (dimMap.size === 0) return updated;
+      return updated.map((n) => {
+        const d = dimMap.get(n.id);
+        if (!d) return n;
+        return {
+          ...n,
+          width: d.width,
+          height: d.height,
+          style: { ...n.style, width: d.width, height: d.height },
+        };
+      });
+    });
+  }, []);
+
   const rfEdges = useMemo<Edge[]>(() => {
+    // Build live root-absolute bounding boxes from liveNodes so arrows track
+    // every drag/resize frame (including child nodes inside dragged groups).
+    const liveById = new Map(liveNodes.map((n) => [n.id, n]));
+    const layoutNodeById = new Map(nodes.map((n) => [n.id, n]));
+    const layoutGroupById = new Map(groups.map((g) => [g.id, g]));
+    const liveMovedIds = new Set<string>();
+    const absBoxes = new Map<string, Box2D>();
+
+    const absPosOf = (n: Node): { x: number; y: number } => {
+      let x = n.position.x;
+      let y = n.position.y;
+      let parentId = n.parentId;
+      const seen = new Set<string>();
+      while (parentId && !seen.has(parentId)) {
+        seen.add(parentId);
+        const parent = liveById.get(parentId);
+        if (!parent) break;
+        x += parent.position.x;
+        y += parent.position.y;
+        parentId = parent.parentId;
+      }
+      return { x, y };
+    };
+
+    if (!isSequence) {
+      for (const g of liveNodes) {
+        if (g.type !== 'groupFrame' || g.id.startsWith('__collapsed__')) continue;
+        const base = layoutGroupById.get(g.id);
+        if (
+          base &&
+          (Math.abs(g.position.x - base.x) > 0.5 ||
+            Math.abs(g.position.y - base.y) > 0.5 ||
+            Math.abs((g.width ?? base.width) - base.width) > 0.5 ||
+            Math.abs((g.height ?? base.height) - base.height) > 0.5)
+        ) {
+          liveMovedIds.add(g.id);
+        }
+      }
+      for (const n of liveNodes) {
+        if (n.type === 'groupFrame' || n.type === 'sequenceFragment') continue;
+        const pos = absPosOf(n);
+        const base = layoutNodeById.get(n.id);
+        const w = n.width ?? base?.width ?? 160;
+        const h = n.height ?? base?.height ?? 58;
+        absBoxes.set(n.id, { x: pos.x, y: pos.y, width: w, height: h });
+
+        let moved =
+          base !== undefined &&
+          (Math.abs(n.position.x - base.x) > 0.5 ||
+            Math.abs(n.position.y - base.y) > 0.5 ||
+            Math.abs(w - base.width) > 0.5 ||
+            Math.abs(h - base.height) > 0.5);
+        if (!moved) {
+          let pid = n.parentId;
+          const seen = new Set<string>();
+          while (pid && !seen.has(pid)) {
+            seen.add(pid);
+            if (liveMovedIds.has(pid)) {
+              moved = true;
+              break;
+            }
+            pid = liveById.get(pid)?.parentId;
+          }
+        }
+        if (moved) liveMovedIds.add(n.id);
+      }
+    }
+
+    const portOffsets = computeSiblingPortOffsets(edges);
+
     return edges.map((e) => {
       const incident = selectedIds.has(e.source) || selectedIds.has(e.target);
       const isSelected = selectedEdgeId === e.id || incident;
@@ -1105,6 +1559,35 @@ function CanvasInner({
         ? `${e.order + 1}. ${seqKind ?? 'message'}`
         : semantic?.label;
 
+      let points = e.points;
+      if (isSequence) {
+        const srcLive = liveById.get(e.source);
+        const tgtLive = liveById.get(e.target);
+        if (srcLive && tgtLive && points.length >= 2) {
+          const x1 = srcLive.position.x + (srcLive.width ?? 128) / 2;
+          const x2 = tgtLive.position.x + (tgtLive.width ?? 128) / 2;
+          const y = points[0]!.y;
+          points =
+            e.source === e.target
+              ? [
+                  { x: x1, y },
+                  { x: x1 + 42, y },
+                  { x: x1 + 42, y: y + 18 },
+                  { x: x1, y: y + 18 },
+                ]
+              : [
+                  { x: x1, y },
+                  { x: x2, y },
+                ];
+        }
+      } else if (liveMovedIds.has(e.source) || liveMovedIds.has(e.target)) {
+        const srcBox = absBoxes.get(e.source);
+        const tgtBox = absBoxes.get(e.target);
+        if (srcBox && tgtBox) {
+          points = routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(e.id) ?? 0);
+        }
+      }
+
       return {
         id: e.id,
         source: e.source,
@@ -1113,10 +1596,10 @@ function CanvasInner({
         markerEnd:
           semantic?.directed === false
             ? undefined
-            : { type: MarkerType.ArrowClosed, color: strokeColor },
+            : { type: MarkerType.ArrowClosed, color: strokeColor, width: 15, height: 15 },
         label: edgeLabel,
         data: {
-          points: e.points,
+          points,
           dash,
           sceneHighlight,
           reducedMotion: playback?.reducedMotion ?? false,
@@ -1131,13 +1614,25 @@ function CanvasInner({
         className: sceneHighlight && !playback?.reducedMotion ? 'sd-playback-edge' : undefined,
       };
     });
-  }, [document, edges, selectedIds, selectedEdgeId, highlightEdgeIds, playback, isSequence, isErd]);
+  }, [document, edges, nodes, groups, liveNodes, selectedIds, selectedEdgeId, highlightEdgeIds, playback, isSequence, isErd]);
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {
+      if (node.id.startsWith('__collapsed__')) return;
+      if (node.type === 'groupFrame') {
+        setSelectedIds(new Set());
+        setSelectedEdgeId(null);
+        setSelectedGroupId(node.id);
+        onSelectNode?.(null);
+        onSelectEdge?.(null);
+        onSelectGroup?.(node.id);
+        return;
+      }
       const additive = event.ctrlKey || event.metaKey;
       setSelectedEdgeId(null);
+      setSelectedGroupId(null);
       onSelectEdge?.(null);
+      onSelectGroup?.(null);
       setSelectedIds((prev) => {
         const next = new Set(additive ? prev : []);
         if (additive && prev.has(node.id)) next.delete(node.id);
@@ -1146,17 +1641,19 @@ function CanvasInner({
       });
       onSelectNode?.(node.id);
     },
-    [onSelectNode, onSelectEdge],
+    [onSelectNode, onSelectGroup, onSelectEdge],
   );
 
   const handleEdgeClick = useCallback(
     (_: React.MouseEvent, edge: Edge) => {
       setSelectedIds(new Set());
+      setSelectedGroupId(null);
       onSelectNode?.(null);
+      onSelectGroup?.(null);
       setSelectedEdgeId(edge.id);
       onSelectEdge?.(edge.id);
     },
-    [onSelectNode, onSelectEdge],
+    [onSelectNode, onSelectGroup, onSelectEdge],
   );
 
   useEffect(() => {
@@ -1165,24 +1662,53 @@ function CanvasInner({
 
   const handlePaneClick = useCallback(() => {
     setSelectedIds(new Set());
+    setSelectedGroupId(null);
     setSelectedEdgeId(null);
+    setEditingId(null);
     onSelectNode?.(null);
+    onSelectGroup?.(null);
     onSelectEdge?.(null);
-  }, [onSelectNode, onSelectEdge]);
+  }, [onSelectNode, onSelectGroup, onSelectEdge]);
+
+  const handleNodeDragStart = useCallback(() => {
+    interactingRef.current = true;
+  }, []);
 
   const handleNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
-      onNodeMoved?.(node.id, node.position.x, node.position.y);
+      interactingRef.current = false;
+      if (node.id.startsWith('__collapsed__')) return;
+      const rx = Math.round(node.position.x);
+      const ry = Math.round(node.position.y);
+      pendingOverridesRef.current.set(node.id, {
+        x: rx,
+        y: ry,
+        width: typeof node.width === 'number' ? node.width : undefined,
+        height: typeof node.height === 'number' ? node.height : undefined,
+        expiresAt: Date.now() + 2500,
+      });
+      setLiveNodes((prev) =>
+        prev.map((n) => (n.id === node.id ? { ...n, position: { x: rx, y: ry } } : n)),
+      );
+      if (node.type === 'groupFrame') {
+        onGroupMoved?.(node.id, rx, ry);
+      } else {
+        onNodeMoved?.(node.id, rx, ry);
+      }
     },
-    [onNodeMoved],
+    [onNodeMoved, onGroupMoved],
   );
 
   const handleNodeDoubleClick = useCallback(
     (_: unknown, node: Node) => {
-      if (readOnly) return;
-      onNodeMoved?.(node.id, Number.NaN, Number.NaN);
+      if (readOnly || node.id.startsWith('__collapsed__')) return;
+      if (onRenameElement) {
+        setEditingId(node.id);
+      } else {
+        onNodeMoved?.(node.id, Number.NaN, Number.NaN);
+      }
     },
-    [onNodeMoved, readOnly],
+    [onNodeMoved, onRenameElement, readOnly],
   );
 
   const handleConnect = useCallback(
@@ -1201,6 +1727,32 @@ function CanvasInner({
     [onReconnectEdge, readOnly],
   );
 
+  // Force React Flow to measure handle bounds whenever a diagram or node set changes
+  // (prevents sequence edges from skipping render on synchronous layout mount).
+  // Only auto-fit when opening a diagram for the first time (not when adding/dragging nodes).
+  const nodeIdsKey = useMemo(() => nodes.map((n) => n.id).join(','), [nodes]);
+  const activeDiagramId = document?.diagram?.id;
+  const fittedDiagramRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!nodeIdsKey) return;
+    const ids = nodeIdsKey.split(',');
+    const shouldFit = fittedDiagramRef.current !== activeDiagramId;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      updateNodeInternals(ids);
+      if (shouldFit) {
+        raf2 = requestAnimationFrame(() => {
+          fittedDiagramRef.current = activeDiagramId;
+          void fitView({ padding: 0.24, maxZoom: 1.0 }).then(() => onZoomChange?.(getZoom()));
+        });
+      }
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, [activeDiagramId, nodeIdsKey, updateNodeInternals, fitView, getZoom, onZoomChange]);
+
   useEffect(() => {
     const onZoom = (event: Event) => {
       const detail = (event as CustomEvent<{ factor: number }>).detail;
@@ -1209,7 +1761,7 @@ function CanvasInner({
       void zoomTo(clamped).then(() => onZoomChange?.(clamped));
     };
     const onFit = () => {
-      void fitView({ padding: 0.15 }).then(() => onZoomChange?.(getZoom()));
+      void fitView({ padding: 0.24, maxZoom: 1.0 }).then(() => onZoomChange?.(getZoom()));
     };
     window.addEventListener('sd-canvas-zoom', onZoom);
     window.addEventListener('sd-canvas-fit', onFit);
@@ -1296,45 +1848,75 @@ function CanvasInner({
       style={{ width: '100%', height: '100%', background: TOKEN.canvasBg, position: 'relative' }}
     >
       <ReactFlow
-        nodes={rfNodes}
+        nodes={liveNodes}
         edges={rfEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
+        onNodesChange={handleNodesChange}
         onNodeClick={handleNodeClick}
         onEdgeClick={handleEdgeClick}
+        onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         onNodeDoubleClick={handleNodeDoubleClick}
         onConnect={handleConnect}
         onReconnect={handleReconnect}
         onPaneClick={handlePaneClick}
+        onSelectionChange={({ nodes: selNodes }) => {
+          if (effectiveMode !== 'select') return;
+          const leafIds = selNodes
+            .filter((n) => n.type !== 'groupFrame' && !n.id.startsWith('__collapsed__'))
+            .map((n) => n.id);
+          if (leafIds.length > 1) {
+            setSelectedIds(new Set(leafIds));
+            setSelectedGroupId(null);
+            setSelectedEdgeId(null);
+            onSelectNode?.(leafIds[0] ?? null);
+          }
+        }}
         onInit={(inst) => onZoomChange?.(inst.getZoom())}
         onMove={(_, vp) => onZoomChange?.(vp.zoom)}
-        nodesConnectable={!readOnly && !isSequence}
-        edgesReconnectable={!readOnly && !isSequence}
-        elementsSelectable
+        nodesDraggable={canEditElements}
+        nodesConnectable={canEditElements}
+        edgesReconnectable={canEditElements}
+        elementsSelectable={effectiveMode === 'select'}
+        selectionOnDrag={effectiveMode === 'select' && !readOnly}
+        panOnDrag={effectiveMode === 'pan' ? true : [1, 2]}
         fitView
-        fitViewOptions={{ padding: 0.15 }}
+        fitViewOptions={{ padding: 0.26 }}
         proOptions={{ hideAttribution: true }}
+        className={effectiveMode === 'pan' ? 'sd-mode-pan' : 'sd-mode-select'}
         style={{ background: TOKEN.canvasBg }}
       >
-        {showGrid && <Background color={TOKEN.canvasGrid} gap={24} size={1} />}
+        {showGrid && <Background color="#E2E8F0" gap={24} size={1.2} />}
         {showMiniMap && (
           <MiniMap
             pannable
             zoomable
-            bgColor={TOKEN.canvasGrid}
-            maskColor="rgba(248, 250, 252, 0.7)"
+            style={{ width: 112, height: 72 }}
+            bgColor="rgba(255,255,255,0.45)"
+            maskColor="rgba(148, 163, 184, 0.18)"
             nodeColor={(node) =>
               node.type === 'groupFrame' || node.type === 'sequenceFragment'
-                ? TOKEN.vpcBorder
-                : TOKEN.connector
+                ? 'rgba(148, 118, 223, 0.45)'
+                : '#64748B'
             }
-            nodeStrokeWidth={2}
+            nodeStrokeWidth={1}
             ariaLabel="Diagram minimap"
           />
         )}
       </ReactFlow>
+      {showMiniMap && onHideMiniMap && (
+        <button
+          type="button"
+          onClick={onHideMiniMap}
+          title="Dismiss minimap"
+          aria-label="Dismiss minimap"
+          className="absolute bottom-[110px] right-[18px] z-20 w-4 h-4 rounded-full bg-white/90 border border-slate-200/80 text-slate-600 hover:text-slate-900 hover:bg-white shadow-sm flex items-center justify-center text-[10px] leading-none"
+        >
+          ×
+        </button>
+      )}
       {legendItems.length > 0 && (
         <div
           data-testid="diagram-legend"
@@ -1403,24 +1985,14 @@ function CanvasInner({
 
 export function DiagramCanvas(props: DiagramCanvasProps) {
   const {
-    streamingElements,
-    streamingCursorPosition,
-    streamingIsComplete,
+    streamingElements: _streamingElements,
+    streamingCursorPosition: _streamingCursorPosition,
+    streamingIsComplete: _streamingIsComplete,
     ...rest
   } = props;
-
-  if (streamingElements && streamingElements.length > 0 && !streamingIsComplete) {
-    return (
-      <StreamingCanvas
-        streamingElements={streamingElements}
-        streamingCursorPosition={streamingCursorPosition ?? 0}
-        streamingIsComplete={!!streamingIsComplete}
-        layout={rest.layout}
-        showGrid={rest.showGrid}
-        className={rest.className}
-      />
-    );
-  }
+  void _streamingElements;
+  void _streamingCursorPosition;
+  void _streamingIsComplete;
 
   return (
     <ReactFlowProvider>

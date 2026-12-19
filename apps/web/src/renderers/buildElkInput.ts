@@ -40,11 +40,14 @@ export function directionOption(direction?: string): 'RIGHT' | 'DOWN' | 'LEFT' |
 }
 
 /** Default leaf-node size; ELK will grow it to fit labels. */
-const NODE_WIDTH = 120;
-const NODE_HEIGHT = 56;
+const NODE_WIDTH = 160;
+const NODE_HEIGHT = 58;
 /** Header clearance reserved at the top of each group for its label (PRD §4.2). */
-const GROUP_HEADER = 28;
-const GROUP_PADDING = 20;
+const GROUP_HEADER = 32;
+const GROUP_PADDING = 24;
+/** Explicit box for childless compound groups (e.g. empty security groups) so they render visibly. */
+const EMPTY_GROUP_WIDTH = 148;
+const EMPTY_GROUP_HEIGHT = 42;
 
 /** FR-11: per-type node sizing so ERD tables/gateways/events keep meaningful
  *  geometry. Mirrors apps/api/src/exports/renderSvg.ts — keep in sync. */
@@ -58,12 +61,12 @@ export function nodeSizeFor(document: DiagramDocument, node: DiagramDocument['no
   if (type === 'erd') {
     const fields = readFields(node.variant);
     const rows = Math.max(fields.length, 1);
-    base = { width: 170, height: 30 + rows * 22 + 12 };
+    base = { width: 196, height: 32 + rows * 22 + 12 };
   } else if (type === 'bpmn') {
     const elementType = readElementType(node.variant);
     if (elementType === 'startEvent' || elementType === 'endEvent') base = { width: 52, height: 52 };
     else if (elementType === 'gateway') base = { width: 56, height: 56 };
-    else base = { width: 140, height: 56 };
+    else base = { width: 156, height: 58 };
   } else {
     base = { width: NODE_WIDTH, height: NODE_HEIGHT };
   }
@@ -94,9 +97,6 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
       width: size.width,
       height: size.height,
       labels: [{ id: `${node.id}-label`, text: node.label, width: size.width, height: size.height }],
-      layoutOptions: {
-        'org.eclipse.elk.padding': `[top=${GROUP_HEADER},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
-      },
     };
     if (node.groupId && groupById.has(node.groupId)) {
       const list = nodesByGroup.get(node.groupId) ?? [];
@@ -112,13 +112,31 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
     const group = groupById.get(groupId)!;
     const children = nodesByGroup.get(groupId) ?? [];
     const childGroups = document.groups.filter((g) => g.parentId === groupId);
+    const isEmpty = children.length === 0 && childGroups.length === 0;
+    const gPin = document.layout?.pins?.find((p) => p.groupId === groupId);
+    const pinW =
+      typeof gPin?.width === 'number' && Number.isFinite(gPin.width) && gPin.width > 0
+        ? gPin.width
+        : undefined;
+    const pinH =
+      typeof gPin?.height === 'number' && Number.isFinite(gPin.height) && gPin.height > 0
+        ? gPin.height
+        : undefined;
+    const layoutOptions: LayoutOptions = {
+      'org.eclipse.elk.padding': `[top=${GROUP_HEADER + 12},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
+    };
+    if (pinW !== undefined || pinH !== undefined) {
+      layoutOptions['org.eclipse.elk.nodeSize.constraints'] = '[MINIMUM_SIZE]';
+      layoutOptions['org.eclipse.elk.nodeSize.minimum'] = `(${pinW ?? EMPTY_GROUP_WIDTH},${pinH ?? EMPTY_GROUP_HEIGHT})`;
+    }
     return {
       id: group.id,
+      ...(isEmpty
+        ? { width: pinW ?? EMPTY_GROUP_WIDTH, height: pinH ?? EMPTY_GROUP_HEIGHT }
+        : {}),
       children: [...childGroups.map((cg) => buildGroup(cg.id)), ...children],
       labels: [{ id: `${group.id}-label`, text: group.label }],
-      layoutOptions: {
-        'org.eclipse.elk.padding': `[top=${GROUP_HEADER + 12},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
-      },
+      layoutOptions,
     };
   };
 
@@ -139,8 +157,14 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
       'org.eclipse.elk.direction': directionOption(document.layout.direction),
       'org.eclipse.elk.edgeRouting': 'ORTHOGONAL',
       'org.eclipse.elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'org.eclipse.elk.spacing.nodeNode': '40',
-      'org.eclipse.elk.spacing.edgeNode': '20',
+      'org.eclipse.elk.spacing.nodeNode': '36',
+      'org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers': '68',
+      'org.eclipse.elk.layered.spacing.edgeNodeBetweenLayers': '26',
+      'org.eclipse.elk.layered.spacing.edgeEdgeBetweenLayers': '18',
+      'org.eclipse.elk.spacing.edgeNode': '24',
+      'org.eclipse.elk.spacing.edgeEdge': '16',
+      'org.eclipse.elk.spacing.componentComponent': '48',
+      'org.eclipse.elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       'org.eclipse.elk.padding': `[top=${GROUP_PADDING},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
     },
   };

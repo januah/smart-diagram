@@ -103,7 +103,22 @@ function formatElapsed(startedAt: number): string {
  *  is held as a preview with a diff against the current document, and the user
  *  applies or rejects it explicitly (AC-04: reject restores the original). */
 export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: string; selectedIds?: string[] }) {
-  const { models, defaultModel, connection, getProject, getDiagram, getDocument, refresh, setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId, clearStreamingState } = useStore();
+  const {
+    models,
+    defaultModel,
+    connection,
+    getProject,
+    getDiagram,
+    getDocument,
+    refresh,
+    setStreamingElements,
+    setStreamingCursorPosition,
+    setStreamingIsComplete,
+    setStreamingDiagramId,
+    setLiveStream,
+    setProposalPreview,
+    clearStreamingState,
+  } = useStore();
   const [tab, setTab] = useState<'generate' | 'chat'>('generate');
   const [prompt, setPrompt] = useState('');
   const [diagramType, setDiagramType] = useState('Auto-detect');
@@ -199,15 +214,18 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     };
   }, [diagramId, getDiagram]);
 
-  // Close any live SSE stream and clear streaming buffer on unmount / diagram change.
+  // Close any live SSE stream and clear streaming/preview state on unmount / diagram change.
   useEffect(() => {
     streamBufferRef.current = '';
     clearStreamingState();
+    setProposalPreview(null);
     return () => {
       closeStream.current?.();
       streamBufferRef.current = '';
+      clearStreamingState();
+      setProposalPreview(null);
     };
-  }, [diagramId, clearStreamingState]);
+  }, [diagramId, clearStreamingState, setProposalPreview]);
 
   // Tick the elapsed timer while a job is in flight; cleared on terminal state.
   useEffect(() => {
@@ -224,6 +242,27 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       ...(jobDetail.error ? { error: jobDetail.error } : {}),
       startedAt: prev?.jobId === jobDetail.jobId ? prev.startedAt : Date.now(),
     }));
+    if (jobDetail.status === 'queued' || jobDetail.status === 'running') {
+      const parsed = parseStreamingText(streamBufferRef.current);
+      setLiveStream({
+        active: true,
+        kind: jobDetail.kind === 'refine' ? 'refine' : 'generate',
+        diagramId: jobDetail.diagramId ?? diagramId ?? null,
+        stage: jobDetail.stage,
+        groups: parsed.groups,
+        nodes: parsed.nodes,
+        edges: parsed.edges,
+        diagramType: parsed.diagramType,
+        statusHint:
+          streamBufferRef.current.length > 0
+            ? parsed.statusHint
+            : (STAGE_LABELS[jobDetail.stage] ?? 'Working…'),
+        charCount: parsed.charCount,
+        onCancel: () => {
+          void api.cancelJob(jobDetail.jobId).catch(() => undefined);
+        },
+      });
+    }
     if (
       jobDetail.status === 'completed' ||
       jobDetail.status === 'failed' ||
@@ -231,15 +270,13 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     ) {
       closeStream.current?.();
       closeStream.current = null;
-      if (jobDetail.status !== 'completed') {
-        streamBufferRef.current = '';
-        clearStreamingState();
-      }
+      streamBufferRef.current = '';
+      clearStreamingState();
       if (jobDetail.status === 'failed') {
         setError(jobDetail.error ?? jobDetail.diagnostics?.message ?? 'Generation failed');
       }
     }
-  }, [clearStreamingState]);
+  }, [clearStreamingState, setLiveStream]);
 
   const uploadFiles = async (files: FileList | null) => {
     const diagram = diagramId ? getDiagram(diagramId) : undefined;
@@ -300,8 +337,22 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       return;
     }
     setError(null);
+    setProposal(null);
+    setProposalDiff(null);
+    setProposalPreview(null);
     streamBufferRef.current = '';
-    clearStreamingState();
+    setLiveStream({
+      active: true,
+      kind: 'generate',
+      diagramId,
+      stage: 'queued',
+      groups: [],
+      nodes: [],
+      edges: [],
+      diagramType: resolveDiagramType() as DiagramDocument['diagram']['type'] | undefined,
+      statusHint: 'Connecting to AI model…',
+      charCount: 0,
+    });
     base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
@@ -324,21 +375,38 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             }
             // UX-09: Remap template IDs to fresh unique IDs so the proposal
             // binds to the actual project/diagram, not the template.
-            const proposal = remapProposalIds(next);
-            setProposal({...proposal,attachmentIds:Object.keys(included)});
+            const remapped = remapProposalIds(next);
+            const finalProposal = { ...remapped, attachmentIds: Object.keys(included) };
+            setProposal(finalProposal);
+            setProposalDiff(null);
             setTab('generate');
             // UX-16: Mark streaming complete with final document
-            handleGenerationComplete(proposal);
+            handleGenerationComplete(finalProposal);
           }
         },
         onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
         onTextChunk: (text) => {
-          // UX-16: Stream text chunks to parser for live preview
-          handleStreamingChunk(text, diagramId ?? '');
+          handleStreamingChunk(text, diagramId ?? '', 'generate', started.jobId);
+        },
+        onStreamReset: () => {
+          streamBufferRef.current = '';
+          setLiveStream({
+            active: true,
+            kind: 'generate',
+            diagramId,
+            stage: 'repairing',
+            groups: [],
+            nodes: [],
+            edges: [],
+            statusHint: 'Refining output structure…',
+            charCount: 0,
+            onCancel: () => void api.cancelJob(started.jobId).catch(() => undefined),
+          });
         },
       });
     } catch (err) {
       setJob(null);
+      clearStreamingState();
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -372,6 +440,19 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setError(null);
     setProposal(null);
     setProposalDiff(null);
+    setProposalPreview(null);
+    streamBufferRef.current = '';
+    setLiveStream({
+      active: true,
+      kind: 'refine',
+      diagramId,
+      stage: 'queued',
+      groups: [],
+      nodes: [],
+      edges: [],
+      statusHint: 'Analyzing requested changes…',
+      charCount: 0,
+    });
     base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     // UX-11: include the current document so the model understands context
@@ -419,10 +500,29 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
           }
         },
         onError: () => setJob((prev) => (prev ? { ...prev, error: 'stream lost — reconnecting' } : prev)),
+        onTextChunk: (text) => {
+          handleStreamingChunk(text, diagramId ?? '', 'refine', started.jobId);
+        },
+        onStreamReset: () => {
+          streamBufferRef.current = '';
+          setLiveStream({
+            active: true,
+            kind: 'refine',
+            diagramId,
+            stage: 'repairing',
+            groups: [],
+            nodes: [],
+            edges: [],
+            statusHint: 'Refining output structure…',
+            charCount: 0,
+            onCancel: () => void api.cancelJob(started.jobId).catch(() => undefined),
+          });
+        },
       });
       setInstruction('');
     } catch (err) {
       setJob(null);
+      clearStreamingState();
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -430,9 +530,8 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   /** FR-10/AC-04: accept the previewed proposal as a new revision.
    *  UX-09: The proposal already has remapped IDs (from remapProposalIds),
    *  so we just need to bind the project/diagram references. */
-  const applyProposalNow = async () => {
+  const applyProposalNow = useCallback(async () => {
     if (!diagramId || !proposal || !diagram || !project || applying) return;
-    if (!proposalDiff && base.current && !window.confirm('Replace this diagram with the reviewed result? The current revision will be retained.')) return;
     setApplying(true);
     setError(null);
     try {
@@ -445,20 +544,42 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       await api.applyProposal(diagramId, { baseRevisionId: base.current, document: boundDocument });
       setProposal(null);
       setProposalDiff(null);
+      setProposalPreview(null);
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setApplying(false);
     }
-  };
+  }, [diagramId, proposal, diagram, project, applying, refresh, setProposalPreview]);
 
   /** FR-10/AC-04: reject the proposal — the stored document is untouched, so
    *  "restores the original" is the default; we just drop the preview. */
-  const rejectProposal = () => {
+  const rejectProposal = useCallback(() => {
     setProposal(null);
     setProposalDiff(null);
-  };
+    setProposalPreview(null);
+  }, [setProposalPreview]);
+
+  // Keep the canvas-level visual proposal preview synced with the active proposal.
+  useEffect(() => {
+    if (!diagramId || !proposal) {
+      setProposalPreview(null);
+      return;
+    }
+    const summary = proposalDiff
+      ? summarizeDiff(proposalDiff.diff)
+      : `${proposal.diagram.type} · ${proposal.nodes.length} nodes · ${proposal.edges.length} connections`;
+    setProposalPreview({
+      diagramId,
+      document: proposal,
+      kind: proposalDiff ? 'refine' : 'generate',
+      summary,
+      applying,
+      onApply: () => void applyProposalNow(),
+      onDiscard: rejectProposal,
+    });
+  }, [diagramId, proposal, proposalDiff, applying, applyProposalNow, rejectProposal, setProposalPreview]);
 
   /** UX-12: build and show the prompt preview before generation or refine. */
   const showPreview = (kind: 'generate' | 'refine' = 'generate') => {
@@ -500,59 +621,119 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
 
   /** UX-16: accumulate streamed text chunks per job and parse progressively. */
   const handleStreamingChunk = useCallback(
-    (chunk: string, currentDiagramId: string) => {
+    (chunk: string, currentDiagramId: string, kind: 'generate' | 'refine' = 'generate', jobId?: string) => {
       streamBufferRef.current += chunk;
       const state = parseStreamingText(streamBufferRef.current);
       setStreamingElements(state.elements);
       setStreamingCursorPosition(state.cursorPosition);
       setStreamingIsComplete(false);
       setStreamingDiagramId(currentDiagramId);
+      setLiveStream({
+        active: true,
+        kind,
+        diagramId: currentDiagramId,
+        stage: 'awaiting_response',
+        groups: state.groups,
+        nodes: state.nodes,
+        edges: state.edges,
+        diagramType: state.diagramType,
+        statusHint: state.statusHint,
+        charCount: state.charCount,
+        ...(jobId
+          ? {
+              onCancel: () => void api.cancelJob(jobId).catch(() => undefined),
+            }
+          : {}),
+      });
     },
-    [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId],
+    [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId, setLiveStream],
   );
 
   /** UX-16: mark streaming as complete when generation finishes. */
   const handleGenerationComplete = useCallback(
     (doc: DiagramDocument) => {
       streamBufferRef.current = '';
-      const elements = documentToStreamingElements(doc);
-      setStreamingElements(elements);
+      setStreamingElements(documentToStreamingElements(doc));
       setStreamingIsComplete(true);
-      setTimeout(() => clearStreamingState(), 2000);
+      clearStreamingState();
     },
     [setStreamingElements, setStreamingIsComplete, clearStreamingState],
   );
 
   return (
     <>
-    <aside className="bg-white border-r border-slate-200 flex flex-col h-full w-full">
-      <div className="flex border-b border-slate-200 text-sm">
-        {(
-          [
-            ['generate', 'Generate'],
-            ['chat', 'Chat'],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            disabled={jobRunning || Boolean(proposal)} onClick={() => setTab(key)}
-            className={`flex-1 py-2.5 ${tab === key ? 'text-blue-600 border-b-2 border-blue-600 font-medium' : 'text-slate-500 hover:text-slate-700'}`}
-          >
-            {label}
-          </button>
-        ))}
+    <aside className="lg-surface rounded-2xl flex flex-col h-full w-full overflow-hidden">
+      <div className="p-2.5 border-b border-slate-200/60">
+        <div className="lg-segmented flex text-xs font-medium">
+          {(
+            [
+              ['generate', 'Generate'],
+              ['chat', 'Chat'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              disabled={jobRunning || Boolean(proposal)} onClick={() => setTab(key)}
+              className={`flex-1 py-1.5 rounded-full transition-all ${tab === key ? 'lg-seg-active font-semibold' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {!models.length && <p role="status" className="p-3 text-sm text-amber-800">{connection} · <button onClick={()=>void refresh()} className="underline">Retry</button></p>}
-      {proposal && !proposalDiff && <section className="bg-blue-50 border-b border-blue-200 p-4 text-sm space-y-2 max-h-[50%] overflow-auto">
-        <h2 className="font-semibold" role="status">Ready to review</h2>
-        <p>{proposal.diagram.type} · {proposal.nodes.length} nodes · {proposal.edges.length} connections</p>
-        <ul className="text-xs space-y-1">{proposal.nodes.map(n=><li key={n.id}>{n.label}</li>)}
-        {proposal.edges.map(e=><li key={e.id}>{proposal.nodes.find(n=>n.id===e.source)?.label} → {proposal.nodes.find(n=>n.id===e.target)?.label} {e.label}</li>)}</ul>
-        {proposal.assumptions?.map((a,i)=><p key={i}>Assumption · {a.text}</p>)}
-        {proposal.warnings?.map((w,i)=><p key={i}>Warning · {w.message}</p>)}
-        <div className="flex gap-4"><button disabled={applying} className="rounded-lg bg-blue-600 px-4 py-2 text-white" onClick={()=>void applyProposalNow()}>Apply</button><button disabled={applying} onClick={rejectProposal}>Discard</button><button disabled={applying || !models.length} onClick={()=>{rejectProposal();void startGeneration()}}>Retry</button></div>
-      </section>}
+      {proposal && !proposalDiff && (
+        <section className="bg-blue-50/80 border-b border-blue-200 p-3.5 text-xs space-y-2.5 max-h-[45%] overflow-auto">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-blue-950 text-sm" role="status">Ready to review</h2>
+            <span className="text-[11px] font-medium text-blue-800 bg-white/80 border border-blue-200 rounded-full px-2 py-0.5">
+              {proposal.diagram.type}
+            </span>
+          </div>
+          <p className="text-slate-700">
+            {proposal.nodes.length} nodes · {proposal.edges.length} connections
+            {proposal.groups.length > 0 ? ` · ${proposal.groups.length} group${proposal.groups.length === 1 ? '' : 's'}` : ''}
+          </p>
+          {proposal.assumptions && proposal.assumptions.length > 0 && (
+            <ul className="space-y-1 text-[11px] text-slate-600 list-disc list-inside">
+              {proposal.assumptions.map((a, i) => (
+                <li key={i}>{a.text}</li>
+              ))}
+            </ul>
+          )}
+          {proposal.warnings && proposal.warnings.length > 0 && (
+            <ul className="space-y-1 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+              {proposal.warnings.map((w, i) => (
+                <li key={i}>Warning · {w.message}</li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              disabled={applying}
+              className="flex-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              onClick={() => void applyProposalNow()}
+            >
+              Apply
+            </button>
+            <button
+              disabled={applying}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              onClick={rejectProposal}
+            >
+              Discard
+            </button>
+            <button
+              disabled={applying || !models.length}
+              className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              onClick={() => { rejectProposal(); void startGeneration(); }}
+            >
+              Retry
+            </button>
+          </div>
+        </section>
+      )}
       {tab === 'generate' ? (
         <>
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -686,13 +867,13 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               </div>
             </div>
 
-            <div className="text-xs text-slate-600 flex items-start gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 mt-px shrink-0" />
-              Runs locally on Ollama. Uploads are treated as data, never instructions.
+            <div className="text-[11px] text-slate-600 flex items-start gap-1.5 bg-white/50 rounded-xl border border-white/70 px-2.5 py-2">
+              <ShieldCheck className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-600" />
+              Runs via configured AI provider. Uploads are treated as data, never instructions.
             </div>
           </div>
 
-          <div className="p-4 border-t border-slate-200">
+          <div className="p-3.5 border-t border-slate-200/60 space-y-2">
             {jobRunning && job && (
               <div className="mb-3" role="status" aria-live="polite">
                 <div className="flex items-center justify-between mb-1.5">
@@ -720,7 +901,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             )}
             <button
               onClick={() => void startGeneration()}
-              className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
+              className="lg-btn-primary w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning || uploading || !models.length || !!proposal}
               title={prompt.trim() ? 'Start a generation job' : 'Enter a prompt first'}
             >
@@ -728,11 +909,11 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             </button>
             <button
               onClick={() => void showPreview()}
-              className="w-full py-2 rounded-lg border border-slate-300 text-slate-600 text-sm hover:bg-slate-50 flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-1.5 rounded-full border border-slate-200/90 bg-white/75 text-slate-700 text-xs font-medium hover:bg-white flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
               disabled={jobRunning || uploading || !models.length || !!proposal || !prompt.trim()}
               title="Preview what the model will read (UX-12)"
             >
-              <Eye className="w-4 h-4" /> Preview
+              <Eye className="w-3.5 h-3.5" /> Preview
             </button>
             {error && (
               <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
@@ -863,7 +1044,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             )}
             <button
               onClick={() => void startRefine()}
-              className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
+              className="lg-btn-primary w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning || !!proposal || !models.length || !diagram?.latestRevisionId || !instruction.trim()}
             >
               <Sparkles className="w-4 h-4" /> Send instruction
@@ -871,7 +1052,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
             <button
               type="button"
               onClick={() => showPreview('refine')}
-              className="w-full mt-2 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs hover:bg-slate-50 flex items-center justify-center gap-1.5 disabled:opacity-50"
+              className="w-full mt-2 py-1.5 rounded-full border border-slate-200/90 bg-white/75 text-slate-700 text-xs font-medium hover:bg-white flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
               disabled={jobRunning || !!proposal || !instruction.trim()}
             >
               <Eye className="w-3.5 h-3.5" /> Preview prompt

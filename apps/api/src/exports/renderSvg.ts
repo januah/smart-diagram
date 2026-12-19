@@ -13,6 +13,7 @@
 import { createRequire } from "node:module";
 import type { ElkNode } from "elkjs";
 import {
+  computeSiblingPortOffsets,
   findIcon,
   iconPathPoints,
   readCardinality,
@@ -20,6 +21,7 @@ import {
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  routeOrthogonalConnection,
   type Cardinality,
   type DiagramDocument,
   type DiagramType,
@@ -53,17 +55,19 @@ export const TOKENS = {
 } as const;
 
 const FONT = "'Inter', 'Segoe UI', system-ui, sans-serif";
-const NODE_W = 120;
-const NODE_H = 56;
-const GROUP_HEADER = 28;
-const GROUP_PADDING = 20;
+const NODE_W = 160;
+const NODE_H = 58;
+const GROUP_HEADER = 32;
+const GROUP_PADDING = 24;
+const EMPTY_GROUP_W = 148;
+const EMPTY_GROUP_H = 42;
 const LAYOUT_TIMEOUT_MS = 30_000;
 
 /** ERD geometry: entity tables are sized by their field list (FR-11). */
 const ERD_ROW_H = 22;
-const ERD_HEADER_H = 30;
+const ERD_HEADER_H = 32;
 const ERD_PAD = 12;
-const ERD_MIN_W = 150;
+const ERD_MIN_W = 196;
 
 /** Sequence geometry: participants on a horizontal band, messages downward. */
 const SEQ_LIFE_W = 160;
@@ -340,9 +344,6 @@ function buildElkGraph(
       width: size.width,
       height: size.height,
       labels: [{ id: `${node.id}-label`, text: node.label, width: size.width, height: size.height }],
-      layoutOptions: {
-        "org.eclipse.elk.padding": `[top=${GROUP_HEADER},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
-      },
     };
     if (node.groupId && groupById.has(node.groupId)) {
       const list = nodesByGroup.get(node.groupId) ?? [];
@@ -357,8 +358,10 @@ function buildElkGraph(
     const group = groupById.get(groupId)!;
     const children = nodesByGroup.get(groupId) ?? [];
     const childGroups = document.groups.filter((g) => g.parentId === groupId);
+    const isEmpty = children.length === 0 && childGroups.length === 0;
     return {
       id: group.id,
+      ...(isEmpty ? { width: EMPTY_GROUP_W, height: EMPTY_GROUP_H } : {}),
       children: [...childGroups.map((cg) => buildGroup(cg.id)), ...children],
       labels: [{ id: `${group.id}-label`, text: group.label }],
       layoutOptions: {
@@ -384,8 +387,14 @@ function buildElkGraph(
       "org.eclipse.elk.direction": directionOption(document.layout.direction),
       "org.eclipse.elk.edgeRouting": "ORTHOGONAL",
       "org.eclipse.elk.hierarchyHandling": "INCLUDE_CHILDREN",
-      "org.eclipse.elk.spacing.nodeNode": "40",
-      "org.eclipse.elk.spacing.edgeNode": "20",
+      "org.eclipse.elk.spacing.nodeNode": "36",
+      "org.eclipse.elk.layered.spacing.nodeNodeBetweenLayers": "68",
+      "org.eclipse.elk.layered.spacing.edgeNodeBetweenLayers": "26",
+      "org.eclipse.elk.layered.spacing.edgeEdgeBetweenLayers": "18",
+      "org.eclipse.elk.spacing.edgeNode": "24",
+      "org.eclipse.elk.spacing.edgeEdge": "16",
+      "org.eclipse.elk.spacing.componentComponent": "48",
+      "org.eclipse.elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
     },
   };
 }
@@ -407,14 +416,15 @@ interface PositionedEdge {
 }
 
 /**
- * Flatten ELK's hierarchical output into ROOT-ABSOLUTE coordinates.
- * Under `hierarchyHandling: INCLUDE_CHILDREN`, every child node/group AND every
- * edge section stored on a compound node uses coordinates relative to its parent.
+ * Two-pass flatten of ELK's hierarchical output into ROOT-ABSOLUTE coordinates.
+ * Pass 1 collects nodes/groups and records every element's absolute (x, y) offset.
+ * Pass 2 extracts edges, honoring `edge.container` (under `INCLUDE_CHILDREN`,
+ * ELK keeps grouped edges on `root.edges` with waypoints relative to `container`).
  */
-function flatten(
+function flattenNodesAndOffsets(
   graph: ElkNode,
   outNodes: Positioned[],
-  outEdges: PositionedEdge[],
+  absOffsets: Map<string, { x: number; y: number }>,
   parentOffsetX = 0,
   parentOffsetY = 0,
   parentId?: string,
@@ -422,6 +432,7 @@ function flatten(
   const isRoot = graph.id === "root";
   const absX = isRoot ? 0 : parentOffsetX + (graph.x ?? 0);
   const absY = isRoot ? 0 : parentOffsetY + (graph.y ?? 0);
+  absOffsets.set(graph.id, { x: absX, y: absY });
 
   if (!isRoot && graph.x !== undefined && graph.y !== undefined) {
     outNodes.push({
@@ -433,31 +444,46 @@ function flatten(
       ...(parentId ? { parentId } : {}),
     });
   }
+  const nextParentId = isRoot ? undefined : graph.id;
+  for (const child of graph.children ?? []) {
+    flattenNodesAndOffsets(child, outNodes, absOffsets, absX, absY, nextParentId);
+  }
+}
+
+function flattenEdges(
+  graph: ElkNode,
+  outEdges: PositionedEdge[],
+  absOffsets: Map<string, { x: number; y: number }>,
+): void {
+  const nodeAbs = absOffsets.get(graph.id) ?? { x: 0, y: 0 };
   for (const edge of graph.edges ?? []) {
     const section = edge.sections?.[0];
     if (section) {
+      const containerId = (edge as { container?: string }).container;
+      const base = (containerId ? absOffsets.get(containerId) : undefined) ?? nodeAbs;
       outEdges.push({
         id: edge.id,
         source: edge.sources?.[0],
         target: edge.targets?.[0],
         points: [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map((p) => ({
-          x: p.x + absX,
-          y: p.y + absY,
+          x: p.x + base.x,
+          y: p.y + base.y,
         })),
       });
     }
   }
-  const nextParentId = isRoot ? undefined : graph.id;
   for (const child of graph.children ?? []) {
-    flatten(child, outNodes, outEdges, absX, absY, nextParentId);
+    flattenEdges(child, outEdges, absOffsets);
   }
 }
 
 /**
- * Apply user layout pins (position x/y and size width/height) to the flattened
- * absolute-coordinate layout and re-anchor touching edge endpoints.
+ * Apply user layout pins (position x/y and size width/height) for both nodes
+ * and groups to the flattened absolute-coordinate layout, and cleanly reroute
+ * touching edges using the shared orthogonal elbow router so exports match
+ * the free-edited canvas.
  *
- * React Flow stores pins relative to the node's parent group frame when
+ * React Flow stores pins relative to the element's parent group frame when
  * `parentId` is set, and root-relative when ungrouped.
  */
 function applyServerPins(
@@ -468,57 +494,95 @@ function applyServerPins(
   const pins = document.layout?.pins ?? [];
   if (pins.length === 0) return;
 
-  const byNodeId = new Map(nodes.map((n) => [n.id, n]));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const docGroupIds = new Set(document.groups.map((g) => g.id));
   const docEdgeById = new Map(document.edges.map((e) => [e.id, e]));
-  const deltas = new Map<string, { dx: number; dy: number }>();
+  const touched = new Set<string>();
 
+  // Shift descendants recursively when a group frame moves.
+  const shiftDescendants = (groupId: string, dx: number, dy: number): void => {
+    for (const item of nodes) {
+      if (item.parentId === groupId) {
+        item.x += dx;
+        item.y += dy;
+        touched.add(item.id);
+        if (docGroupIds.has(item.id)) {
+          shiftDescendants(item.id, dx, dy);
+        }
+      }
+    }
+  };
+
+  // First apply group pins (parents before children so nested offsets compose cleanly).
   for (const pin of pins) {
-    if (!pin.nodeId) continue;
-    const target = byNodeId.get(pin.nodeId);
+    if (!pin.groupId) continue;
+    const target = byId.get(pin.groupId);
     if (!target) continue;
-
     if (typeof pin.width === "number" && Number.isFinite(pin.width) && pin.width > 0) {
       target.width = pin.width;
+      touched.add(target.id);
     }
     if (typeof pin.height === "number" && Number.isFinite(pin.height) && pin.height > 0) {
       target.height = pin.height;
+      touched.add(target.id);
     }
-
     if (
       typeof pin.x === "number" &&
       Number.isFinite(pin.x) &&
       typeof pin.y === "number" &&
       Number.isFinite(pin.y)
     ) {
-      const parent = target.parentId ? byNodeId.get(target.parentId) : undefined;
+      const parent = target.parentId ? byId.get(target.parentId) : undefined;
       const absPinX = parent ? parent.x + pin.x : pin.x;
       const absPinY = parent ? parent.y + pin.y : pin.y;
       const dx = absPinX - target.x;
       const dy = absPinY - target.y;
       target.x = absPinX;
       target.y = absPinY;
-      deltas.set(target.id, { dx, dy });
+      touched.add(target.id);
+      shiftDescendants(target.id, dx, dy);
     }
   }
 
-  if (deltas.size === 0) return;
+  // Then apply node pins (relative to their group's updated absolute origin).
+  for (const pin of pins) {
+    if (!pin.nodeId) continue;
+    const target = byId.get(pin.nodeId);
+    if (!target) continue;
+    if (typeof pin.width === "number" && Number.isFinite(pin.width) && pin.width > 0) {
+      target.width = pin.width;
+      touched.add(target.id);
+    }
+    if (typeof pin.height === "number" && Number.isFinite(pin.height) && pin.height > 0) {
+      target.height = pin.height;
+      touched.add(target.id);
+    }
+    if (
+      typeof pin.x === "number" &&
+      Number.isFinite(pin.x) &&
+      typeof pin.y === "number" &&
+      Number.isFinite(pin.y)
+    ) {
+      const parent = target.parentId ? byId.get(target.parentId) : undefined;
+      target.x = parent ? parent.x + pin.x : pin.x;
+      target.y = parent ? parent.y + pin.y : pin.y;
+      touched.add(target.id);
+    }
+  }
 
+  if (touched.size === 0) return;
+
+  const portOffsets = computeSiblingPortOffsets(document.edges);
   for (const edge of edges) {
-    if (edge.points.length === 0) continue;
     const docEdge = docEdgeById.get(edge.id);
     const srcId = edge.source ?? docEdge?.source;
     const tgtId = edge.target ?? docEdge?.target;
-    const sDelta = srcId ? deltas.get(srcId) : undefined;
-    const tDelta = tgtId ? deltas.get(tgtId) : undefined;
-    if (sDelta) {
-      const p0 = edge.points[0]!;
-      edge.points[0] = { x: p0.x + sDelta.dx, y: p0.y + sDelta.dy };
-    }
-    if (tDelta) {
-      const last = edge.points.length - 1;
-      const pn = edge.points[last]!;
-      edge.points[last] = { x: pn.x + tDelta.dx, y: pn.y + tDelta.dy };
-    }
+    if (!srcId || !tgtId) continue;
+    if (!touched.has(srcId) && !touched.has(tgtId)) continue;
+    const srcBox = byId.get(srcId);
+    const tgtBox = byId.get(tgtId);
+    if (!srcBox || !tgtBox) continue;
+    edge.points = routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(edge.id) ?? 0);
   }
 }
 
@@ -556,21 +620,96 @@ function computeBounds(
   };
 }
 
-/** Orthogonal polyline path from ELK waypoints (mirrors the web renderer). */
+/** Orthogonal polyline path from ELK waypoints with smooth rasterizer-safe [ML] corner bevels. */
 function orthogonalPath(points: { x: number; y: number }[]): string {
   if (points.length === 0) return "";
-  const [head, ...rest] = points;
-  if (!head) return "";
-  let d = `M ${head.x} ${head.y}`;
-  let cursor = head;
-  for (const p of rest) {
-    if (p.x !== cursor.x && p.y !== cursor.y) {
-      d += ` L ${p.x} ${cursor.y}`;
+  const expanded: { x: number; y: number }[] = [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const prev = expanded[expanded.length - 1]!;
+    const p = points[i]!;
+    if (p.x !== prev.x && p.y !== prev.y) {
+      expanded.push({ x: p.x, y: prev.y });
     }
-    d += ` L ${p.x} ${p.y}`;
-    cursor = p;
+    if (p.x !== expanded[expanded.length - 1]!.x || p.y !== expanded[expanded.length - 1]!.y) {
+      expanded.push(p);
+    }
   }
+  if (expanded.length === 1) return `M ${expanded[0]!.x} ${expanded[0]!.y}`;
+  if (expanded.length === 2) {
+    return `M ${expanded[0]!.x} ${expanded[0]!.y} L ${expanded[1]!.x} ${expanded[1]!.y}`;
+  }
+  let d = `M ${expanded[0]!.x} ${expanded[0]!.y}`;
+  for (let i = 1; i < expanded.length - 1; i++) {
+    const prev = expanded[i - 1]!;
+    const curr = expanded[i]!;
+    const next = expanded[i + 1]!;
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    const r = Math.min(6, len1 / 2, len2 / 2);
+    if (r >= 2 && (dx1 !== 0 || dy1 !== 0) && (dx2 !== 0 || dy2 !== 0)) {
+      const p1x = curr.x - (dx1 / len1) * r;
+      const p1y = curr.y - (dy1 / len1) * r;
+      const p2x = curr.x + (dx2 / len2) * r;
+      const p2y = curr.y + (dy2 / len2) * r;
+      const midX = (p1x + p2x) / 2 + (curr.x - (p1x + p2x) / 2) * 0.55;
+      const midY = (p1y + p2y) / 2 + (curr.y - (p1y + p2y) / 2) * 0.55;
+      d += ` L ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${midX.toFixed(1)} ${midY.toFixed(1)} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+    } else {
+      d += ` L ${curr.x} ${curr.y}`;
+    }
+  }
+  const last = expanded[expanded.length - 1]!;
+  d += ` L ${last.x} ${last.y}`;
   return d;
+}
+
+/** Semantic pastel role styling matching web DiagramCanvas (Eraser-inspired). */
+function nodeCardStyle(kind?: string, label?: string): {
+  fill: string;
+  border: string;
+  dashed: boolean;
+  iconBg: string;
+  iconColor: string;
+  defaultIcon: string;
+} {
+  const text = (label ?? "").toLowerCase();
+  const inferIcon = (): string => {
+    if (kind === "database") return "data:database";
+    if (kind === "queue") return "data:queue";
+    if (kind === "storage") return /\b(vault|kms|hsm|secret|key)\b/.test(text) ? "security:lock" : "data:object-storage";
+    if (kind === "person") return "people:user";
+    if (kind === "external") return /\b(gateway|gw|transit|dx|vpn|router)\b/.test(text) ? "network:gateway" : "network:globe";
+    if (kind === "service") {
+      if (/\b(alb|elb|nlb|load balanc|balancer)\b/.test(text)) return "compute:load-balancer";
+      if (/\b(gateway|gw|nat|apigw|ingress|proxy)\b/.test(text)) return "network:gateway";
+      if (/\b(auth|iam|oidc|oauth|identity|login)\b/.test(text)) return "security:identity";
+      if (/\b(vault|kms|hsm|secret|encrypt)\b/.test(text)) return "security:lock";
+      if (/\b(lambda|function|serverless|faas)\b/.test(text)) return "compute:serverless";
+      if (/\b(cache|redis|memcached|elasticache)\b/.test(text)) return "data:cache";
+      return "compute:server";
+    }
+    return "other:workflow";
+  };
+  switch (kind) {
+    case "database":
+      return { fill: "#FFFBEB", border: "#F59E0B", dashed: false, iconBg: "#FEF3C7", iconColor: "#D97706", defaultIcon: inferIcon() };
+    case "queue":
+      return { fill: "#ECFDF5", border: "#34D399", dashed: false, iconBg: "#D1FAE5", iconColor: "#059669", defaultIcon: inferIcon() };
+    case "storage":
+      return { fill: "#F0FDFA", border: "#2DD4BF", dashed: false, iconBg: "#CCFBF1", iconColor: "#0D9488", defaultIcon: inferIcon() };
+    case "external":
+      return { fill: "#F8FAFC", border: "#94A3B8", dashed: true, iconBg: "#F1F5F9", iconColor: "#475569", defaultIcon: inferIcon() };
+    case "person":
+      return { fill: "#EFF6FF", border: "#60A5FA", dashed: false, iconBg: "#DBEAFE", iconColor: "#2563EB", defaultIcon: inferIcon() };
+    case "service":
+      return { fill: "#FFFFFF", border: "#CBD5E1", dashed: false, iconBg: "#EFF6FF", iconColor: "#2563EB", defaultIcon: inferIcon() };
+    default:
+      return { fill: TOKENS.nodeFill, border: "#CBD5E1", dashed: false, iconBg: "#F1F5F9", iconColor: "#475569", defaultIcon: inferIcon() };
+  }
 }
 
 /** Geometric midpoint along an orthogonal polyline (matches web DiagramCanvas). */
@@ -600,12 +739,14 @@ function polylineMidpoint(points: { x: number; y: number }[]): { x: number; y: n
   return points[points.length - 1]!;
 }
 
-/** Render an edge label with a crisp white backing pill so strokes never obscure it. */
-function renderEdgeLabel(parts: string[], label: string, x: number, y: number): void {
-  const w = Math.max(label.length * 6.2 + 8, 22);
+/** Render an edge label with a crisp white knockout pill centered on the connector. */
+function renderEdgeLabel(parts: string[], label: string, x: number, y: number, above = false): void {
+  const w = Math.max(label.length * 6.2 + 12, 24);
+  const pillY = above ? y - 12 : y - 8;
+  const textY = above ? y - 1 : y + 3;
   parts.push(
-    `<rect x="${x - w / 2}" y="${y - 10}" width="${w}" height="14" rx="3" fill="#FFFFFF" fill-opacity="0.92"/>`,
-    `<text x="${x}" y="${y}" font-size="10" font-weight="500" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(label)}</text>`,
+    `<rect x="${x - w / 2}" y="${pillY}" width="${w}" height="16" rx="4" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.8"/>`,
+    `<text x="${x}" y="${textY}" font-size="10" font-weight="500" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(label)}</text>`,
   );
 }
 
@@ -745,7 +886,7 @@ async function renderGenericDocument(document: DiagramDocument, includeLegend: b
     );
     if (edge.label) {
       const mid = polylineMidpoint(shifted);
-      renderEdgeLabel(parts, edge.label, mid.x, mid.y - 4);
+      renderEdgeLabel(parts, edge.label, mid.x, mid.y);
     }
   }
 
@@ -755,29 +896,37 @@ async function renderGenericDocument(document: DiagramDocument, includeLegend: b
     if (!pos) continue;
     const x = pos.x + offsetX;
     const y = pos.y + offsetY;
-    const fill = node.color || TOKENS.nodeFill;
+    const role = nodeCardStyle(node.kind, node.label);
+    const fill = node.color || role.fill;
     const rx = node.shape === "pill" ? Math.round(pos.height / 2) : node.shape === "rectangle" ? 0 : 8;
+    const dashAttr = role.dashed ? ' stroke-dasharray="5 3"' : "";
     parts.push(
-      `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="${rx}" fill="${fill}" stroke="${TOKENS.nodeBorder}" stroke-width="1"/>`,
+      `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="${rx}" fill="${fill}" stroke="${role.border}" stroke-width="1.25"${dashAttr}/>`,
     );
-    const iconSize = 16;
-    const hasIcon = Boolean(node.icon && findIcon(node.icon));
-    const iconBoxW = hasIcon ? iconSize + 6 : 0;
-    const labelX = x + pos.width / 2 + iconBoxW / 2;
+    const resolvedIcon = node.icon && findIcon(node.icon) ? node.icon : role.defaultIcon;
+    const iconSize = 15;
+    const hasIcon = Boolean(resolvedIcon && findIcon(resolvedIcon));
+    const badgeSize = 24;
+    const textLeft = hasIcon ? x + 10 + badgeSize + 8 : x + 12;
     if (hasIcon) {
-      parts.push(iconPaths(node.icon!, x + 10, y + pos.height / 2 - iconSize / 2, iconSize, TOKENS.textPrimary));
+      parts.push(
+        `<rect x="${x + 10}" y="${y + pos.height / 2 - badgeSize / 2}" width="${badgeSize}" height="${badgeSize}" rx="6" fill="${role.iconBg}"/>`,
+        iconPaths(resolvedIcon, x + 10 + (badgeSize - iconSize) / 2, y + pos.height / 2 - iconSize / 2, iconSize, role.iconColor),
+      );
     }
-    const lines = wrapLabel(node.label, pos.width - 20 - iconBoxW, 12);
+    const maxTextW = Math.max(40, pos.width - (textLeft - x) - 10);
+    const lines = wrapLabel(node.label, maxTextW, 12);
     const lineHeight = 14;
-    const startY = y + pos.height / 2 - ((lines.length - 1) * lineHeight) / 2 + 4;
+    const totalTextH = lines.length * lineHeight + (node.subtitle ? 12 : 0);
+    const startY = y + pos.height / 2 - totalTextH / 2 + 11;
     lines.forEach((line, i) => {
       parts.push(
-        `<text x="${labelX}" y="${startY + i * lineHeight}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(line)}</text>`,
+        `<text x="${textLeft}" y="${startY + i * lineHeight}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}">${escapeXml(line)}</text>`,
       );
     });
     if (node.subtitle) {
       parts.push(
-        `<text x="${labelX}" y="${startY + lines.length * lineHeight}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`,
+        `<text x="${textLeft}" y="${startY + lines.length * lineHeight}" font-size="10" fill="${TOKENS.textSecondary}">${escapeXml(node.subtitle)}</text>`,
       );
     }
   }
@@ -796,7 +945,7 @@ async function renderGenericDocument(document: DiagramDocument, includeLegend: b
 
 function erdNodeSize(node: DiagramDocument["nodes"][number]): { width: number; height: number } {
   const fields = readFields(node.variant);
-  const width = Math.max(ERD_MIN_W, 170);
+  const width = Math.max(ERD_MIN_W, 196);
   const height = ERD_HEADER_H + Math.max(fields.length, 1) * ERD_ROW_H + ERD_PAD;
   return { width, height };
 }
@@ -875,7 +1024,7 @@ async function renderErdDocument(document: DiagramDocument, includeLegend: boole
     }
     if (edge.label) {
       const mid = polylineMidpoint(shifted);
-      renderEdgeLabel(parts, edge.label, mid.x, mid.y - 4);
+      renderEdgeLabel(parts, edge.label, mid.x, mid.y);
     }
   }
 
@@ -940,8 +1089,10 @@ function renderSequenceDocument(document: DiagramDocument, includeLegend: boolea
   // Participant boxes + dashed lifelines.
   participants.forEach((p, i) => {
     const cx = centerX(i);
+    const role = nodeCardStyle(p.kind, p.label);
+    const fill = p.color || role.fill;
     parts.push(
-      `<rect x="${cx - 64}" y="${GROUP_PADDING}" width="128" height="${SEQ_TOP - GROUP_PADDING - 24}" rx="8" fill="${TOKENS.nodeFill}" stroke="${TOKENS.nodeBorder}"/>`,
+      `<rect x="${cx - 64}" y="${GROUP_PADDING}" width="128" height="${SEQ_TOP - GROUP_PADDING - 24}" rx="8" fill="${fill}" stroke="${role.border}" stroke-width="1.25"${role.dashed ? ' stroke-dasharray="5 3"' : ""}/>`,
       `<text x="${cx}" y="${GROUP_PADDING + 24}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(p.label)}</text>`,
     );
     if (p.subtitle) {
@@ -979,7 +1130,7 @@ function renderSequenceDocument(document: DiagramDocument, includeLegend: boolea
       parts.push(
         `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${stroke}" stroke-width="1.5"${dashed ? ' stroke-dasharray="5 3"' : ""}${markerAttr}/>`,
       );
-      renderEdgeLabel(parts, label, (x1 + x2) / 2, y - 6);
+      renderEdgeLabel(parts, label, (x1 + x2) / 2, y - 6, true);
     }
   });
 
@@ -1004,7 +1155,7 @@ function bpmnNodeSize(node: DiagramDocument["nodes"][number]): { width: number; 
     case "gateway":
       return { width: 56, height: 56 };
     default:
-      return { width: 140, height: 56 };
+      return { width: 156, height: 58 };
   }
 }
 
@@ -1047,7 +1198,7 @@ async function renderBpmnDocument(document: DiagramDocument, includeLegend: bool
     parts.push(`<path d="${path}" fill="none" stroke="${TOKENS.connector}" stroke-width="1.5"${markerAttr}/>`);
     if (edge.label) {
       const mid = polylineMidpoint(shifted);
-      renderEdgeLabel(parts, edge.label, mid.x, mid.y - 4);
+      renderEdgeLabel(parts, edge.label, mid.x, mid.y);
     }
   }
 
@@ -1131,7 +1282,9 @@ async function runElkLayout(graph: ElkNode): Promise<ElkNode> {
 function collect(laidOut: ElkNode): { nodes: Positioned[]; edges: PositionedEdge[] } {
   const nodes: Positioned[] = [];
   const edges: PositionedEdge[] = [];
-  flatten(laidOut, nodes, edges);
+  const absOffsets = new Map<string, { x: number; y: number }>();
+  flattenNodesAndOffsets(laidOut, nodes, absOffsets);
+  flattenEdges(laidOut, edges, absOffsets);
   return { nodes, edges };
 }
 

@@ -1,6 +1,6 @@
 import * as api from '../api/client';
 import type { DiagramDocument } from '@smart-diagram/shared';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
   Network,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Table2,
   Trash2,
@@ -20,6 +21,8 @@ import {
 import { useStore } from '../store/StoreContext';
 import type { DiagramSummary, Project } from '../store/types';
 import { TemplateGallery } from '../components/TemplateGallery';
+import { GlassSpinner, navigateWithTransition, triggerRipple, useReveal } from '../components/MotionPrimitives';
+import { useToast } from '../components/ToastContext';
 
 const projectIcons: Record<string, { icon: typeof Network; bg: string; fg: string }> = {
   'p-payments': { icon: Network, bg: 'bg-violet-50', fg: 'text-violet-600' },
@@ -47,47 +50,107 @@ function formatUpdated(iso: string): string {
 function ProjectCard({
   project,
   diagrams,
+  busy,
+  staggerIndex,
+  revealed,
+  onOpenDiagram,
   onRename,
   onDelete,
+  onAddDiagram,
+  onDuplicate,
+  onArchive,
 }: {
   project: Project;
   diagrams: DiagramSummary[];
+  busy: boolean;
+  staggerIndex: number;
+  revealed: boolean;
+  onOpenDiagram: (id: string) => void;
   onRename: (project: Project) => void;
   onDelete: (project: Project) => void;
+  onAddDiagram: (project: Project) => void;
+  onDuplicate: (project: Project) => void;
+  onArchive: (project: Project) => void;
 }) {
-  const icon = projectIcons[project.id] ?? { icon: FolderPlus, bg: 'bg-slate-50', fg: 'text-slate-500' };
+  const icon = projectIcons[project.id] ?? { icon: FolderPlus, bg: 'bg-slate-100/80', fg: 'text-slate-600' };
   const Icon = icon.icon;
   const [expanded,setExpanded]=useState(false);
   return (
-    <div className="relative bg-white rounded-xl border border-slate-200 p-5 hover:border-blue-400 hover:shadow-sm transition">
+    <div
+      style={{ '--stagger-i': Math.min(staggerIndex, 8) } as CSSProperties}
+      className={`relative lg-surface lg-interactive-card lg-reveal ${revealed ? 'is-visible' : ''} rounded-2xl p-5 hover:border-blue-300/80`}
+    >
       <button type="button" onClick={()=>setExpanded(v=>!v)} className="block w-full text-left pr-14" aria-expanded={expanded} aria-label={'Open '+project.name}>
         <div className="flex items-start gap-4">
-          <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${icon.bg}`}>
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border border-white/80 shadow-sm ${icon.bg}`}>
             <Icon className={`w-5 h-5 ${icon.fg}`} />
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h3 className="font-medium truncate">{project.name}</h3>
-              <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-semibold text-slate-900 truncate">{project.name}</h3>
+              <span className="text-[11px] font-medium text-slate-600 bg-white/70 border border-slate-200/80 rounded-full px-2 py-0.5">
                 {diagrams.length} diagram{diagrams.length === 1 ? '' : 's'}
               </span>
             </div>
-            <p className="text-sm text-slate-500 mt-0.5">{project.description}</p>
-            <p className="text-xs text-slate-600 mt-2">{formatUpdated(project.updatedAt)}</p>
+            {project.description && <p className="text-sm text-slate-600 mt-0.5 line-clamp-2">{project.description}</p>}
+            <p className="text-xs text-slate-500 mt-1.5">{formatUpdated(project.updatedAt)}</p>
           </div>
-          <ChevronRight className="w-5 h-5 text-slate-300 self-center" />
+          <ChevronRight className={`w-4 h-4 text-slate-400 self-center transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} />
         </div>
       </button>
-      {expanded && <div className="pl-14 pt-2 space-y-2 text-sm">
-        {diagrams.map(d=><Link key={d.id} className="block text-blue-700 hover:underline" to={'/diagrams/'+d.id}>{d.name}</Link>)}
-        {!diagrams.length && <p>No diagrams in this project.</p>}
-      </div>}
-      <div className="absolute top-2 right-2">
+      <div className="lg-accordion" data-open={expanded ? 'true' : 'false'}>
+        <div>
+          <div className="pl-14 pt-3 mt-2 border-t border-slate-200/50 space-y-1.5 text-sm">
+            {diagrams.map(d => (
+              <Link
+                key={d.id}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenDiagram(d.id);
+                }}
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-blue-700 hover:bg-blue-50/70 transition"
+                to={'/diagrams/' + d.id}
+              >
+                <span className="truncate flex-1 font-medium">{d.name}</span>
+                <span className="text-[11px] text-slate-500 capitalize">{d.type}</span>
+              </Link>
+            ))}
+            {!diagrams.length && <p className="text-xs text-slate-500">No diagrams in this project.</p>}
+          </div>
+        </div>
+      </div>
+      <div className="pl-14 pt-3 mt-3 border-t border-slate-200/50 flex flex-wrap items-center gap-2 text-xs">
+        <button
+          type="button"
+          onClick={() => onAddDiagram(project)}
+          className="px-2.5 py-1 rounded-full bg-blue-50/80 text-blue-700 font-medium hover:bg-blue-100/80 transition"
+        >
+          Add diagram
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          title="Copy active diagrams without their histories or attachments"
+          onClick={() => onDuplicate(project)}
+          className="px-2.5 py-1 rounded-full lg-btn-ghost text-slate-600 disabled:opacity-50"
+        >
+          Duplicate project
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onArchive(project)}
+          className="px-2.5 py-1 rounded-full lg-btn-ghost text-slate-600 disabled:opacity-50"
+        >
+          Archive project
+        </button>
+      </div>
+      <div className="absolute top-3 right-3 flex items-center gap-0.5">
         <button
           onClick={() => onRename(project)}
           title="Rename project"
           aria-label={`Rename ${project.name}`}
-          className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-600"
+          className="p-1.5 rounded-full text-slate-500 hover:bg-slate-900/5 hover:text-slate-800 transition"
         >
           <Pencil className="w-3.5 h-3.5" />
         </button>
@@ -95,7 +158,7 @@ function ProjectCard({
           onClick={() => onDelete(project)}
           title="Delete project"
           aria-label={`Delete ${project.name}`}
-          className="p-1.5 rounded text-slate-600 hover:bg-red-50 hover:text-red-500"
+          className="p-1.5 rounded-full text-slate-500 hover:bg-red-50 hover:text-red-600 transition"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -121,7 +184,36 @@ export function DashboardPage() {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [scrollY, setScrollY] = useState(0);
+  const [pullDist, setPullDist] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const pullStartYRef = useRef<number | null>(null);
   const navigate = useNavigate();
+  const { showToast } = useToast();
+  const { ref: projectsListRef, visible: projectsRevealed } = useReveal<HTMLDivElement>();
+
+  // Subtle ambient parallax drift on scroll
+  useEffect(() => {
+    const onScroll = () => setScrollY(window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const triggerPullRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refresh();
+      showToast({ title: 'Workspace refreshed', tone: 'success' });
+    } finally {
+      setRefreshing(false);
+      setPullDist(0);
+    }
+  };
+
+  const openDiagramHero = (diagramId: string) => {
+    navigateWithTransition(navigate, `/diagrams/${diagramId}`);
+  };
 
   const [archived,setArchived] = useState<Project[]|null>(null);
   const live = diagrams.filter(d=>d.status!=='archived' && projects.some(p=>p.id===d.projectId));
@@ -214,38 +306,91 @@ export function DashboardPage() {
   const handleNewDiagram = () => openCreate('Generate');
 
   return (
-    <main className="max-w-6xl mx-auto px-6 py-8">
+    <div
+      className="lg-ambient-bg min-h-[calc(100vh-3.5rem)] relative overflow-x-clip"
+      onTouchStart={(e) => {
+        if (window.scrollY <= 0) pullStartYRef.current = e.touches[0]?.clientY ?? null;
+      }}
+      onTouchMove={(e) => {
+        if (pullStartYRef.current === null || window.scrollY > 0) return;
+        const delta = (e.touches[0]?.clientY ?? 0) - pullStartYRef.current;
+        if (delta > 0) setPullDist(Math.min(72, delta * 0.45));
+      }}
+      onTouchEnd={() => {
+        if (pullDist >= 44) void triggerPullRefresh();
+        else setPullDist(0);
+        pullStartYRef.current = null;
+      }}
+    >
+      {/* Scroll-linked parallax ambient glass light orbs */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-14 h-96 -z-0 overflow-hidden"
+      >
+        <div
+          style={{ transform: `translate3d(0, ${Math.round(scrollY * 0.14)}px, 0)` }}
+          className="absolute -left-20 -top-12 w-80 h-80 rounded-full bg-blue-300/20 blur-3xl"
+        />
+        <div
+          style={{ transform: `translate3d(0, ${Math.round(scrollY * 0.08)}px, 0)` }}
+          className="absolute right-8 top-4 w-72 h-72 rounded-full bg-violet-300/20 blur-3xl"
+        />
+      </div>
+
+      {/* Pull-to-Refresh indicator */}
+      {(pullDist > 6 || refreshing) && (
+        <div
+          className="flex justify-center pt-2 transition-all duration-200"
+          style={{ height: refreshing ? 40 : Math.max(24, pullDist) }}
+        >
+          <span className="lg-pill rounded-full px-3 py-1 text-xs text-slate-600 inline-flex items-center gap-1.5">
+            {refreshing ? <GlassSpinner size={12} /> : <RefreshCw className="w-3 h-3" style={{ transform: `rotate(${pullDist * 4}deg)` }} />}
+            {refreshing ? 'Refreshing…' : pullDist >= 44 ? 'Release to refresh' : 'Pull to refresh'}
+          </span>
+        </div>
+      )}
+
+    <main className="max-w-6xl mx-auto px-6 py-8 relative z-10">
       <div className="flex flex-wrap items-center gap-3 mb-6">
-        <h1 className="text-xl font-semibold mr-auto">Projects</h1>
+        <div className="mr-auto">
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Projects</h1>
+          <p className="text-xs text-slate-500 mt-0.5">Architecture, sequence, flow, ERD, and BPMN workspaces</p>
+        </div>
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-600 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search projects, diagrams…"
             aria-label="Search projects and diagrams"
-            className="pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-200 bg-white w-72 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            className="lg-input lg-morph pl-9 pr-4 py-2 text-sm rounded-full w-64 focus:w-80 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         </div>
         <button
-          onClick={handleNewProject}
+          onClick={(e) => {
+            triggerRipple(e);
+            handleNewProject();
+          }}
           disabled={busy}
-          className="text-sm px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2 disabled:opacity-50"
+          className="lg-pill lg-ripple-host text-sm px-4 py-2 rounded-full text-slate-700 hover:bg-white/95 flex items-center gap-2 disabled:opacity-50 font-medium"
         >
-          <FolderPlus className="w-4 h-4" /> New project…
+          <FolderPlus className="w-4 h-4 text-slate-600" /> New project…
         </button>
         <button
-          onClick={handleNewDiagram}
+          onClick={(e) => {
+            triggerRipple(e);
+            handleNewDiagram();
+          }}
           disabled={busy}
-          className="text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-2 disabled:opacity-50"
+          className="lg-btn-primary lg-ripple-host text-sm px-4 py-2 rounded-full flex items-center gap-1.5 disabled:opacity-50"
         >
           <Plus className="w-4 h-4" /> New diagram
         </button>
       </div>
 
       {creation && <dialog aria-labelledby="create-title" ref={d=>{if(d && !d.open)d.showModal();}} onCancel={e=>{if(busy)e.preventDefault();else setCreation(null);}}
-        className="m-auto w-[26rem] rounded-2xl shadow-xl p-6 backdrop:bg-slate-900/40">
+        className="lg-surface m-auto w-[26rem] rounded-2xl p-6 backdrop:bg-slate-900/25 backdrop:backdrop-blur-sm">
         <form className="space-y-4 text-sm" onSubmit={e=>{
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -261,20 +406,20 @@ export function DashboardPage() {
             navigate('/diagrams/'+item.id+(creation.mode==='Import'?'?import':creation.mode==='Blank'?'?blank':''));
           });
         }}>
-          <h2 id="create-title" className="font-semibold text-lg">{creation.mode==='Project'?'New project':'New diagram'}</h2>
-          {creation.mode!=='Project' && <label className="block">Project<select value={target} onChange={e=>setTarget(e.target.value)} className="block w-full border p-2 mt-1 rounded-lg">
+          <h2 id="create-title" className="font-semibold text-lg text-slate-900">{creation.mode==='Project'?'New project':'New diagram'}</h2>
+          {creation.mode!=='Project' && <label className="block text-xs font-medium text-slate-700">Project<select value={target} onChange={e=>setTarget(e.target.value)} className="lg-input block w-full p-2 mt-1 rounded-xl text-sm">
             {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}<option value="">Create a project…</option>
           </select></label>}
-          {!target && <label className="block">Project name<input required pattern=".*\S.*" name="project" className="block w-full border rounded-lg mt-1 p-2"/></label>}
+          {!target && <label className="block text-xs font-medium text-slate-700">Project name<input required pattern=".*\S.*" name="project" className="lg-input block w-full rounded-xl mt-1 p-2 text-sm"/></label>}
           {creation.mode!=='Project' && <>
-            <label className="block">Diagram name<input required pattern=".*\S.*" className="block w-full border rounded-lg mt-1 p-2" value={creation.name} onChange={e=>setCreation({...creation,name:e.target.value})}/></label>
+            <label className="block text-xs font-medium text-slate-700">Diagram name<input required pattern=".*\S.*" className="lg-input block w-full rounded-xl mt-1 p-2 text-sm" value={creation.name} onChange={e=>setCreation({...creation,name:e.target.value})}/></label>
             {!creation.template && (
-              <label className="block">Diagram type
+              <label className="block text-xs font-medium text-slate-700">Diagram type
                 <select
                   aria-label="Diagram type"
                   value={creation.diagramType}
                   onChange={e=>setCreation({...creation,diagramType:e.target.value})}
-                  className="block w-full border p-2 mt-1 rounded-lg bg-white"
+                  className="lg-input block w-full p-2 mt-1 rounded-xl text-sm"
                 >
                   <option value="architecture">Architecture / network</option>
                   <option value="flowchart">Flowchart</option>
@@ -284,97 +429,140 @@ export function DashboardPage() {
                 </select>
               </label>
             )}
-            {creation.template ? <p>Starting from the selected template</p> : <div className="flex gap-2">{['Generate','Blank','Import','Template'].map(mode=><button type="button" key={mode} aria-pressed={creation.mode===mode} className="border rounded-lg px-2 py-1 aria-pressed:bg-blue-600 aria-pressed:text-white" onClick={()=>{if(mode==='Template'){setCreation(null);document.querySelector('[data-testid=template-gallery]')?.scrollIntoView();}else setCreation({...creation,mode,diagramType:mode==='Import'?'flowchart':creation.diagramType});}}>{mode}</button>)}</div>}
+            {creation.template ? <p className="text-xs text-slate-600">Starting from the selected template</p> : <div className="lg-segmented inline-flex gap-0.5 p-1 rounded-full">{['Generate','Blank','Import','Template'].map(mode=><button type="button" key={mode} aria-pressed={creation.mode===mode} className="rounded-full px-3 py-1 text-xs font-medium text-slate-600 aria-pressed:bg-white aria-pressed:text-slate-900 aria-pressed:shadow-sm transition" onClick={()=>{if(mode==='Template'){setCreation(null);document.querySelector('[data-testid=template-gallery]')?.scrollIntoView();}else setCreation({...creation,mode,diagramType:mode==='Import'?'flowchart':creation.diagramType});}}>{mode}</button>)}</div>}
           </>}
-          {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
-          <div className="flex justify-end gap-4"><button type="button" disabled={busy} onClick={()=>setCreation(null)}>Cancel</button><button disabled={busy} className="bg-blue-600 text-white px-4 py-2 rounded-lg">{busy?'Creating…':'Create'}</button></div>
+          {actionError && <p role="alert" className="text-red-700 text-xs">{actionError}</p>}
+          <div className="flex justify-end gap-2 pt-2"><button type="button" disabled={busy} onClick={()=>setCreation(null)} className="px-4 py-2 rounded-full text-xs font-medium lg-btn-ghost text-slate-600">Cancel</button><button disabled={busy} className="lg-btn-primary px-5 py-2 rounded-full text-xs">{busy?'Creating…':'Create'}</button></div>
         </form>
       </dialog>}
-      {load.error && <button onClick={()=>void refresh()}>Retry loading projects</button>}
+      {load.error && <button className="mb-3 px-3 py-1.5 rounded-full lg-pill text-xs font-medium" onClick={()=>void refresh()}>Retry loading projects</button>}
       {(load.error || actionError) && (
-        <div className="mb-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+        <div className="mb-4 text-sm text-red-700 bg-red-50/90 border border-red-200 rounded-2xl px-4 py-2.5 lg-shake">
           {actionError ?? load.error}
         </div>
       )}
 
-      <button className="mb-4 mr-5 text-sm text-blue-700" onClick={()=>document.getElementById('template-picker')?.scrollIntoView()}>Browse templates</button>
-      <button className="mb-4 text-sm text-blue-700" onClick={()=>void runAction(async()=>setArchived(archived?null:await api.listProjects(true)))}>{archived?'Close archive':'View archive'}</button>
-      {archived && <section className="bg-white rounded-xl border p-4 mb-4 text-sm space-y-2">
-        <h2 className="font-semibold">Archive</h2>
-        {archived.map(p=><p key={p.id}>{p.name} · <button className="text-blue-700" onClick={()=>void toggleArchive(p.id,'project',false)}>Restore project</button></p>)}
-        {diagrams.filter(d=>d.status==='archived').map(d=><p key={d.id}>{d.name} · <button className="text-blue-700" onClick={()=>void toggleArchive(d.id,'diagram',false)}>Restore diagram</button></p>)}
-        {!archived.length && !diagrams.some(d=>d.status==='archived') && <p>Nothing archived.</p>}
+      <div className="flex items-center gap-2 mb-5">
+        <button className="px-3.5 py-1.5 rounded-full lg-pill text-xs font-medium text-blue-700 hover:bg-white/95" onClick={()=>document.getElementById('template-picker')?.scrollIntoView({ behavior: 'smooth' })}>Browse templates</button>
+        <button className="px-3.5 py-1.5 rounded-full lg-pill text-xs font-medium text-slate-600 hover:bg-white/95" onClick={()=>void runAction(async()=>setArchived(archived?null:await api.listProjects(true)))}>{archived?'Close archive':'View archive'}</button>
+        <button
+          type="button"
+          disabled={refreshing}
+          onClick={() => void triggerPullRefresh()}
+          title="Refresh projects and diagrams"
+          className="px-3 py-1.5 rounded-full lg-pill text-xs font-medium text-slate-600 hover:bg-white/95 inline-flex items-center gap-1.5 disabled:opacity-50"
+        >
+          {refreshing ? <GlassSpinner size={12} /> : <RefreshCw className="w-3 h-3" />}
+          Refresh
+        </button>
+      </div>
+      {archived && <section className="lg-surface rounded-2xl p-4 mb-5 text-sm space-y-2">
+        <h2 className="font-semibold text-slate-900">Archive</h2>
+        {archived.map(p=><p key={p.id}>{p.name} · <button className="text-blue-700 hover:underline" onClick={()=>void toggleArchive(p.id,'project',false)}>Restore project</button></p>)}
+        {diagrams.filter(d=>d.status==='archived').map(d=><p key={d.id}>{d.name} · <button className="text-blue-700 hover:underline" onClick={()=>void toggleArchive(d.id,'diagram',false)}>Restore diagram</button></p>)}
+        {!archived.length && !diagrams.some(d=>d.status==='archived') && <p className="text-xs text-slate-500">Nothing archived.</p>}
       </section>}
 
 
       <div className="grid md:grid-cols-3 gap-6">
         <section className="md:col-span-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
             All projects
           </h2>
-          <div className="space-y-3">
-            {filteredProjects.map((p) => (
-              <div key={p.id}><ProjectCard
+          <div ref={projectsListRef} className="space-y-3">
+            {load.loading && projects.length === 0 && (
+              <>
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="lg-surface rounded-2xl p-5 space-y-3" aria-hidden="true">
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 rounded-xl lg-shimmer" />
+                      <div className="flex-1 space-y-2">
+                        <div className="h-4 w-44 rounded-full lg-shimmer" />
+                        <div className="h-3 w-72 rounded-full lg-shimmer" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+            {filteredProjects.map((p, idx) => (
+              <ProjectCard
+                key={p.id}
                 project={p}
                 diagrams={live.filter((d) => d.projectId === p.id)}
+                busy={busy}
+                staggerIndex={idx}
+                revealed={projectsRevealed}
+                onOpenDiagram={openDiagramHero}
                 onRename={handleRenameProject}
                 onDelete={handleDeleteProject}
-              />
-              <div className="flex gap-4 text-xs px-4 py-2 text-blue-700">
-                <button onClick={()=>{openCreate('Generate');setTarget(p.id);}}>Add diagram</button>
-                <button disabled={busy} title="Copy active diagrams without their histories or attachments" onClick={()=>void runAction(async()=>{
-                  const copy=await api.createProject({name:p.name+' copy',description:p.description});
-                  for(const d of live.filter(d=>d.projectId===p.id))await duplicate(d,copy,d.name);
+                onAddDiagram={(proj) => { openCreate('Generate'); setTarget(proj.id); }}
+                onDuplicate={(proj) => void runAction(async () => {
+                  const copy = await api.createProject({ name: proj.name + ' copy', description: proj.description });
+                  for (const d of live.filter(d => d.projectId === proj.id)) await duplicate(d, copy, d.name);
                   await refresh();
-                })}>Duplicate project</button>
-                <button disabled={busy} onClick={()=>void toggleArchive(p.id,'project',true)}>Archive project</button>
-              </div></div>
+                  showToast({ title: `Duplicated ${proj.name}`, tone: 'success' });
+                })}
+                onArchive={(proj) => {
+                  void toggleArchive(proj.id, 'project', true);
+                  showToast({ title: `Archived ${proj.name}`, tone: 'info' });
+                }}
+              />
             ))}
             {filteredProjects.length === 0 && (
-              <p className="text-sm text-slate-600 py-6 text-center">
+              <div className="lg-surface rounded-2xl py-10 text-center text-sm text-slate-600">
                 {query ? `No projects match “${query}”.` : 'No projects yet — create one above.'}
-              </p>
+              </div>
             )}
           </div>
         </section>
 
         <aside className="space-y-6">
           <section>
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
               Recent diagrams
             </h2>
             <ul className="space-y-2">
-              {filteredDiagrams.map((d) => {
+              {filteredDiagrams.map((d, idx) => {
                 const kind = kindIcons[d.type] ?? kindIcons.architecture;
                 const Icon = kind.icon;
                 return (
-                  <li key={d.id} className="group relative">
+                  <li
+                    key={d.id}
+                    style={{ '--stagger-i': Math.min(idx, 8) } as CSSProperties}
+                    className={`lg-surface lg-interactive-card lg-reveal ${projectsRevealed ? 'is-visible' : ''} rounded-2xl p-2 hover:border-blue-300/80`}
+                  >
                     <Link
                       to={`/diagrams/${d.id}`}
-                      className="flex items-center gap-2 bg-white rounded-lg border border-slate-200 px-3 py-2.5 text-sm hover:border-blue-400"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openDiagramHero(d.id);
+                      }}
+                      className="flex items-center gap-2.5 px-1.5 py-1 text-sm text-slate-800"
                     >
-                      <Icon className={`w-4 h-4 ${kind.color}`} />
-                      <span className="truncate flex-1">{d.name}</span>
-                      <span className="text-[11px] text-slate-600">{d.status}</span>
+                      <Icon className={`w-4 h-4 shrink-0 ${kind.color}`} />
+                      <span className="truncate flex-1 font-medium">{d.name}</span>
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100/80 text-slate-600 capitalize">{d.status}</span>
                     </Link>
-                    <div className="flex items-center gap-3 text-xs text-blue-700 pl-3">
-                      <button disabled={busy} onClick={()=>void runAction(async()=>{await duplicate(d,projects.find(p=>p.id===d.projectId)!);await refresh();})}>Duplicate</button>
-                      <button disabled={busy} onClick={()=>void toggleArchive(d.id,'diagram',true)}>Archive</button>
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-600 pl-7 pt-1 mt-1 border-t border-slate-200/40">
+                      <button className="px-2 py-0.5 rounded-full lg-btn-ghost text-blue-700" disabled={busy} onClick={()=>void runAction(async()=>{await duplicate(d,projects.find(p=>p.id===d.projectId)!);await refresh();})}>Duplicate</button>
+                      <button className="px-2 py-0.5 rounded-full lg-btn-ghost" disabled={busy} onClick={()=>void toggleArchive(d.id,'diagram',true)}>Archive</button>
+                      <div className="flex-1" />
                       <button
                         onClick={() => handleRenameDiagram(d)}
                         title="Rename diagram"
                         aria-label={`Rename ${d.name}`}
-                        className="p-1.5 rounded text-slate-600 hover:bg-slate-100 hover:text-slate-600"
+                        className="p-1 rounded-full text-slate-500 hover:bg-slate-900/5 hover:text-slate-800"
                       >
-                        <Pencil className="w-3.5 h-3.5" />
+                        <Pencil className="w-3 h-3" />
                       </button>
                       <button
                         onClick={() => handleDeleteDiagram(d)}
                         title="Delete diagram"
                         aria-label={`Delete ${d.name}`}
-                        className="p-1.5 rounded text-slate-600 hover:bg-red-50 hover:text-red-500"
+                        className="p-1 rounded-full text-slate-500 hover:bg-red-50 hover:text-red-600"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3 h-3" />
                       </button>
                     </div>
                   </li>
@@ -393,30 +581,30 @@ export function DashboardPage() {
           </section>
 
           <section>
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">
-              Local Ollama
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-3">
+              AI Provider
             </h2>
-            <div className="bg-white rounded-xl border border-slate-200 p-4 text-sm space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">Connection</span>
-                <code className="text-xs bg-slate-100 rounded px-1.5 py-0.5">{connection}</code>
+            <div className="lg-surface rounded-2xl p-4 text-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 text-xs">Connection</span>
+                <code className="text-[11px] bg-white/75 border border-slate-200/70 rounded-full px-2.5 py-0.5 truncate max-w-[12rem]">{connection}</code>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Installed models</span>
-                <span>{models.length}</span>
+                <span className="text-slate-600 text-xs">Available models</span>
+                <span className="text-xs font-semibold text-slate-800">{models.length}</span>
               </div>
-              <ul className="text-xs space-y-1.5 pt-1 border-t border-slate-100">
+              <ul className="text-xs space-y-1.5 pt-2 border-t border-slate-200/50">
                 {models.map((m) => (
                   <li key={m.name} className="flex items-center gap-2">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                         m.structuredOutputOk ? 'bg-emerald-500' : 'bg-slate-300'
                       }`}
                     />
-                    <span className="font-mono">{m.name}</span>
-                    <span className="text-slate-600 ml-auto">
+                    <span className="font-mono text-[11px] truncate">{m.name}</span>
+                    <span className="text-slate-500 text-[10px] ml-auto shrink-0">
                       {m.structuredOutputOk
-                        ? 'capability probe: pass'
+                        ? 'probe: pass'
                         : m.isDefault
                           ? 'fast fallback'
                           : 'not probed'}
@@ -424,14 +612,14 @@ export function DashboardPage() {
                   </li>
                 ))}
               </ul>
-              <Link to="/settings" className="inline-flex items-center gap-1 text-blue-600 hover:underline text-xs">
+              <Link to="/settings" className="inline-flex items-center gap-1 text-blue-700 hover:underline text-xs font-medium">
                 Manage models <ArrowRight className="w-3 h-3" />
               </Link>
             </div>
           </section>
         </aside>
       </div>
-      <div className="mb-6" id="template-picker">
+      <div className="mt-8 pb-6" id="template-picker">
         <TemplateGallery
           projects={projects}
           busy={busy}
@@ -439,5 +627,6 @@ export function DashboardPage() {
         />
       </div>
     </main>
+    </div>
   );
 }

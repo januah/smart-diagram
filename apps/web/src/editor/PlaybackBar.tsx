@@ -117,11 +117,11 @@ export function PlaybackBar({ scenes, onSceneChange, onNavigate, onReducedMotion
   if (sceneCount === 0) return null;
 
   const btn =
-    'px-2.5 py-1 rounded-md border border-slate-200 text-xs hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed';
+    'px-2.5 py-1 rounded-full border border-slate-200/80 bg-white/80 text-xs text-slate-700 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors';
 
   return (
     <div
-      className="flex flex-wrap items-center gap-2 px-3 py-2 border-t border-slate-200 bg-white"
+      className="lg-pill rounded-2xl flex flex-wrap items-center gap-2 px-3 py-1.5"
       data-testid="playback-bar"
     >
       <button type="button" className={btn} onClick={() => dispatch({ type: 'restart' })} title="Restart playback" aria-label="Restart playback">
@@ -163,6 +163,13 @@ export function PlaybackBar({ scenes, onSceneChange, onNavigate, onReducedMotion
       <span className="text-xs text-slate-500 tabular-nums" data-testid="playback-progress">
         {progress}
       </span>
+
+      <div className="lg-progress-bar w-20 hidden sm:block" aria-hidden="true">
+        <div
+          className="lg-progress-fill"
+          style={{ width: `${sceneCount > 0 ? Math.round(((Math.max(0, state.index) + 1) / sceneCount) * 100) : 0}%` }}
+        />
+      </div>
 
       <div className="flex items-center gap-1" role="group" aria-label="Playback speed">
         {PLAYBACK_SPEEDS.map((s) => (
