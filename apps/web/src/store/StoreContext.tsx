@@ -89,8 +89,12 @@ interface StoreValue {
   toggleGroupCollapsed: (diagramId: string, groupId: string) => void;
   /** FR-13: the visible document for the canvas (collapsed groups hidden). */
   viewDocument: (diagramId: string) => DiagramDocument | undefined;
-  /** UX-03: retry a failed save attempt. Returns true if the retry succeeded. */
-  retrySave: () => Promise<boolean>;
+  /** UX-03: retry a failed save attempt for the given diagram (or first failed). */
+  retrySave: (diagramId?: string) => Promise<boolean>;
+  /** UX-03: retrieve the unsaved local document for a diagram after a save failure. */
+  getUnsavedDocument: (diagramId: string) => DiagramDocument | undefined;
+  /** UX-03: true when any diagram has an in-flight or failed save. */
+  hasUnsavedChanges: boolean;
   /** UX-16: streaming preview state during generation. */
   streamingElements: StreamingElement[];
   streamingCursorPosition: number;
@@ -127,8 +131,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // UX-04: Track the base revision each edit started from, so stale writes are
   // detected on the client before they reach the server.
   const editBaseVersions = useRef(new Map<string,string|null>());
-  // UX-03: Store the last failed document so the user can retry the save.
-  const lastFailedDoc = useRef<{ diagramId: string; document: DiagramDocument } | null>(null);
+  // UX-03: Track failed saves PER diagram so switching diagrams never loses drafts.
+  const failedDocs = useRef(new Map<string, DiagramDocument>());
+  const [failedVersion, setFailedVersion] = useState(0);
   // UX-16: streaming preview state during generation
   const [streamingElements, setStreamingElements] = useState<StreamingElement[]>([]);
   const [streamingCursorPosition, setStreamingCursorPosition] = useState(0);
@@ -287,29 +292,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (record && previous) setHistory(h=>recordEdit(h,diagramId,previous));
     setDocuments(prev=>({...prev,[diagramId]:document}));
     setSaveStatus(prev=>({...prev,[diagramId]:'Saving…'}));
-    // UX-04: Capture the base revision at edit start for stale-write detection
     const baseRevisionId = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
     editBaseVersions.current.set(diagramId, baseRevisionId);
     const prior = pending.current.get(diagramId);
     const task = (async () => {
       if (prior) await prior;
       try {
-        // UX-04: Check if base revision changed while this edit was pending
         const currentBaseRevision = versions.current.get(diagramId) ?? diagrams.find(d=>d.id===diagramId)?.latestRevisionId ?? null;
         if (currentBaseRevision !== baseRevisionId) {
-          // Stale write detected — another tab or operation saved first
+          failedDocs.current.set(diagramId, document);
+          setFailedVersion((v) => v + 1);
           setSaveStatus(prev=>({...prev,[diagramId]:'Save failed'}));
-          // UX-03: Store the failed document for retry
-          lastFailedDoc.current = { diagramId, document };
           return false;
         }
         const result = await api.saveDiagram(diagramId,{document,baseRevisionId});
         versions.current.set(diagramId,result.revision.id);
+        failedDocs.current.delete(diagramId);
+        setFailedVersion((v) => v + 1);
         setDiagrams(prev=>prev.map(d=>d.id===diagramId ? result.diagram : d));
         return true;
       } catch {
-        // UX-03: Store the failed document for retry
-        lastFailedDoc.current = { diagramId, document };
+        failedDocs.current.set(diagramId, document);
+        setFailedVersion((v) => v + 1);
         return false;
       }
     })();
@@ -322,14 +326,39 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return ok;
   },[documents,diagrams,saveStatus]);
 
-  /** UX-03: Retry the last failed save. Re-attempts the save with the stored
-   *  document and clears the "Save failed" status on success. */
-  const retrySave = useCallback(async (): Promise<boolean> => {
-    const failed = lastFailedDoc.current;
+  /** UX-03: Retry a failed save for a specific diagram (or first failed diagram). */
+  const retrySave = useCallback(async (diagramId?: string): Promise<boolean> => {
+    const targetId = diagramId ?? failedDocs.current.keys().next().value;
+    if (!targetId) return false;
+    const failed = failedDocs.current.get(targetId);
     if (!failed) return false;
-    // Re-attempt the save with the stored document
-    return updateDocument(failed.diagramId, failed.document, false);
+    return updateDocument(targetId, failed, false);
   }, [updateDocument]);
+
+  const getUnsavedDocument = useCallback(
+    (diagramId: string): DiagramDocument | undefined => failedDocs.current.get(diagramId),
+    [],
+  );
+
+  const hasUnsavedChanges = failedVersion >= 0 && (failedDocs.current.size > 0 || pending.current.size > 0);
+
+  // Warn before closing/reloading while edits are unsaved (UX-03).
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const clearStreamingState = useCallback(() => {
+    setStreamingElements([]);
+    setStreamingCursorPosition(0);
+    setStreamingIsComplete(false);
+    setStreamingDiagramId(null);
+  }, []);
 
   /** Apply a history swap (undo or redo): move the current document between
    *  the undo and redo stacks, restore the target document, and persist it as a
@@ -403,6 +432,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       toggleGroupCollapsed,
       viewDocument,
       retrySave,
+      getUnsavedDocument,
+      hasUnsavedChanges,
       // UX-16: streaming preview
       streamingElements,
       streamingCursorPosition,
@@ -412,14 +443,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setStreamingCursorPosition,
       setStreamingIsComplete,
       setStreamingDiagramId,
-      clearStreamingState: () => {
-        setStreamingElements([]);
-        setStreamingCursorPosition(0);
-        setStreamingIsComplete(false);
-        setStreamingDiagramId(null);
-      },
+      clearStreamingState,
     }),
-    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, createDiagramFromTemplate, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, getUnsavedDocument, hasUnsavedChanges, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId, clearStreamingState],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

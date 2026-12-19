@@ -6,6 +6,18 @@
  * the password default outside development.
  */
 
+import dotenv from "dotenv";
+import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const rootEnv = resolve(here, "../../../../.env");
+if (existsSync(rootEnv)) {
+  dotenv.config({ path: rootEnv, override: false });
+}
+dotenv.config({ override: false });
+
 function str(key: string, fallback: string): string {
   const v = process.env[key]?.trim();
   return v === undefined || v === "" ? fallback : v;

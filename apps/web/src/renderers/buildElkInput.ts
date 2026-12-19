@@ -17,17 +17,20 @@ export interface ElkInput {
 }
 
 /** Map a document layout direction hint to ELK's direction option. */
-function directionOption(direction?: string): 'RIGHT' | 'DOWN' | 'LEFT' | 'UP' {
-  switch (direction) {
+export function directionOption(direction?: string): 'RIGHT' | 'DOWN' | 'LEFT' | 'UP' {
+  switch (direction?.toUpperCase()) {
     case 'LR':
     case 'R':
       return 'RIGHT';
     case 'RL':
     case 'L':
       return 'LEFT';
+    case 'TB':
+    case 'TD':
     case 'DL':
     case 'D':
       return 'DOWN';
+    case 'BT':
     case 'UD':
     case 'U':
       return 'UP';
@@ -46,19 +49,28 @@ const GROUP_PADDING = 20;
 /** FR-11: per-type node sizing so ERD tables/gateways/events keep meaningful
  *  geometry. Mirrors apps/api/src/exports/renderSvg.ts — keep in sync. */
 export function nodeSizeFor(document: DiagramDocument, node: DiagramDocument['nodes'][number]): { width: number; height: number } {
+  // Respect user-pinned resize dimensions so ELK routes edges around resized cards.
+  const pin = document.layout?.pins?.find((p) => p.nodeId === node.id);
+  const pinnedW = typeof pin?.width === 'number' && Number.isFinite(pin.width) && pin.width > 0 ? pin.width : undefined;
+  const pinnedH = typeof pin?.height === 'number' && Number.isFinite(pin.height) && pin.height > 0 ? pin.height : undefined;
   const type = document.diagram?.type;
+  let base: { width: number; height: number };
   if (type === 'erd') {
     const fields = readFields(node.variant);
     const rows = Math.max(fields.length, 1);
-    return { width: 170, height: 30 + rows * 22 + 12 };
-  }
-  if (type === 'bpmn') {
+    base = { width: 170, height: 30 + rows * 22 + 12 };
+  } else if (type === 'bpmn') {
     const elementType = readElementType(node.variant);
-    if (elementType === 'startEvent' || elementType === 'endEvent') return { width: 52, height: 52 };
-    if (elementType === 'gateway') return { width: 56, height: 56 };
-    return { width: 140, height: 56 };
+    if (elementType === 'startEvent' || elementType === 'endEvent') base = { width: 52, height: 52 };
+    else if (elementType === 'gateway') base = { width: 56, height: 56 };
+    else base = { width: 140, height: 56 };
+  } else {
+    base = { width: NODE_WIDTH, height: NODE_HEIGHT };
   }
-  return { width: NODE_WIDTH, height: NODE_HEIGHT };
+  return {
+    width: pinnedW ?? base.width,
+    height: pinnedH ?? base.height,
+  };
 }
 
 export function buildElkInput(document: DiagramDocument): ElkInput {
@@ -105,7 +117,7 @@ export function buildElkInput(document: DiagramDocument): ElkInput {
       children: [...childGroups.map((cg) => buildGroup(cg.id)), ...children],
       labels: [{ id: `${group.id}-label`, text: group.label }],
       layoutOptions: {
-        'org.eclipse.elk.padding': `[top=${GROUP_HEADER + 8},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
+        'org.eclipse.elk.padding': `[top=${GROUP_HEADER + 12},left=${GROUP_PADDING},bottom=${GROUP_PADDING},right=${GROUP_PADDING}]`,
       },
     };
   };

@@ -153,4 +153,15 @@ describe("attachments API (PRD §8/§9)", () => {
       delete process.env.MAX_UPLOAD_MB;
     }
   });
+
+  it("honors PATCH /api/v1/settings maxUploadMb in upload enforcement (UX-22)", async () => {
+    const { patchSettings } = await import("../../apps/api/src/ollama/settings-store.js");
+    const { maxUploadBytes } = await import("../../apps/api/src/storage/attachmentFiles.js");
+    patchSettings({ maxUploadMb: 2 });
+    try {
+      expect(maxUploadBytes()).toBe(2 * 1024 * 1024);
+    } finally {
+      patchSettings({ maxUploadMb: 10 });
+    }
+  });
 });

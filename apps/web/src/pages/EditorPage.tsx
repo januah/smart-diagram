@@ -28,6 +28,7 @@ import { ReferenceCanvas } from '../editor/ReferenceCanvas';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { DiagramCanvas, useElkLayout } from '../renderers';
 import { useStore } from '../store/StoreContext';
+import * as api from '../api/client';
 import { readLinkedDiagramRef, resolveLinkedDiagram } from '@smart-diagram/shared';
 import { recordVisit, truncateTrail, type TrailEntry } from '../store/drillTrail';
 import type { DiagramDocument, DocumentScene } from '@smart-diagram/shared';
@@ -52,6 +53,7 @@ export function EditorPage() {
     getDocument,
     updateDocument, saveStatus,
     retrySave,
+    getUnsavedDocument,
     refresh,
     undoDocument,
     redoDocument,
@@ -82,24 +84,41 @@ export function EditorPage() {
   const [showGrid, setShowGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
   const [showMiniMap, setShowMiniMap] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
-  const [importOpen, setImportOpen] = useState(() => location.search === "?import");
-  // UX-13: responsive panel behavior — collapse to single drawer on narrow screens
+  const [importOpen, setImportOpen] = useState(() => location.search === '?import');
+  const [jsonDirty, setJsonDirty] = useState(false);
+  // UX-13: resizable left/right dock widths and single-drawer responsive behavior
+  const [leftWidth, setLeftWidth] = useState(300);
+  const [rightWidth, setRightWidth] = useState(272);
   const [narrowScreen, setNarrowScreen] = useState(false);
-  const [_screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  const [singleDock, setSingleDock] = useState(false);
 
-  // UX-13: Detect screen width changes to adjust panel layout
+  // UX-13: Adapt dock defaults for 1024/1280/1366 laptop viewports.
   useEffect(() => {
     const handleResize = () => {
       const width = window.innerWidth;
-      setScreenWidth(width);
-      setNarrowScreen(width < 768); // Collapse panels on mobile
+      setNarrowScreen(width < 768);
+      const compact = width <= 1100;
+      setSingleDock(compact);
+      if (compact) setRightOpen(false);
     };
-    handleResize(); // Initial check
+    handleResize();
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Warn before unloading when JSON source pane has unsaved edits (UX-03).
+  useEffect(() => {
+    if (!jsonDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [jsonDirty]);
   // FR-14 guided playback: the canvas focus contract. `seq` increments on every
   // scene change so the canvas effect can distinguish a new scene from a rerender.
   const [playbackFocus, setPlaybackFocus] = useState<{ seq: number; focus: string[]; highlight: string[]; reducedMotion: boolean }>({
@@ -113,14 +132,29 @@ export function EditorPage() {
   const presentingRef = useRef(false);
   presentingRef.current = presenting;
   const deleteNodesRef = useRef<(ids: string[]) => void>(() => {});
+  const prePresentFocusRef = useRef<HTMLElement | null>(null);
+  const prePresentSelectionRef = useRef<{ id: string | null; ids: string[] }>({ id: null, ids: [] });
+
+  const enterPresent = useCallback(() => {
+    prePresentFocusRef.current = document.activeElement as HTMLElement | null;
+    prePresentSelectionRef.current = { id: selectedNodeId, ids: selectedNodeIds };
+    setPresenting(true);
+  }, [selectedNodeId, selectedNodeIds]);
+
+  const exitPresent = useCallback(() => {
+    setPresenting(false);
+    setSelectedNodeId(prePresentSelectionRef.current.id);
+    setSelectedNodeIds(prePresentSelectionRef.current.ids);
+    requestAnimationFrame(() => prePresentFocusRef.current?.focus());
+  }, []);
 
   const diagramId = diagram?.id;
   const undoAvailable = diagramId ? canUndo(diagramId) : false;
   const redoAvailable = diagramId ? canRedo(diagramId) : false;
 
-  // Keyboard shortcuts (PRD FR-04): Ctrl/Cmd+Z undo, Ctrl/Cmd+Y or
+  // Keyboard shortcuts (PRD FR-04, UX-05): Ctrl/Cmd+Z undo, Ctrl/Cmd+Y or
   // Ctrl/Cmd+Shift+Z redo, Delete/Backspace removes selected nodes, Esc exits
-  // present mode. Ignored while typing in an input/textarea.
+  // present mode and restores focus + selection.
   useEffect(() => {
     if (!diagramId) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -130,21 +164,17 @@ export function EditorPage() {
       }
       if (e.key === 'Escape' && presentingRef.current) {
         e.preventDefault();
-        setPresenting(false);
+        exitPresent();
         return;
       }
       if (presentingRef.current || document.querySelector('dialog[open]') || target?.tagName === 'SELECT') return;
-      // UX-05: Disable destructive edits in present mode (Delete, Undo, Redo)
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeIds.length > 0) {
         e.preventDefault();
+        deleteNodesRef.current(selectedNodeIds);
         return;
       }
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
-      if (presentingRef.current) {
-        // UX-05: Prevent undo/redo in present mode
-        return;
-      }
       const key = e.key.toLowerCase();
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -156,7 +186,7 @@ export function EditorPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [diagramId, undoDocument, redoDocument, selectedNodeIds]);
+  }, [diagramId, undoDocument, redoDocument, selectedNodeIds, exitPresent]);
 
   const canvasSvg = useMemo(
     () => (useElkCanvas ? null : (document.getElementById('sd-fixture-svg') as SVGSVGElement | null)),
@@ -200,9 +230,20 @@ export function EditorPage() {
     [diagramDocument, updateDocument],
   );
 
-  /** Edit the selected node's label/subtitle/group/icon in the live document. */
+  /** Edit the selected node's label/subtitle/group/icon/shape/color/notes. */
   const handleNodeEdit = useCallback(
-    (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null; icon?: string | null }) => {
+    (
+      nodeId: string,
+      patch: {
+        label?: string;
+        subtitle?: string;
+        groupId?: string | null;
+        icon?: string | null;
+        shape?: string | null;
+        color?: string | null;
+        notes?: string | null;
+      },
+    ) => {
       if (!diagramDocument) return;
       const nodes = diagramDocument.nodes.map((n) =>
         n.id === nodeId
@@ -212,11 +253,72 @@ export function EditorPage() {
               ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
               ...(patch.groupId !== undefined ? { groupId: patch.groupId ?? undefined } : {}),
               ...(patch.icon !== undefined ? { icon: patch.icon ?? undefined } : {}),
+              ...(patch.shape !== undefined ? { shape: patch.shape ?? undefined } : {}),
+              ...(patch.color !== undefined ? { color: patch.color ?? undefined } : {}),
+              ...(patch.notes !== undefined ? { notes: patch.notes ?? undefined } : {}),
             }
           : n,
       );
       const next: DiagramDocument = { ...diagramDocument, nodes };
       void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  /** Direct canvas edge creation (UX-18 / FR-04). */
+  const handleConnectEdge = useCallback(
+    (source: string, target: string) => {
+      if (!diagramDocument) return;
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        edges: [
+          ...diagramDocument.edges,
+          { id: crypto.randomUUID(), source, target, directed: true, style: 'solid' },
+        ],
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  /** Direct canvas edge reconnection (UX-18 / FR-04). */
+  const handleReconnectEdge = useCallback(
+    (edgeId: string, source: string, target: string) => {
+      if (!diagramDocument) return;
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        edges: diagramDocument.edges.map((e) => (e.id === edgeId ? { ...e, source, target } : e)),
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleEditEdge = useCallback(
+    (edgeId: string, patch: { label?: string; directed?: boolean; style?: 'solid' | 'dashed' | 'dotted' }) => {
+      if (!diagramDocument) return;
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        edges: diagramDocument.edges.map((e) => (e.id === edgeId ? { ...e, ...patch } : e)),
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+    },
+    [diagramDocument, updateDocument],
+  );
+
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      if (!diagramDocument) return;
+      const next: DiagramDocument = {
+        ...diagramDocument,
+        edges: diagramDocument.edges.filter((e) => e.id !== edgeId),
+        layout: {
+          ...diagramDocument.layout,
+          pins: diagramDocument.layout.pins.filter((p) => p.edgeId !== edgeId),
+        },
+      };
+      void updateDocument(diagramDocument.diagram.id, next);
+      setSelectedEdgeId(null);
     },
     [diagramDocument, updateDocument],
   );
@@ -257,16 +359,24 @@ export function EditorPage() {
       label: node.label,
       subtitle: node.subtitle,
       kind: node.kind,
+      shape: node.shape,
+      color: node.color,
+      notes: node.notes,
       groupId: node.groupId,
       groupLabel: group?.label,
       icon: node.icon,
       pinned: pin !== undefined,
-      position: pin ? { x: pin.x!, y: pin.y! } : null,
+      position: pin && pin.x !== undefined && pin.y !== undefined ? { x: pin.x, y: pin.y } : null,
       linkedDiagramId: linkedId,
       linkedDiagramName: linkedId ? getDiagram(linkedId)?.name : undefined,
       brokenLink: Boolean(readLinkedDiagramRef(node.variant)) && !linkedId,
     };
   }, [selectedNodeId, storedDocument, diagrams, getDiagram]);
+
+  const inspectorEdge = useMemo(
+    () => (selectedEdgeId && storedDocument ? storedDocument.edges.find((e) => e.id === selectedEdgeId) ?? null : null),
+    [selectedEdgeId, storedDocument],
+  );
 
   const groupOptions = useMemo(
     () => (storedDocument?.groups ?? []).map((g) => ({ id: g.id, label: g.label })),
@@ -384,16 +494,86 @@ export function EditorPage() {
   const handleMermaidImport = useCallback(
     async (document: DiagramDocument, warnings: string[]): Promise<boolean> => {
       const success = await updateDocument(diagram?.id ?? document.diagram.id, document);
-      setImportOpen(false);
-      if (warnings.length > 0) {
-        // The dialog is closed; report the dropped semantics where the user
-        // already looks for problems (the diagnostics dock).
-        console.warn(`Mermaid import dropped ${warnings.length} semantic field(s):\n- ${warnings.join('\n- ')}`);
+      if (success) {
+        setImportOpen(false);
+        if (warnings.length > 0) {
+          console.warn(`Mermaid import dropped ${warnings.length} semantic field(s):\n- ${warnings.join('\n- ')}`);
+        }
       }
       return success;
     },
     [diagram?.id, updateDocument],
   );
+
+  const handleMermaidImportAsCopy = useCallback(
+    async (document: DiagramDocument): Promise<boolean> => {
+      if (!diagram || !project) return false;
+      const copyName = `${diagram.name} (Mermaid import)`;
+      const copy = await api.createDiagram(project.id, { name: copyName, type: 'flowchart' });
+      const stamped: DiagramDocument = {
+        ...document,
+        project: { id: project.id, name: project.name },
+        diagram: { id: copy.id, name: copyName, type: 'flowchart' },
+      };
+      await api.saveDiagram(copy.id, {
+        document: stamped,
+        changeSummary: 'Imported from Mermaid as copy',
+        source: 'mermaid-import',
+      });
+      await refresh();
+      setImportOpen(false);
+      navigate(`/diagrams/${encodeURIComponent(copy.id)}`);
+      return true;
+    },
+    [diagram, project, refresh, navigate],
+  );
+
+  const handleSaveRecoveryCopy = useCallback(async () => {
+    if (!diagram || !project) return;
+    const unsaved = getUnsavedDocument(diagram.id) ?? diagramDocument;
+    if (!unsaved) return;
+    try {
+      const copyName = `${diagram.name} (recovered copy)`;
+      const copy = await api.createDiagram(project.id, { name: copyName, type: diagram.type });
+      await api.saveDiagram(copy.id, {
+        document: {
+          ...unsaved,
+          project: { id: project.id, name: project.name },
+          diagram: { ...unsaved.diagram, id: copy.id, name: copyName },
+        },
+        changeSummary: 'Saved recovery copy after failed save',
+        source: 'recovery',
+      });
+      await refresh();
+      navigate(`/diagrams/${encodeURIComponent(copy.id)}`);
+    } catch {
+      // Fall back to local JSON download if API is completely unreachable.
+      const blob = new Blob([JSON.stringify(unsaved, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${diagram.name.replace(/[^\w-]+/g, '-')}-unsaved.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }, [diagram, project, diagramDocument, getUnsavedDocument, refresh, navigate]);
+
+  const startDockResize = (side: 'left' | 'right') => (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = side === 'left' ? leftWidth : rightWidth;
+    const onMove = (ev: PointerEvent) => {
+      const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
+      if (side === 'left') setLeftWidth(Math.max(240, Math.min(480, startW + delta)));
+      else setRightWidth(Math.max(240, Math.min(440, startW + delta)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   /** Derive the current document's node ids for loss detection (UX-07). */
   const existingNodeIds = useMemo(() => diagramDocument?.nodes.map(n => n.id) ?? [], [diagramDocument]);
@@ -446,20 +626,21 @@ export function EditorPage() {
         existingNodes={existingNodeIds}
         onClose={() => setImportOpen(false)}
         onApply={handleMermaidImport}
+        onImportAsCopy={diagram && project ? handleMermaidImportAsCopy : undefined}
       />
       {/* Present mode: fullscreen canvas overlay (Esc or the exit button). */}
       {presenting && diagramDocument && (
         <div className="fixed inset-0 z-50 bg-white flex flex-col">
           <div className="flex items-center gap-2 px-4 h-12 border-b border-slate-200 shrink-0">
             <span className="text-sm font-medium truncate">{diagramDocument.diagram.name}</span>
-            <span className="text-[11px] text-slate-500 border border-slate-200 rounded px-1.5 py-0.5">
+            <span className="text-[11px] text-slate-600 border border-slate-200 rounded px-1.5 py-0.5">
               {diagramDocument.diagram.type}
             </span>
             <div className="flex-1" />
-            <span className="text-[11px] text-slate-400 hidden sm:inline">Esc to exit</span>
+            <span className="text-[11px] text-slate-600 hidden sm:inline">Esc to exit</span>
             <button
-              onClick={() => setPresenting(false)}
-              className="p-1.5 rounded hover:bg-slate-100 text-slate-500"
+              onClick={exitPresent}
+              className="p-1.5 rounded hover:bg-slate-100 text-slate-700"
               title="Exit present mode (Esc)"
               aria-label="Exit present mode"
             >
@@ -476,6 +657,7 @@ export function EditorPage() {
                 layout={layout}
                 showGrid={false}
                 showMiniMap={false}
+                readOnly
                 className="w-full h-full"
                 onSelectNode={() => undefined}
               />
@@ -525,16 +707,27 @@ export function EditorPage() {
           title="Autosave (debounced revision commits, PRD FR-09)"
         >
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-          <span role="status" className={saveStatus[id ?? '']==='Save failed'?'text-red-700':'text-slate-700'}>{saveStatus[id ?? ''] ?? (diagram?.latestRevisionId ? 'Saved' : 'Draft')}</span>
+          <span role="status" className={saveStatus[id ?? '']==='Save failed'?'text-red-700 font-medium':'text-slate-700'}>
+            {saveStatus[id ?? ''] === 'Save failed' ? "Couldn't save. Your changes are still here." : (saveStatus[id ?? ''] ?? (diagram?.latestRevisionId ? 'Saved' : 'Draft'))}
+          </span>
           {saveStatus[id ?? ''] === 'Save failed' && (
-            <button
-              onClick={() => retrySave()}
-              className="p-0.5 rounded hover:bg-slate-100 text-red-600"
-              title="Retry failed save (UX-03)"
-              aria-label="Retry save"
-            >
-              <RefreshCw className="w-3 h-3" />
-            </button>
+            <>
+              <button
+                onClick={() => void retrySave(id)}
+                className="p-0.5 rounded hover:bg-slate-100 text-red-700"
+                title="Retry failed save (UX-03)"
+                aria-label="Retry save"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveRecoveryCopy()}
+                className="text-[11px] text-blue-700 hover:underline"
+              >
+                Save a copy
+              </button>
+            </>
           )}
         </span>
 
@@ -572,9 +765,17 @@ export function EditorPage() {
             <Maximize className="w-4 h-4" />
           </button>
           <button
-            onClick={() => setShowGrid((g) => !g)}
-            className={`p-1.5 rounded ${showGrid ? 'hover:bg-slate-100 text-slate-500' : 'text-slate-300'}`}
+            onClick={() =>
+              setShowGrid((g) => {
+                const next = !g;
+                localStorage.setItem('sd-grid', next ? 'on' : 'off');
+                return next;
+              })
+            }
+            className={`p-1.5 rounded ${showGrid ? 'hover:bg-slate-100 text-slate-600' : 'text-slate-400'}`}
             title={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
+            aria-label={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
+            aria-pressed={showGrid}
           >
             <Grid3x3 className="w-4 h-4" />
           </button>
@@ -615,6 +816,7 @@ export function EditorPage() {
           filename={diagram?.name ?? 'diagram'}
           diagramId={id}
           getDocument={() => diagramDocument}
+          selectedGroupId={inspectorNode?.groupId}
         /> : <button disabled title="Create a diagram before exporting" className="text-sm text-slate-500">Export</button>}
         <button
           onClick={() => setImportOpen(true)}
@@ -624,7 +826,7 @@ export function EditorPage() {
           <ImportIcon className="w-4 h-4" /> Import
         </button>
         <button
-          onClick={() => setPresenting(true)}
+          onClick={enterPresent}
           disabled={!diagramDocument}
           className={`text-sm px-3 py-1.5 rounded-lg flex items-center gap-1.5 ${
             diagramDocument
@@ -639,21 +841,37 @@ export function EditorPage() {
 
       {/* Body */}
       <div className="flex-1 flex min-h-0">
-        {(
-          <div className={
-            narrowScreen
-              ? (leftOpen ? 'w-full fixed inset-0 z-40 bg-white border-r' : 'hidden')
-              : leftOpen ? "w-80 shrink-0 hidden md:flex" : "hidden"
-          }>
-            <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
-          </div>
-        )}
-        <button
-          onClick={() => setLeftOpen((o) => !o)}
+        <div
+          style={!narrowScreen && leftOpen ? { width: leftWidth } : undefined}
           className={
             narrowScreen
-              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 absolute left-0 top-1/2 -translate-y-1/2 z-30 rounded-r-lg'
-              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400'
+              ? (leftOpen ? 'w-full fixed inset-0 z-40 bg-white border-r' : 'hidden')
+              : leftOpen ? 'shrink-0 hidden md:flex' : 'hidden'
+          }
+        >
+          <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
+        </div>
+        {!narrowScreen && leftOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize prompt panel"
+            onPointerDown={startDockResize('left')}
+            className="hidden md:block w-1 cursor-col-resize bg-transparent hover:bg-blue-200 transition-colors shrink-0"
+          />
+        )}
+        <button
+          onClick={() =>
+            setLeftOpen((o) => {
+              const next = !o;
+              if (next && singleDock) setRightOpen(false);
+              return next;
+            })
+          }
+          className={
+            narrowScreen
+              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 absolute left-0 top-1/2 -translate-y-1/2 z-30 rounded-r-lg'
+              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600'
           }
           title={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
           aria-label={leftOpen ? 'Hide prompt panel' : 'Show prompt panel'}
@@ -668,7 +886,7 @@ export function EditorPage() {
         }>
           {diagram && project && !load.loading && <div className="flex flex-wrap gap-3 px-4 py-2 bg-white border-b text-sm text-blue-700 [&>button:disabled]:text-slate-400">
             <GraphTools key={diagram.id} selected={selectedNodeId} document={storedDocument ?? {
-              schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:'architecture'},project:{id:project.id,name:project.name},
+              schemaVersion:1, diagram:{id:diagram.id,name:diagram.name,type:(diagram.type as DiagramDocument['diagram']['type']) || 'architecture'},project:{id:project.id,name:project.name},
               warnings:[],assumptions:[],groups:[], nodes:[], edges:[],layout:{pins:[]}
             }} save={doc=>updateDocument(diagram.id,doc)}/>
           </div>}
@@ -686,9 +904,13 @@ export function EditorPage() {
                     showMiniMap={showMiniMap && !playbackFocus.focus.length}
                     className="w-full h-full"
                     onSelectNode={setSelectedNodeId}
+                    onSelectEdge={setSelectedEdgeId}
                     onSelectionChange={setSelectedNodeIds}
                     onNodeMoved={handleNodeMoved}
                     onNodeResized={handleNodeResized}
+                    onConnectEdge={handleConnectEdge}
+                    onReconnectEdge={handleReconnectEdge}
+                    onZoomChange={setZoom}
                     resolveLink={resolveLink}
                     onDrillDown={handleDrillDown}
                     collapsedGroups={collapsedGroups(diagram?.id ?? '')}
@@ -696,7 +918,6 @@ export function EditorPage() {
                     onToggleGroupCollapsed={(groupId) => toggleGroupCollapsed(diagram?.id ?? '', groupId)}
                     fullGroups={storedDocument?.groups}
                     playback={effectivePlayback}
-                    // UX-16: streaming preview props
                     streamingElements={streamingElements}
                     streamingCursorPosition={streamingCursorPosition}
                     streamingIsComplete={streamingIsComplete}
@@ -742,31 +963,53 @@ export function EditorPage() {
             diagramId={diagram?.id}
             baseRevisionId={diagram?.latestRevisionId}
             onSaved={() => void refresh()}
+            onDirtyChange={setJsonDirty}
           />
         </main>
 
         <button
-          onClick={() => setRightOpen((o) => !o)}
+          onClick={() =>
+            setRightOpen((o) => {
+              const next = !o;
+              if (next && singleDock) setLeftOpen(false);
+              return next;
+            })
+          }
           className={
             narrowScreen
-              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 absolute right-0 top-1/2 -translate-y-1/2 z-30 rounded-l-lg'
-              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-400'
+              ? 'flex items-center px-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 absolute right-0 top-1/2 -translate-y-1/2 z-30 rounded-l-lg'
+              : 'hidden md:flex items-center px-0.5 bg-slate-100 hover:bg-slate-200 text-slate-600'
           }
           title={rightOpen ? 'Hide inspector' : 'Show inspector'}
           aria-label={rightOpen ? 'Hide inspector' : 'Show inspector'}
         >
           <ChevronDown className={`w-4 h-4 transition-transform ${rightOpen ? '-rotate-90' : 'rotate-90'}`} />
         </button>
+        {!narrowScreen && rightOpen && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize inspector panel"
+            onPointerDown={startDockResize('right')}
+            className="hidden md:block w-1 cursor-col-resize bg-transparent hover:bg-blue-200 transition-colors shrink-0"
+          />
+        )}
         {rightOpen && (
-          <div className={
-            narrowScreen
-              ? 'w-full fixed inset-0 z-40 bg-white border-l'
-              : 'w-72 shrink-0 hidden md:flex'
-          }>
+          <div
+            style={!narrowScreen ? { width: rightWidth } : undefined}
+            className={
+              narrowScreen
+                ? 'w-full fixed inset-0 z-40 bg-white border-l'
+                : 'shrink-0 hidden md:flex'
+            }
+          >
             <InspectorPanel
               node={inspectorNode}
+              edge={inspectorEdge}
               groups={groupOptions}
               onEdit={handleNodeEdit}
+              onEditEdge={handleEditEdge}
+              onDeleteEdge={handleDeleteEdge}
               document={diagramDocument}
               onOpenLinked={handleDrillDown}
             />

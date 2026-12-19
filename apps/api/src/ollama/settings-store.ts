@@ -31,6 +31,11 @@ function defaultSettings(): AppSettings {
 }
 
 let cached: AppSettings | null = null;
+const explicitKeys = new Set<keyof AppSettings>();
+
+export function hasExplicitSetting(key: keyof AppSettings): boolean {
+  return explicitKeys.has(key);
+}
 
 function load(): AppSettings {
   if (cached) return cached;
@@ -41,7 +46,8 @@ function load(): AppSettings {
   }
   try {
     const raw = readFileSync(SETTINGS_FILE, "utf8");
-    cached = { ...defaultSettings(), ...(JSON.parse(raw) as Partial<AppSettings>) };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    cached = { ...defaultSettings(), ...parsed };
     return cached;
   } catch {
     // Corrupt file: fall back to defaults without crashing the API.
@@ -52,7 +58,7 @@ function load(): AppSettings {
 
 function save(): void {
   if (!cached) return;
-  mkdirSync(DATA_DIR, { recursive: true });
+  mkdirSync(dirname(SETTINGS_FILE), { recursive: true });
   const tmp = `${SETTINGS_FILE}.tmp`;
   writeFileSync(tmp, JSON.stringify(cached, null, 2), "utf8");
   renameSync(tmp, SETTINGS_FILE);
@@ -128,6 +134,9 @@ export function patchSettings(patch: Record<string, unknown>): { settings?: AppS
   }
   if (errors.length > 0) return { error: errors.join("; ") };
 
+  for (const k of Object.keys(patch) as (keyof AppSettings)[]) {
+    explicitKeys.add(k);
+  }
   cached = next;
   try { save(); } catch (e) {cached=current; throw e;}
   return { settings: getSettings() };

@@ -15,15 +15,18 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
   const editorTo = recent ? `/diagrams/${recent.id}` : '/';
   const editorActive = active === 'editor' || (editorTo !== '/' && window.location.pathname === editorTo);
 
-  const link = (key: NavKey, to: string, label: string) => (
-    <NavLink
-      to={to}
-      end
-      className={`pb-0.5 h-14 flex items-center ${key === 'editor' ? editorActive : active === key ? 'active text-sd-selected' : ''}`}
-    >
-      {label}
-    </NavLink>
-  );
+  const link = (key: NavKey, to: string, label: string) => {
+    const isActive = key === 'editor' ? editorActive : active === key;
+    return (
+      <NavLink
+        to={to}
+        end
+        className={`pb-0.5 h-14 flex items-center ${isActive ? 'active text-sd-selected' : ''}`}
+      >
+        {label}
+      </NavLink>
+    );
+  };
 
   return (
     <>

@@ -12,7 +12,7 @@
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 
-const WEB = process.env.WEB_URL ?? "http://localhost:5173";
+const WEB = process.env.WEB_URL ?? "http://localhost:4173";
 
 let failures = 0;
 let passes = 0;
@@ -71,18 +71,20 @@ async function run() {
   check("clearing the search restores the catalog", restored >= cards, `restored=${restored}`);
 
   // Category tab filter: click the "Database" tab.
-  const dbTab = page.locator('[role="tab"]:has-text("Database")');
+  const dbTab = page.locator('[data-testid="template-gallery"] button:has-text("Database")');
   await dbTab.click();
   await page.waitForTimeout(400);
   const dbCards = await page.locator('[data-testid^="template-card-"]').count();
   check("category tab filters to database templates", dbCards >= 1 && dbCards < restored, `db=${dbCards}`);
-  await page.locator('[role="tab"]:has-text("All")').click();
+  await page.locator('[data-testid="template-gallery"] button:has-text("All")').click();
   await page.waitForTimeout(400);
 
   /* ---------- 3. Use template creates a diagram ---------- */
   console.log("\nUse template creates a diagram");
-  // Use the generic three-tier template.
+  // Use the generic three-tier template (opens the UX-08 creation dialog).
   await page.locator('[data-testid="template-use-generic-three-tier"]').click();
+  await page.waitForSelector('dialog[open] button:has-text("Create")', { timeout: 10_000 });
+  await page.locator('dialog[open] button:has-text("Create")').click();
   try {
     await page.waitForURL(/\/diagrams\//, { timeout: 15_000 });
   } catch {

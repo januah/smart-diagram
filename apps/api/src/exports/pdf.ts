@@ -1,23 +1,21 @@
 /**
  * Minimal dependency-free PDF writer (PRD FR-08: PDF export).
  *
- * Embeds the rasterized diagram PNG as a single image XObject on one page
- * sized to the diagram. No external PDF library, no headless browser — the API
- * stays offline-capable and dependency-light.
- *
- * The PNG stream is embedded as-is: a PNG's IDAT chunks are already zlib
- * streams with CRC checks, so no additional PDF filter is declared and the
- * bytes are passed through untransformed.
+ * Decodes the rasterized diagram PNG via pngjs to raw white-composited 24-bit
+ * RGB pixel bytes, compresses them with zlib (/Filter /FlateDecode), and embeds
+ * them as a single image XObject on one page sized to the diagram.
  *
  * Output is PDF 1.4 with an uncompressed xref table (simplest correct form).
  */
 
+import { deflateSync } from "node:zlib";
+import { PNG } from "pngjs";
 import { RenderError } from "./renderSvg.js";
 
 export interface PdfImageOptions {
   /** PNG file bytes (as produced by rasterize.svgToPng). */
   png: Buffer;
-  /** Intrinsic pixel dimensions of the PNG. */
+  /** Intrinsic pixel dimensions of the PNG (validated against decoded PNG). */
   width: number;
   height: number;
   /** Page size in points (1/72 inch). Defaults to fitting the image 1:1 at
@@ -26,12 +24,29 @@ export interface PdfImageOptions {
   pageHeightPt?: number;
 }
 
+/**
+ * Flatten decoded RGBA pixels onto a white (#FFFFFF) background and return
+ * tightly packed 24-bit RGB bytes (width * height * 3).
+ */
+function pngToFlattenedRgb(png: Buffer): { rgb: Buffer; width: number; height: number } {
+  const decoded = PNG.sync.read(png);
+  const { width, height, data } = decoded;
+  if (width <= 0 || height <= 0) {
+    throw new RenderError(`invalid decoded PNG dimensions: ${width}x${height}`);
+  }
+  const rgb = Buffer.allocUnsafe(width * height * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    const a = data[i + 3]! / 255;
+    rgb[j] = Math.round(data[i]! * a + 255 * (1 - a));
+    rgb[j + 1] = Math.round(data[i + 1]! * a + 255 * (1 - a));
+    rgb[j + 2] = Math.round(data[i + 2]! * a + 255 * (1 - a));
+  }
+  return { rgb, width, height };
+}
+
 /** Embed an existing PNG file as the single image of a one-page PDF.
  *
- *  The PNG bytes are embedded whole as a raw (unfiltered) image stream — a
- *  PNG's IDAT chunks are already zlib-compressed and CRC-checked, so decoding
- *  them back to RGBA just to re-deflate would be wasted work. Throws RenderError
- *  on invalid dimensions or a non-PNG buffer.
+ *  Throws RenderError on invalid dimensions, corrupt PNG data, or a non-PNG buffer.
  */
 export function buildImagePdf(image: PdfImageOptions): Buffer {
   const { png, width, height } = image;
@@ -44,22 +59,31 @@ export function buildImagePdf(image: PdfImageOptions): Buffer {
     throw new RenderError("pdf export expects PNG file bytes, got a non-PNG buffer");
   }
 
-  const pageWidthPt = image.pageWidthPt ?? (width * 72) / 96;
-  const pageHeightPt = image.pageHeightPt ?? (height * 72) / 96;
+  let rgbData: { rgb: Buffer; width: number; height: number };
+  try {
+    rgbData = pngToFlattenedRgb(png);
+  } catch (err) {
+    if (err instanceof RenderError) throw err;
+    throw new RenderError(`failed to decode PNG for PDF export: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
-  const objects: (string | Buffer)[] = [];
-  const offsets: number[] = [0]; // offsets[n] = byte offset of object n+1
+  // Always match /Width and /Height to the decoded pixel buffer so readers
+  // never interpret mismatched dimensions as a blank or skewed image.
+  const imgWidth = rgbData.width;
+  const imgHeight = rgbData.height;
+  const compressed = deflateSync(rgbData.rgb);
+
+  const pageWidthPt = image.pageWidthPt ?? (imgWidth * 72) / 96;
+  const pageHeightPt = image.pageHeightPt ?? (imgHeight * 72) / 96;
+
+  const objects: Buffer[] = [];
+  const offsets: number[] = [0]; // offsets[n] = byte offset of object n (1-based)
   let cursor = 0;
 
   const push = (chunk: string | Buffer): void => {
-    if (typeof chunk === "string") {
-      const bytes = Buffer.from(chunk, "binary");
-      objects.push(bytes);
-      cursor += bytes.length;
-    } else {
-      objects.push(chunk);
-      cursor += chunk.length;
-    }
+    const bytes = typeof chunk === "string" ? Buffer.from(chunk, "binary") : chunk;
+    objects.push(bytes);
+    cursor += bytes.length;
   };
 
   const startObject = (n: number): void => {
@@ -69,13 +93,13 @@ export function buildImagePdf(image: PdfImageOptions): Buffer {
 
   push("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
 
-  // Object 1: image XObject wrapping the PNG bytes as a raw stream.
+  // Object 1: image XObject containing zlib-compressed 24-bit DeviceRGB pixels.
   startObject(1);
   push(
-    `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} ` +
-      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${png.length} >>\nstream\n`,
+    `<< /Type /XObject /Subtype /Image /Width ${imgWidth} /Height ${imgHeight} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`,
   );
-  push(png);
+  push(compressed);
   push("\nendstream\nendobj\n");
 
   // Object 2: page contents — draw the image full-page.
@@ -110,5 +134,5 @@ export function buildImagePdf(image: PdfImageOptions): Buffer {
   push(xref);
   push(`trailer\n<< /Size 6 /Root 5 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
 
-  return Buffer.concat(objects.map((o) => (typeof o === "string" ? Buffer.from(o, "binary") : o)));
+  return Buffer.concat(objects);
 }

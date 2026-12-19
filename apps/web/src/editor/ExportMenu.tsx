@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FileImage, FileText, Image } from 'lucide-react';
-import { documentToMermaid, type DiagramDocument } from '@smart-diagram/shared';
+import { ChevronDown, FileImage, FileJson, FileText, Image } from 'lucide-react';
+import {
+  documentToMermaid,
+  type DiagramDocument,
+  type RevisionSummary,
+} from '@smart-diagram/shared';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
 import * as api from '../api/client';
 
@@ -8,29 +12,44 @@ interface ExportMenuProps {
   /** Getter so the live canvas SVG is read at click time, not render time. */
   getSvg: () => SVGSVGElement | null;
   filename: string;
-  /** When set, export goes through the server endpoint (PRD §8) instead of the
-   *  client-side renderer. The client-side path remains the fallback for
-   *  diagrams that are not in the API (e.g. the demo route). */
+  /** When set, export goes through the server endpoint (PRD §8). */
   diagramId?: string;
-  /** The live canonical document, when known. Required for the Mermaid export,
-   *  which serialises semantics rather than pixels (PRD FR-16). */
+  /** The live canonical document (for Mermaid / JSON / groups). */
   getDocument?: () => DiagramDocument | null;
+  /** Currently selected node's groupId (pre-populates scope selector if desired). */
+  selectedGroupId?: string;
+}
+
+function sanitizePart(value: string): string {
+  return value.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'diagram';
 }
 
 /**
- * Export dropdown for the editor top bar (PRD FR-08: SVG, PNG 1x/2x/3x, PDF).
- * Prefers the server export endpoint (deterministic renderer, works for every
- * format); falls back to the client-side canvas export when the diagram has no
- * API row, so the demo route still exports something.
+ * Export dropdown for the editor top bar (PRD FR-08 / UX-15).
+ * Supports SVG, PNG (1x/2x/3x), PDF, JSON, and Mermaid (.mmd) with scope
+ * (full diagram vs group), revision selector, and legend toggle.
  */
-export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportMenuProps) {
+export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedGroupId }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scopeGroupId, setScopeGroupId] = useState<string>('');
+  const [includeLegend, setIncludeLegend] = useState(true);
+  const [revisionId, setRevisionId] = useState<string>('');
+  const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
   const ref = useRef<HTMLDivElement>(null);
+
+  const doc = getDocument?.() ?? null;
+  const groups = doc?.groups ?? [];
 
   useEffect(() => {
     if (!open) return;
+    if (diagramId) {
+      void api
+        .listRevisions(diagramId)
+        .then(setRevisions)
+        .catch(() => setRevisions([]));
+    }
     const onPointerDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -43,7 +62,23 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportM
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, diagramId]);
+
+  // Clear stale group selection if the selected group no longer exists.
+  useEffect(() => {
+    if (scopeGroupId && !groups.some((g) => g.id === scopeGroupId)) {
+      setScopeGroupId('');
+    }
+  }, [groups, scopeGroupId]);
+
+  const buildDownloadName = (ext: string, suffix = ''): string => {
+    const base = sanitizePart(filename);
+    const group = groups.find((g) => g.id === scopeGroupId);
+    const groupPart = group ? `-${sanitizePart(group.label)}` : '';
+    const rev = revisions.find((r) => r.id === revisionId);
+    const revPart = rev ? `-v${rev.revisionNo ?? rev.id.slice(0, 6)}` : '';
+    return `${base}${groupPart}${revPart}${suffix}.${ext}`;
+  };
 
   const run = async (label: string, fn: () => Promise<void> | void) => {
     setBusy(label);
@@ -58,8 +93,12 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportM
     }
   };
 
-  /** Server export when a diagram id is known; client-side canvas export
-   *  otherwise (demo route has no API row). */
+  const exportOptions = () => ({
+    ...(revisionId ? { revisionId } : {}),
+    ...(scopeGroupId ? { groupId: scopeGroupId } : {}),
+    includeLegend,
+  });
+
   const exportVia = async (
     format: 'svg' | 'png' | 'pdf',
     scale: 1 | 2 | 3,
@@ -71,25 +110,43 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportM
       clientFn();
       return;
     }
-    await api.downloadExport(diagramId, { format, scale });
+    const suffix = format === 'png' ? `@${scale}x` : '';
+    await api.downloadExport(
+      diagramId,
+      { format, scale, ...exportOptions() },
+      buildDownloadName(format, suffix),
+    );
   };
 
-  /** Mermaid text export is a semantic serialisation, not a pixel one, so it
-   *  always comes from the live document (FR-16). Loss warnings are surfaced
-   *  inline rather than silently dropped. */
+  const exportJson = async (): Promise<void> => {
+    if (diagramId) {
+      await api.downloadJsonExport(diagramId, exportOptions(), buildDownloadName('json'));
+      return;
+    }
+    const live = getDocument?.();
+    if (!live) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+    const blob = new Blob([JSON.stringify(live, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = buildDownloadName('json');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const exportMermaid = (): void => {
-    const doc = getDocument?.();
-    if (!doc) throw new Error('Nothing to export yet — open a diagram with a saved document.');
-    const { text, warnings } = documentToMermaid(doc);
+    const live = getDocument?.();
+    if (!live) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+    const { text, warnings } = documentToMermaid(live);
     const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${filename}.mmd`;
+    a.download = buildDownloadName('mmd');
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     if (warnings.length > 0) {
-      setError(`Mermaid export dropped ${warnings.length} semantic field(s) — see the import/export note in the docs.`);
+      setError(`Mermaid export noted ${warnings.length} semantic warning(s) — JSON preserves full fidelity.`);
     }
   };
 
@@ -99,6 +156,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportM
     { label: 'PNG · 2x', icon: Image, action: () => exportVia('png', 2, () => exportPng(getSvg()!, filename, 2)) },
     { label: 'PNG · 3x', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
     { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 2, () => exportPdf(getSvg()!, filename)) },
+    { label: 'JSON (.json)', icon: FileJson, action: exportJson },
     { label: 'Mermaid (.mmd)', icon: FileText, action: exportMermaid },
   ];
 
@@ -107,32 +165,104 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument }: ExportM
       <button
         onClick={() => setOpen((o) => !o)}
         disabled={busy !== null}
+        aria-haspopup="menu"
+        aria-expanded={open}
         className="text-sm px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-50"
         title="Export diagram"
       >
-        {busy ? busy : (
+        {busy ? (
+          busy
+        ) : (
           <>
             <FileImage className="w-4 h-4" /> Export <ChevronDown className="w-3.5 h-3.5" />
           </>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 w-44 bg-white rounded-lg border border-slate-200 shadow-lg py-1 z-50">
+        <div
+          role="menu"
+          aria-label="Export options"
+          className="absolute right-0 top-full mt-1 w-64 bg-white rounded-xl border border-slate-200 shadow-lg py-2 z-50"
+        >
+          <div className="px-3 pb-2 mb-1 border-b border-slate-100 space-y-2 text-xs">
+            <label className="block text-slate-600">
+              <span className="font-medium block mb-0.5">Scope</span>
+              <select
+                aria-label="Export scope"
+                value={scopeGroupId}
+                onChange={(e) => setScopeGroupId(e.target.value)}
+                className="w-full rounded border border-slate-200 px-2 py-1 bg-white text-slate-800"
+              >
+                <option value="">Full diagram</option>
+                {selectedGroupId && groups.some((g) => g.id === selectedGroupId) && (
+                  <option value={selectedGroupId}>
+                    Selected group: {groups.find((g) => g.id === selectedGroupId)?.label}
+                  </option>
+                )}
+                {groups
+                  .filter((g) => g.id !== selectedGroupId)
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      Group: {g.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {revisions.length > 0 && (
+              <label className="block text-slate-600">
+                <span className="font-medium block mb-0.5">Revision</span>
+                <select
+                  aria-label="Export revision"
+                  value={revisionId}
+                  onChange={(e) => setRevisionId(e.target.value)}
+                  className="w-full rounded border border-slate-200 px-2 py-1 bg-white text-slate-800"
+                >
+                  <option value="">Current revision</option>
+                  {revisions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      v{r.revisionNo ?? r.id.slice(0, 6)} · {r.changeSummary ?? 'edit'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeLegend}
+                onChange={(e) => setIncludeLegend(e.target.checked)}
+                className="accent-blue-600"
+              />
+              Include legend
+            </label>
+          </div>
           {items.map((item) => (
             <button
               key={item.label}
-              onClick={() => run(item.label, item.action)}
+              role="menuitem"
+              onClick={() => void run(item.label, item.action)}
               className="w-full text-left px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"
             >
-              <item.icon className="w-4 h-4 text-slate-400" />
+              <item.icon className="w-4 h-4 text-slate-600" />
               {item.label}
             </button>
           ))}
         </div>
       )}
       {error && (
-        <div className="absolute right-0 top-full mt-1 w-64 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg px-3 py-2 z-50">
-          Export failed: {error}
+        <div
+          role="alert"
+          className="absolute right-0 top-full mt-1 w-72 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-lg px-3 py-2 z-50 flex items-start gap-2"
+        >
+          <span className="flex-1">{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss export notice"
+            className="text-amber-800 hover:underline shrink-0"
+          >
+            Dismiss
+          </button>
         </div>
       )}
     </div>

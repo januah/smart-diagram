@@ -52,9 +52,11 @@ body {
   white-space: pre;
   tab-size: 2;
 }
-.sd-json .k { color: #7c3aed; }
+.sd-json .k { color: #6d28d9; }
 .sd-json .s { color: #15803d; }
 .sd-json .n { color: #b45309; }
+.sd-json .b { color: #0369a1; }
+.sd-json .p { color: #475569; }
 
 /* Scrollbars (subtle, light) */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -71,6 +73,11 @@ body {
 }
 @keyframes sd-edge-flow {
   to { stroke-dashoffset: -14; }
+}
+.sd-reduced-motion .sd-playback-edge path,
+.sd-reduced-motion .sd-playback-edge {
+  animation: none !important;
+  stroke-dasharray: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .sd-playback-edge path {

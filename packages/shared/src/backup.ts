@@ -4,21 +4,17 @@ import type { ProjectSummary } from "./types.js";
  * Backup envelope format (PRD §8: "Provide export/import backup and
  * clear/delete controls").
  *
- * A backup is a single JSON document: the projects table, every diagram row,
- * every revision (full append-only history) and the attachment metadata rows.
- * Attachment blobs are NOT embedded — the manifest records enough to re-upload
- * them (filename, mime type, byte size) and the restore endpoint rewrites
- * storage keys on import.
- *
- * The format is deliberately schema-versioned and forward-compatible: unknown
- * top-level fields must be ignored on read, and `backupVersion` bumps only on
- * breaking changes.
+ * v2 embeds attachment file payloads as base64 strings with SHA-256 digests so
+ * backups are portable across clean instances and devices (UX-06). v1 manifests
+ * without embedded payloads remain accepted on restore for backwards
+ * compatibility, and missing blobs are reported explicitly in RestoreReport.
  */
 
 export const BACKUP_FORMAT = "smart-diagram-backup" as const;
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+export const MAX_SUPPORTED_BACKUP_VERSION = 2;
 
-/** One attachment blob referenced by a revision's document. */
+/** One attachment record (plus optional embedded blob payload in v2). */
 export interface BackupAttachment {
   id: string;
   projectId: string;
@@ -26,6 +22,11 @@ export interface BackupAttachment {
   mimeType: string;
   byteSize: number;
   storageKey: string;
+  sha256?: string | null;
+  /** Base64-encoded file bytes (present in v2 backups when the file exists on disk). */
+  contentBase64?: string | null;
+  /** True when the file was already missing on disk at backup time. */
+  blobMissing?: boolean;
   createdAt: string;
 }
 
@@ -58,7 +59,7 @@ export interface BackupDiagram {
 export interface BackupEnvelope {
   /** Format discriminator — always "smart-diagram-backup". */
   format: typeof BACKUP_FORMAT;
-  /** Envelope version; the only field that may change incompatibly. */
+  /** Envelope version (1 = manifest only, 2 = portable with embedded blobs). */
   backupVersion: number;
   /** ISO timestamp when the backup was taken. */
   createdAt: string;
@@ -67,7 +68,7 @@ export interface BackupEnvelope {
   projects: ProjectSummary[];
   diagrams: BackupDiagram[];
   revisions: BackupRevision[];
-  /** Attachment metadata manifest; blobs are re-supplied on restore. */
+  /** Attachment manifest and (in v2) base64-encoded file payloads. */
   attachments: BackupAttachment[];
 }
 
@@ -77,6 +78,10 @@ export interface RestoreReport {
   diagramsInserted: number;
   revisionsInserted: number;
   attachmentsInserted: number;
+  /** Number of attachment file payloads restored to disk. */
+  blobsRestored?: number;
+  /** Attachment ids whose file payload was absent from the backup and missing on disk. */
+  missingBlobs?: string[];
   /** Ids that already existed in the database and were left untouched. */
   skippedExisting: string[];
 }

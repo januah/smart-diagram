@@ -11,6 +11,7 @@
  * rows instead of duplicating them.
  */
 
+import "../src/db/config.js";
 import type { PoolClient } from "pg";
 import { seedDiagrams, seedDocuments, seedProjects } from "@smart-diagram/shared";
 import { closePool, getPool, runMigrations } from "../src/db/index.js";

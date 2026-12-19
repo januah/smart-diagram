@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ExternalLink, MousePointerClick, X } from 'lucide-react';
-import type { DiagramDocument } from '@smart-diagram/shared';
+import { AlertTriangle, ExternalLink, MousePointerClick, Trash2, X } from 'lucide-react';
+import type { DiagramDocument, DocumentEdge } from '@smart-diagram/shared';
 import { searchIcons, type IconDefinition } from '@smart-diagram/shared';
 import { IconGlyph } from '../components/IconGlyph';
 
@@ -9,18 +9,16 @@ export interface InspectorNode {
   label: string;
   subtitle?: string;
   kind: string;
+  shape?: string;
+  color?: string;
+  notes?: string;
   groupId?: string;
   groupLabel?: string;
-  /** FR-15 icon library id, when the node carries one. */
   icon?: string;
-  /** Whether the node has a user-pinned position (layout pin). */
   pinned: boolean;
   position: { x: number; y: number } | null;
-  /** FR-13: resolved id of the linked sub-diagram, when the node has one. */
   linkedDiagramId?: string;
-  /** FR-13: display name of the linked diagram (resolved against the store). */
   linkedDiagramName?: string;
-  /** FR-13: true when the node declares a link that cannot be resolved. */
   brokenLink?: boolean;
 }
 
@@ -30,46 +28,75 @@ export interface InspectorGroupOption {
 }
 
 export interface InspectorPanelProps {
-  /** The node selected on the canvas, or null when nothing is selected. */
   node: InspectorNode | null;
-  /** Groups available for re-parenting the selected node. */
+  edge?: DocumentEdge | null;
   groups: InspectorGroupOption[];
-  /** Commit a label/subtitle/group/icon edit to the live document. */
-  onEdit: (nodeId: string, patch: { label?: string; subtitle?: string; groupId?: string | null; icon?: string | null }) => void;
-  /** The live document, for warnings/assumptions (may be null). */
+  onEdit: (
+    nodeId: string,
+    patch: {
+      label?: string;
+      subtitle?: string;
+      groupId?: string | null;
+      icon?: string | null;
+      shape?: string | null;
+      color?: string | null;
+      notes?: string | null;
+    },
+  ) => void;
+  onEditEdge?: (
+    edgeId: string,
+    patch: { label?: string; directed?: boolean; style?: 'solid' | 'dashed' | 'dotted' },
+  ) => void;
+  onDeleteEdge?: (edgeId: string) => void;
   document: DiagramDocument | null;
-  /** FR-13: open the linked sub-diagram (drill-down). */
   onOpenLinked?: (nodeId: string, linkedDiagramId: string) => void;
 }
 
 /**
- * Right panel: selection inspector, layers/group tree, assumptions & warnings
- * (PRD §4.1, FR-05). Fields write through to the live document via onEdit,
- * which saves a new revision (PRD FR-09).
+ * Right panel: selection inspector (nodes & edges), layers/group tree,
+ * assumptions & warnings (PRD §4.1, FR-05, UX-18, UX-19).
  */
-export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLinked }: InspectorPanelProps) {
+export function InspectorPanel({
+  node,
+  edge,
+  groups,
+  onEdit,
+  onEditEdge,
+  onDeleteEdge,
+  document: doc,
+  onOpenLinked,
+}: InspectorPanelProps) {
   const [tab, setTab] = useState<'inspector' | 'layers'>('inspector');
-  // Local edit buffers keyed by node id so typing doesn't fight the store.
   const [label, setLabel] = useState(node?.label ?? '');
   const [subtitle, setSubtitle] = useState(node?.subtitle ?? '');
+  const [shape, setShape] = useState(node?.shape ?? 'rounded');
+  const [color, setColor] = useState(node?.color ?? '#ffffff');
+  const [notes, setNotes] = useState(node?.notes ?? '');
   const [groupId, setGroupId] = useState<string>(node?.groupId ?? '');
-  // FR-15 icon picker state.
+  const [edgeLabel, setEdgeLabel] = useState(edge?.label ?? '');
   const [iconQuery, setIconQuery] = useState('');
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
-  // Re-sync buffers when the selection changes.
   useEffect(() => {
     setLabel(node?.label ?? '');
     setSubtitle(node?.subtitle ?? '');
+    setShape(node?.shape ?? 'rounded');
+    setColor(node?.color ?? '#ffffff');
+    setNotes(node?.notes ?? '');
     setGroupId(node?.groupId ?? '');
     setIconQuery('');
     setIconPickerOpen(false);
-  }, [node?.id, node?.label, node?.subtitle, node?.groupId, node?.icon]);
+  }, [node?.id, node?.label, node?.subtitle, node?.shape, node?.color, node?.notes, node?.groupId, node?.icon]);
+
+  useEffect(() => {
+    setEdgeLabel(edge?.label ?? '');
+  }, [edge?.id, edge?.label]);
 
   const iconMatches = iconPickerOpen ? searchIcons(iconQuery) : [];
-
   const warnings = doc?.warnings ?? [];
   const assumptions = doc?.assumptions ?? [];
+
+  const nodeLabelOf = (id: string) => doc?.nodes.find((n) => n.id === id)?.label ?? id;
 
   return (
     <aside className="bg-white border-l border-slate-200 flex flex-col h-full w-full">
@@ -83,7 +110,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
           <button
             key={key}
             onClick={() => setTab(key)}
-            className={`flex-1 py-2.5 ${tab === key ? 'text-blue-600 border-b-2 border-blue-600 font-medium' : 'text-slate-500 hover:text-slate-700'}`}
+            className={`flex-1 py-2.5 ${tab === key ? 'text-blue-700 border-b-2 border-blue-600 font-medium' : 'text-slate-600 hover:text-slate-900'}`}
           >
             {text}
           </button>
@@ -95,49 +122,89 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
           node ? (
             <>
               <div className="text-xs text-slate-600">
-                Selected: <span className="text-slate-700 font-medium">{node.label || 'unnamed'}</span>{' '}
-                <span className="text-slate-600">({node.kind})</span>
+                Selected: <span className="text-slate-900 font-medium">{node.label || 'unnamed'}</span>{' '}
+                <span>({node.kind})</span>
                 {node.pinned && (
-                  <span className="ml-1 text-[10px] text-blue-600 border border-blue-200 rounded px-1">
+                  <span className="ml-1 text-[10px] text-blue-700 border border-blue-200 rounded px-1">
                     pinned {node.position ? `${Math.round(node.position.x)},${Math.round(node.position.y)}` : ''}
                   </span>
                 )}
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-600 block mb-1" htmlFor="insp-label">
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-label">
                   Label
                 </label>
                 <input
                   id="insp-label"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  onBlur={() => onEdit(node.id, { label })}
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  onBlur={() => {
+                    // UX-19: skip no-op blur commits so history stays clean.
+                    if (label !== node.label) onEdit(node.id, { label });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-600 block mb-1" htmlFor="insp-sub">
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-sub">
                   Subtitle
                 </label>
                 <input
                   id="insp-sub"
                   value={subtitle}
                   onChange={(e) => setSubtitle(e.target.value)}
-                  onBlur={() => onEdit(node.id, { subtitle })}
-                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                  onBlur={() => {
+                    if (subtitle !== (node.subtitle ?? '')) onEdit(node.id, { subtitle });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                 />
               </div>
 
-              {/* FR-15 icon picker: local searchable library, write-through. */}
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-shape">
+                    Shape
+                  </label>
+                  <select
+                    id="insp-shape"
+                    value={shape}
+                    onChange={(e) => {
+                      setShape(e.target.value);
+                      onEdit(node.id, { shape: e.target.value });
+                    }}
+                    className="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white text-xs"
+                  >
+                    <option value="rounded">Rounded</option>
+                    <option value="rectangle">Rectangle</option>
+                    <option value="pill">Pill</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-color">
+                    Fill color
+                  </label>
+                  <input
+                    id="insp-color"
+                    type="color"
+                    value={color}
+                    onChange={(e) => {
+                      setColor(e.target.value);
+                      onEdit(node.id, { color: e.target.value });
+                    }}
+                    className="w-full h-8 rounded-lg border border-slate-300 p-0.5 bg-white"
+                  />
+                </div>
+              </div>
+
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-slate-600">Icon</label>
+                  <span className="text-xs font-medium text-slate-700">Icon</span>
                   {node.icon && (
                     <button
                       type="button"
                       onClick={() => onEdit(node.id, { icon: null })}
-                      className="text-[11px] text-slate-600 hover:text-red-500 flex items-center gap-0.5"
+                      className="text-[11px] text-slate-600 hover:text-red-600 flex items-center gap-0.5"
                       title="Remove icon"
                     >
                       <X className="w-3 h-3" /> clear
@@ -148,7 +215,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className="inline-flex items-center gap-1.5 text-xs border border-slate-200 rounded-md px-2 py-1 bg-white">
                       <IconGlyph iconId={node.icon} size={16} />
-                      <span className="font-mono text-[11px] text-slate-500">{node.icon}</span>
+                      <span className="font-mono text-[11px] text-slate-700">{node.icon}</span>
                     </span>
                   </div>
                 )}
@@ -162,7 +229,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                       aria-label="Search icons"
                       data-testid="icon-search"
                       autoFocus
-                      className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs"
+                      className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
                     />
                     <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto">
                       {iconMatches.map((ic: IconDefinition) => (
@@ -193,7 +260,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                     <button
                       type="button"
                       onClick={() => setIconPickerOpen(false)}
-                      className="text-[11px] text-slate-600 hover:text-slate-600"
+                      className="text-[11px] text-slate-600 hover:text-slate-900"
                     >
                       close
                     </button>
@@ -202,7 +269,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                   <button
                     type="button"
                     onClick={() => setIconPickerOpen(true)}
-                    className="text-xs px-2.5 py-1 rounded-md border border-slate-200 hover:border-blue-300 text-slate-600"
+                    className="text-xs px-2.5 py-1 rounded-md border border-slate-200 hover:border-blue-300 text-slate-700"
                     data-testid="open-icon-picker"
                   >
                     {node.icon ? 'Change icon…' : 'Choose icon…'}
@@ -211,7 +278,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
               </div>
 
               <div>
-                <label className="text-xs font-medium text-slate-600 block mb-1" htmlFor="insp-group">
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-group">
                   Group
                 </label>
                 <select
@@ -221,7 +288,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                     setGroupId(e.target.value);
                     onEdit(node.id, { groupId: e.target.value || null });
                   }}
-                  className="w-full rounded-lg border border-slate-200 px-2 py-1.5 bg-white"
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white"
                 >
                   <option value="">(ungrouped)</option>
                   {groups.map((g) => (
@@ -232,13 +299,28 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                 </select>
               </div>
 
-              {/* FR-13 sub-diagram drill-down (AC-07 navigation). */}
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-notes">
+                  Notes
+                </label>
+                <textarea
+                  id="insp-notes"
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onBlur={() => {
+                    if (notes !== (node.notes ?? '')) onEdit(node.id, { notes });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs resize-y"
+                />
+              </div>
+
               {node.linkedDiagramId && onOpenLinked && (
                 <div className="border border-blue-200 bg-blue-50 rounded-lg p-3 text-xs space-y-1.5">
-                  <div className="font-medium text-blue-800 flex items-center gap-1.5">
+                  <div className="font-medium text-blue-900 flex items-center gap-1.5">
                     <ExternalLink className="w-3.5 h-3.5" /> Linked diagram
                   </div>
-                  <p className="text-blue-700 truncate">
+                  <p className="text-blue-800 truncate">
                     {node.linkedDiagramName ?? node.linkedDiagramId}
                   </p>
                   <button
@@ -251,7 +333,7 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
                 </div>
               )}
               {node.brokenLink && (
-                <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-800">
+                <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900">
                   This node declares a link to a diagram that does not exist. The
                   link is kept in the document but cannot be opened.
                 </div>
@@ -259,36 +341,92 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
 
               {warnings.length > 0 && (
                 <div className="border border-amber-200 bg-amber-50 rounded-lg p-3 text-xs space-y-1.5">
-                  <div className="font-medium text-amber-800 flex items-center gap-1.5">
+                  <div className="font-medium text-amber-900 flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5" /> Warnings ({warnings.length})
                   </div>
                   {warnings.map((w, i) => (
-                    <p key={i} className="text-amber-700">
-                      {typeof w === 'string' ? w : JSON.stringify(w)}
+                    <p key={i} className="text-amber-800">
+                      {typeof w === 'string' ? w : w.message}
                     </p>
                   ))}
                 </div>
               )}
 
               {assumptions.length > 0 && (
-                <div className="text-xs text-slate-500 space-y-1">
-                  <div className="font-medium text-slate-600">Assumptions</div>
+                <div className="text-xs text-slate-700 space-y-1">
+                  <div className="font-medium text-slate-800">Assumptions</div>
                   {assumptions.map((a, i) => (
-                    <p key={i}>· {typeof a === 'string' ? a : JSON.stringify(a)}</p>
+                    <p key={i}>· {typeof a === 'string' ? a : a.text}</p>
                   ))}
                 </div>
               )}
             </>
+          ) : edge && onEditEdge ? (
+            <div className="space-y-4">
+              <div className="text-xs text-slate-700">
+                Connection: <span className="font-medium">{nodeLabelOf(edge.source)}</span> →{' '}
+                <span className="font-medium">{nodeLabelOf(edge.target)}</span>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-edge-label">
+                  Edge label
+                </label>
+                <input
+                  id="insp-edge-label"
+                  value={edgeLabel}
+                  onChange={(e) => setEdgeLabel(e.target.value)}
+                  onBlur={() => {
+                    if (edgeLabel !== (edge.label ?? '')) onEditEdge(edge.id, { label: edgeLabel });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 block mb-1" htmlFor="insp-edge-style">
+                  Line style
+                </label>
+                <select
+                  id="insp-edge-style"
+                  value={edge.style ?? 'solid'}
+                  onChange={(e) =>
+                    onEditEdge(edge.id, { style: e.target.value as 'solid' | 'dashed' | 'dotted' })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 bg-white"
+                >
+                  <option value="solid">Solid</option>
+                  <option value="dashed">Dashed</option>
+                  <option value="dotted">Dotted</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={edge.directed !== false}
+                  onChange={(e) => onEditEdge(edge.id, { directed: e.target.checked })}
+                  className="accent-blue-600"
+                />
+                Directed (show arrowhead)
+              </label>
+              {onDeleteEdge && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteEdge(edge.id)}
+                  className="flex items-center gap-1.5 text-xs text-red-700 hover:underline"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete connection
+                </button>
+              )}
+            </div>
           ) : (
             <div className="text-xs text-slate-600 flex flex-col items-center gap-2 pt-8 text-center">
               <MousePointerClick className="w-6 h-6 text-slate-600" />
-              <p>Select a node on the canvas to inspect and edit it.</p>
-              <p className="text-slate-600">Drag a node to pin its position.</p>
+              <p>Select a node or connection on the canvas to inspect and edit it.</p>
+              <p>Drag a node to pin its position, or drag from a handle to connect.</p>
             </div>
           )
         ) : (
-          <div className="text-xs text-slate-500 space-y-1">
-            <p className="font-medium text-slate-600">Group tree</p>
+          <div className="text-xs text-slate-700 space-y-1">
+            <p className="font-medium text-slate-800">Group tree</p>
             {doc && doc.groups.length > 0 ? (
               <GroupTree groups={doc.groups} />
             ) : (
@@ -301,7 +439,6 @@ export function InspectorPanel({ node, groups, onEdit, document: doc, onOpenLink
   );
 }
 
-/** Renders the group hierarchy from the live document (parentId links). */
 function GroupTree({ groups }: { groups: DiagramDocument['groups'] }) {
   const byParent = new Map<string | undefined, DiagramDocument['groups'][number][]>();
   for (const g of groups) {

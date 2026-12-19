@@ -2,10 +2,12 @@ import { createWriteStream } from "node:fs";
 import { mkdir, rm, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import type { AttachmentSummary } from "@smart-diagram/shared";
 import * as store from "./attachmentsStore.js";
+import { getSettings, hasExplicitSetting } from "../ollama/settings-store.js";
+import { env } from "../env.js";
 
 /**
  * Attachment blob storage (PRD §9: treat uploads as untrusted, safe storage
@@ -92,9 +94,17 @@ export function attachmentPath(storageKey: string): string {
 }
 
 export function maxUploadBytes(): number {
+  const settings = getSettings();
+  if (
+    (hasExplicitSetting("maxUploadMb") || settings.maxUploadMb !== env.maxUploadMb) &&
+    Number.isFinite(settings.maxUploadMb) &&
+    settings.maxUploadMb > 0
+  ) {
+    return settings.maxUploadMb * 1024 * 1024;
+  }
   const raw = process.env.MAX_UPLOAD_MB;
   const parsed = raw === undefined ? Number.NaN : Number.parseInt(raw, 10);
-  const mb = Number.isFinite(parsed) && parsed > 0 ? parsed : 10; // env.ts default parity
+  const mb = Number.isFinite(parsed) && parsed > 0 ? parsed : (settings.maxUploadMb || 10);
   return mb * 1024 * 1024;
 }
 
@@ -119,6 +129,7 @@ export async function saveAttachment(projectId: string, file: MultipartFile): Pr
   if (!isSafeFilename(projectId)) {
     throw new UnsupportedFileError(`unsafe project id: ${JSON.stringify(projectId)}`);
   }
+  const sha256 = createHash("sha256").update(file.bytes).digest("hex");
   const relKey = path.posix.join(projectId, storageFileName()); // POSIX separators inside the DB
   const target = attachmentPath(relKey);
   await mkdir(path.dirname(target), { recursive: true });
@@ -130,6 +141,7 @@ export async function saveAttachment(projectId: string, file: MultipartFile): Pr
     filename: file.originalFilename,
     mimeType: file.mimeType,
     byteSize: file.bytes.length,
+    sha256,
     storageKey: relKey,
   });
 }

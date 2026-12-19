@@ -16,7 +16,7 @@ import { Router, type Request, type Response, type RequestHandler } from "expres
 import { listModels } from "../ollama/client.js";
 import { getCachedProbe, probeModel } from "../ollama/probe.js";
 import { getSettings, patchSettings } from "../ollama/settings-store.js";
-import { env } from "../env.js";
+import { env, normalizeLlmBaseUrl } from "../env.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 import type { OllamaModelDetail } from "@smart-diagram/shared";
 
@@ -81,18 +81,39 @@ both("get", "/ollama/models", handleModels);
 
 both("post", "/ollama/test", async (req, res) => {
   try {
-    const url = new URL(req.body?.ollamaUrl);
+    const raw = typeof req.body?.ollamaUrl === "string" ? req.body.ollamaUrl.trim() : "";
+    const normalized = raw.startsWith("//") ? `https:${raw}` : raw;
+    const url = new URL(normalized);
     const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-    if ((!local && url.origin !== new URL(env.ollamaUrl).origin) ||
-        !["http:", "https:"].includes(url.protocol) || url.username || url.password ||
-        url.pathname !== "/" || url.search || url.hash) {
-      res.status(400).json({error:{code:"invalid_url", message:"Use a local Ollama server."}});
+    const envUrl = new URL(env.ollamaUrl);
+    const llmUrl = env.llmBaseUrl ? new URL(env.llmBaseUrl) : null;
+    const configuredOrigin =
+      url.origin === envUrl.origin || (llmUrl !== null && url.origin === llmUrl.origin);
+    const cleanPath = url.pathname.replace(/\/+$/, "");
+    const allowedPath =
+      cleanPath === "" ||
+      cleanPath === "/" ||
+      cleanPath === "/v1" ||
+      (configuredOrigin &&
+        (cleanPath === normalizeLlmBaseUrl(url.href).replace(url.origin, "") ||
+          /^\/v1(\/chat\/completions|\/models)?$/i.test(cleanPath)));
+    if (
+      (!local && !configuredOrigin) ||
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      !allowedPath ||
+      url.search ||
+      url.hash
+    ) {
+      res.status(400).json({ error: { code: "invalid_url", message: "Use a local Ollama server or the configured LLM endpoint." } });
       return;
     }
-    const {models} = await listModels(url.origin);
-    res.json({count: models.length});
+    const targetBase = normalizeLlmBaseUrl(url.href);
+    const { models } = await listModels(targetBase || url.origin);
+    res.json({ count: models.length });
   } catch {
-    res.status(503).json({error:{code:"unavailable", message:"Check the server address and port."}});
+    res.status(503).json({ error: { code: "unavailable", message: "Check the server address and port." } });
   }
 });
 

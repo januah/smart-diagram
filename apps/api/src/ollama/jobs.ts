@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { diagramDocumentSchema } from "@smart-diagram/shared";
+import { diagramDocumentSchema, type PromptAttachment } from "@smart-diagram/shared";
 import type {
   GenerationJobDetail,
   GenerationJobStage,
@@ -42,6 +42,8 @@ export interface EnqueueInput {
   /** Attachment ids referenced by this request (PRD §8). Persisted onto the
    *  generated document so the attachment reference policy can protect them. */
   attachmentIds?: string[];
+  /** Resolved UTF-8 attachment contents passed as untrusted reference data. */
+  attachments?: PromptAttachment[];
 }
 
 interface InternalJob {
@@ -230,6 +232,7 @@ async function runJob(jobId: string): Promise<void> {
     instruction: payload.instruction,
     selectedIds: payload.selectedIds,
     contextDocument: payload.contextDocument,
+    attachments: payload.attachments,
   };
 
   setStage(internal, "probing_model", "running");

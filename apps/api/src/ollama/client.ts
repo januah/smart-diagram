@@ -1,13 +1,17 @@
 /**
- * Ollama HTTP client (PRD §6).
+ * LLM HTTP client facade (PRD §6).
  *
- * Fetch-based, no external deps. Loopback URL by default; the URL comes from
- * env.ollamaUrl / the settings store and is never taken from an arbitrary
- * request field. No cloud fallback exists anywhere in this module.
+ * Defaults to native Ollama at `env.ollamaUrl`. When Option B is configured
+ * (`LLM_PROVIDER=openai-compat` or `LLM_BASE_URL` in `.env`), delegates to
+ * `./openaiCompat.ts` while keeping the exact same exported interface so
+ * callers (jobs, probe, routes) and mocks remain unchanged.
+ *
+ * Fetch-based, no external deps. API keys stay server-side in `.env`.
  */
 
 import { env } from "../env.js";
 import type { OllamaModelInfo } from "@smart-diagram/shared";
+import { isOpenAiCompatEnabled, openAiChat, openAiListModels } from "./openaiCompat.js";
 
 /** Thrown when a request is aborted via its AbortSignal (user cancel / timeout). */
 export class OllamaAbortError extends Error {
@@ -17,7 +21,7 @@ export class OllamaAbortError extends Error {
   }
 }
 
-/** Thrown when Ollama responds with a non-2xx status. */
+/** Thrown when Ollama/LLM API responds with a non-2xx status. */
 export class OllamaHttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -40,9 +44,9 @@ export interface ChatCallbacks {
 export interface ChatOptions extends ChatCallbacks {
   model: string;
   messages: ChatMessage[];
-  /** Optional per-request Ollama URL override (settings store); defaults to env.ollamaUrl. */
+  /** Optional per-request Ollama/LLM base URL override (settings store); defaults to env.ollamaUrl. */
   settingsOllamaUrl?: string;
-  /** JSON Schema (or bare schema object) for structured output; passed as Ollama `format`. */
+  /** JSON Schema (or bare schema object) for structured output; passed as Ollama `format` or OpenAI `response_format`. */
   format?: unknown;
   temperature?: number;
   numCtx?: number;
@@ -74,6 +78,21 @@ function signalError(err: unknown): OllamaAbortError | undefined {
   return undefined;
 }
 
+/** Pure helper: buffer NDJSON lines across arbitrary TCP chunk boundaries. */
+export function consumeNdjsonChunk(
+  prevBuffer: string,
+  chunkText: string,
+  flush: boolean,
+): { lines: string[]; rest: string } {
+  const combined = prevBuffer + chunkText;
+  const parts = combined.split(/\r?\n/);
+  if (flush) {
+    return { lines: parts, rest: "" };
+  }
+  const rest = parts.pop() ?? "";
+  return { lines: parts, rest };
+}
+
 /** Resolve the base Ollama URL for a request; settings store may override env. */
 export function ollamaBaseUrl(settingsOllamaUrl?: string): string {
   return trimBase(settingsOllamaUrl && settingsOllamaUrl.trim() !== "" ? settingsOllamaUrl : env.ollamaUrl);
@@ -82,12 +101,15 @@ export function ollamaBaseUrl(settingsOllamaUrl?: string): string {
 /**
  * POST /api/chat (streaming enabled for UX-16; PRD §6.2).
  *
- * Emits each text token via opts.onTextChunk as it arrives, then accumulates
- * for the final result. The caller is responsible for JSON parsing/validation —
- * the client treats content as untrusted data only.
+ * Delegates to the OpenAI-compatible adapter when enabled; otherwise uses
+ * native Ollama NDJSON streaming with a proper cross-chunk line buffer.
  */
 export async function chat(opts: ChatOptions): Promise<ChatResult> {
   const base = ollamaBaseUrl(opts.settingsOllamaUrl);
+  if (isOpenAiCompatEnabled(base)) {
+    return openAiChat({ ...opts, settingsOllamaUrl: base });
+  }
+
   const controller = new AbortController();
   const timeoutMs = opts.timeoutMs ?? env.ollamaTimeoutMs;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -121,9 +143,10 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
       throw new OllamaHttpError(res.status, `ollama returned ${res.status}: ${body.slice(0, 300)}`);
     }
 
-    // Streaming response: read line-by-line, accumulate content.
+    // Streaming NDJSON response: buffer incomplete trailing lines across chunks.
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
+    let lineBuffer = "";
     let content = "";
     let done = false;
     let doneReason: string | undefined;
@@ -131,51 +154,50 @@ export async function chat(opts: ChatOptions): Promise<ChatResult> {
     let evalCount: number | undefined;
     let totalDuration: number | undefined;
 
+    const processLine = (line: string): void => {
+      const trimmed = line.trim();
+      if (trimmed === "") return;
+
+      let chunk: {
+        message?: { content?: string };
+        done?: boolean;
+        done_reason?: string;
+        prompt_eval_count?: number;
+        eval_count?: number;
+        total_duration?: number;
+      };
+      try {
+        chunk = JSON.parse(trimmed);
+      } catch {
+        // Skip malformed lines.
+        return;
+      }
+
+      if (chunk.message?.content) {
+        const textChunk = chunk.message.content;
+        content += textChunk;
+        opts.onTextChunk?.(textChunk);
+      }
+
+      if (chunk.done) {
+        done = true;
+        doneReason = chunk.done_reason;
+        promptEvalCount = chunk.prompt_eval_count;
+        evalCount = chunk.eval_count;
+        totalDuration = chunk.total_duration;
+      }
+    };
+
     while (!done) {
       const { value, done: readDone } = await reader.read();
-      if (readDone) {
-        done = true;
-        break;
-      }
-
-      const text = decoder.decode(value, { stream: true });
-      // Each line is a JSON object from the streaming response.
-      const lines = text.split("\n");
+      const text = readDone ? decoder.decode() : decoder.decode(value, { stream: true });
+      const { lines, rest } = consumeNdjsonChunk(lineBuffer, text, readDone);
+      lineBuffer = rest;
       for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed === "") continue;
-
-        let chunk: {
-          message?: { content?: string };
-          done?: boolean;
-          done_reason?: string;
-          prompt_eval_count?: number;
-          eval_count?: number;
-          total_duration?: number;
-        };
-        try {
-          chunk = JSON.parse(trimmed);
-        } catch {
-          // Skip malformed lines.
-          continue;
-        }
-
-        // Emit text chunk if available (UX-16: Live Preview).
-        if (chunk.message?.content) {
-          const textChunk = chunk.message.content;
-          content += textChunk;
-          opts.onTextChunk?.(textChunk);
-        }
-
-        // Capture terminal metadata.
-        if (chunk.done) {
-          done = true;
-          doneReason = chunk.done_reason;
-          promptEvalCount = chunk.prompt_eval_count;
-          evalCount = chunk.eval_count;
-          totalDuration = chunk.total_duration;
-        }
+        processLine(line);
+        if (done) break;
       }
+      if (readDone) break;
     }
 
     if (content === "") {
@@ -207,9 +229,13 @@ export interface TagsResult {
   models: OllamaModelInfo[];
 }
 
-/** GET /api/tags — list installed models only (PRD §6). Never auto-downloads. */
+/** GET /api/tags (Ollama) or GET /models (OpenAI-compatible). Never auto-downloads. */
 export async function listModels(baseUrl?: string, timeoutMs = 5_000, signal?: AbortSignal): Promise<TagsResult> {
   const base = trimBase(baseUrl ?? env.ollamaUrl);
+  if (isOpenAiCompatEnabled(base)) {
+    return openAiListModels(base, timeoutMs, signal);
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = (): void => controller.abort();
@@ -244,6 +270,10 @@ export async function showModel(
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const base = trimBase(baseUrl ?? env.ollamaUrl);
+  if (isOpenAiCompatEnabled(base)) {
+    return { model, provider: "openai-compat", baseUrl: base };
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = (): void => controller.abort();

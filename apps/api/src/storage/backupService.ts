@@ -2,12 +2,15 @@
  * Backup / restore / clear (PRD §8: "Provide export/import backup and
  * clear/delete controls"; §220: consistent backup + restore + validation).
  *
- * The backup envelope is defined in packages/shared (backup.ts) so the web
- * client can validate it too. This service reads and writes PostgreSQL only;
- * attachment blobs stay on disk and are never embedded in the envelope.
+ * v2 backups embed attachment blobs as base64 with SHA-256 verification so a
+ * restore on a clean instance reproduces both database rows and files on disk
+ * (UX-06). v1 manifests without embedded blobs remain accepted for backwards
+ * compatibility; missing blobs are reported explicitly in RestoreReport.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import type {
   BackupAttachment,
   BackupDiagram,
@@ -16,10 +19,17 @@ import type {
   ClearReport,
   RestoreReport,
 } from "@smart-diagram/shared";
-import { validateDiagramDocument } from "@smart-diagram/shared";
+import {
+  BACKUP_VERSION,
+  MAX_SUPPORTED_BACKUP_VERSION,
+  validateDiagramDocument,
+} from "@smart-diagram/shared";
 import { getPool, withTransaction } from "../db/pool.js";
+import { attachmentPath, fileExists, isSafeFilename } from "./attachmentFiles.js";
+import { ensureAttachmentsSchema } from "./attachmentsStore.js";
 
 const APP_VERSION = "0.1.0";
+const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
 export class BackupFormatError extends Error {
   constructor(message: string) {
@@ -34,14 +44,11 @@ function iso(value: unknown): string {
 }
 
 /**
- * Snapshot the entire app dataset into the backup envelope.
- *
- * Consistency: every read runs inside a single transaction with REPEATABLE READ
- * isolation (Postgres default for an explicit transaction), so the snapshot
- * cannot interleave with concurrent writes. Rows are read in dependency order;
- * timestamps are preserved verbatim so a restore reproduces the same history.
+ * Snapshot the entire app dataset (plus attachment blobs on disk) into a v2
+ * backup envelope.
  */
 export async function createBackup(): Promise<BackupEnvelope> {
+  await ensureAttachmentsSchema();
   const pool = getPool();
 
   const projects = (
@@ -122,32 +129,55 @@ export async function createBackup(): Promise<BackupEnvelope> {
     createdAt: iso(row.created_at),
   })) satisfies BackupRevision[];
 
-  const attachments = (
+  const attachmentRows = (
     await pool.query<{
       id: string;
       project_id: string;
       filename: string;
       mime_type: string;
       byte_size: string | number;
+      sha256: string | null;
       storage_key: string;
       created_at: Date;
     }>(
-      `SELECT id, project_id, filename, mime_type, byte_size, storage_key, created_at
+      `SELECT id, project_id, filename, mime_type, byte_size, sha256, storage_key, created_at
        FROM attachments ORDER BY created_at`,
     )
-  ).rows.map((row) => ({
-    id: row.id,
-    projectId: row.project_id,
-    filename: row.filename,
-    mimeType: row.mime_type,
-    byteSize: Number(row.byte_size),
-    storageKey: row.storage_key,
-    createdAt: iso(row.created_at),
-  })) satisfies BackupAttachment[];
+  ).rows;
+
+  const attachments: BackupAttachment[] = [];
+  for (const row of attachmentRows) {
+    let contentBase64: string | null = null;
+    let sha256: string | null = row.sha256 ?? null;
+    let blobMissing = false;
+    try {
+      const bytes = await readFile(attachmentPath(row.storage_key));
+      sha256 = sha256 ?? createHash("sha256").update(bytes).digest("hex");
+      contentBase64 = bytes.toString("base64");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+        blobMissing = true;
+      } else {
+        throw err;
+      }
+    }
+    attachments.push({
+      id: row.id,
+      projectId: row.project_id,
+      filename: row.filename,
+      mimeType: row.mime_type,
+      byteSize: Number(row.byte_size),
+      storageKey: row.storage_key,
+      sha256,
+      contentBase64,
+      ...(blobMissing ? { blobMissing: true } : {}),
+      createdAt: iso(row.created_at),
+    });
+  }
 
   return {
     format: "smart-diagram-backup",
-    backupVersion: 1,
+    backupVersion: BACKUP_VERSION,
     createdAt: new Date().toISOString(),
     appVersion: APP_VERSION,
     projects,
@@ -167,11 +197,13 @@ export function parseBackupEnvelope(raw: unknown): BackupEnvelope {
     throw new BackupFormatError('format must be "smart-diagram-backup"');
   }
   const version = envelope["backupVersion"];
-  if (typeof version !== "number" || version < 1) {
-    throw new BackupFormatError("backupVersion must be a positive number");
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) {
+    throw new BackupFormatError("backupVersion must be a positive integer");
   }
-  if (version > 1) {
-    throw new BackupFormatError(`backupVersion ${version} is newer than this API supports (1)`);
+  if (version > MAX_SUPPORTED_BACKUP_VERSION) {
+    throw new BackupFormatError(
+      `backupVersion ${version} is newer than this API supports (${MAX_SUPPORTED_BACKUP_VERSION})`,
+    );
   }
   for (const key of ["projects", "diagrams", "revisions", "attachments"] as const) {
     if (!Array.isArray(envelope[key])) {
@@ -183,22 +215,20 @@ export function parseBackupEnvelope(raw: unknown): BackupEnvelope {
 
 /**
  * Validate an attachment storage key to prevent path traversal.
- * Returns true if the key is safe, throws BackupFormatError otherwise.
  *
- * Storage keys use the format `projects/{projectId}/{filename}`, so `/` is
- * allowed. We reject `\` (Windows path separator), `:` (UNC prefix / Windows
- * drive letter), and `..` (parent traversal).
+ * Storage keys use the format `{projectId}/{filename}.bin` (POSIX separator).
+ * Rejects backslashes, colons, `..`, leading slashes, and control characters.
  */
 function validateStorageKey(storageKey: string): void {
-  // eslint-disable-next-line no-control-regex
   if (!storageKey || storageKey.length > 255) {
     throw new BackupFormatError("storage key is empty or too long");
   }
-  // Reject backslash (Windows path separator) and colon (UNC prefix / drive letter).
+  if (storageKey.startsWith("/")) {
+    throw new BackupFormatError("storage key must be relative");
+  }
   if (storageKey.includes("\\") || storageKey.includes(":")) {
     throw new BackupFormatError("storage key contains disallowed separators");
   }
-  // Reject path traversal (..) anywhere in the key.
   if (storageKey.includes("..")) {
     throw new BackupFormatError("storage key contains path traversal (..)");
   }
@@ -206,36 +236,69 @@ function validateStorageKey(storageKey: string): void {
   if (/[\x00-\x1f\x7f]/.test(storageKey)) {
     throw new BackupFormatError("storage key contains control characters");
   }
+  const segments = storageKey.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) {
+    throw new BackupFormatError("storage key contains invalid path segment");
+  }
+  try {
+    // Defense in depth: confirm resolved absolute path remains inside attachments root.
+    attachmentPath(storageKey);
+  } catch {
+    throw new BackupFormatError("storage key escapes the attachments directory");
+  }
+}
+
+function decodeAndVerifyBlob(attachment: BackupAttachment): Buffer | null {
+  if (attachment.contentBase64 === undefined || attachment.contentBase64 === null) {
+    return null;
+  }
+  if (typeof attachment.contentBase64 !== "string") {
+    throw new BackupFormatError(`attachment ${attachment.id} contentBase64 must be a string`);
+  }
+  const normalized = attachment.contentBase64.replace(/\s+/g, "");
+  if (normalized.length % 4 !== 0 || !BASE64_RE.test(normalized)) {
+    throw new BackupFormatError(`attachment ${attachment.id} contains invalid base64 payload`);
+  }
+  const decoded = Buffer.from(normalized, "base64");
+  if (decoded.length !== attachment.byteSize) {
+    throw new BackupFormatError(
+      `attachment ${attachment.id} byteSize mismatch (expected ${attachment.byteSize}, got ${decoded.length})`,
+    );
+  }
+  if (attachment.sha256) {
+    const actual = createHash("sha256").update(decoded).digest("hex");
+    if (actual.toLowerCase() !== attachment.sha256.toLowerCase()) {
+      throw new BackupFormatError(`attachment ${attachment.id} sha256 mismatch (corrupt payload)`);
+    }
+  }
+  return decoded;
 }
 
 /**
- * Restore an envelope. Every row is inserted verbatim (same ids, same
- * timestamps) so a restore reproduces the backed-up history exactly. Rows that
- * already exist by primary key are skipped, which makes restore idempotent and
- * safe to run against a database that already contains some of the data.
- *
- * Each revision's document is schema-validated before insert (PRD §220:
- * restore + validation); an invalid document aborts the whole restore with a
- * 400 rather than storing corrupt history.
+ * Restore an envelope (v1 manifest-only or v2 portable with embedded blobs).
+ * All validation (documents, storage keys, paths, base64, byte size, SHA-256)
+ * runs BEFORE writing any DB rows or disk files.
  */
 export async function restoreBackup(envelope: BackupEnvelope): Promise<RestoreReport> {
   parseBackupEnvelope(envelope);
+  await ensureAttachmentsSchema();
 
   const report: RestoreReport = {
     projectsInserted: 0,
     diagramsInserted: 0,
     revisionsInserted: 0,
     attachmentsInserted: 0,
+    blobsRestored: 0,
+    missingBlobs: [],
     skippedExisting: [],
   };
 
-  /** Bound the skip list so a large backup cannot balloon the response; the
-   *  count is exact, the list is a sample of up to 50 ids. */
+  /** Bound the skip list so a large backup cannot balloon the response. */
   const noteSkipped = (id: string): void => {
     if (report.skippedExisting.length < 50) report.skippedExisting.push(id);
   };
 
-  // Validate every document up front so nothing is written on a bad envelope.
+  // 1. Validate every document up front so nothing is written on a bad envelope.
   for (const revision of envelope.revisions) {
     const result = validateDiagramDocument(revision.document);
     if (!result.valid) {
@@ -245,16 +308,29 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<RestoreRe
     }
   }
 
-  // Validate all attachment storage keys to prevent path traversal.
+  // 2. Validate every attachment metadata row and verify any embedded blob payload.
+  const verifiedBlobs = new Map<string, Buffer>();
   for (const attachment of envelope.attachments) {
+    if (!isSafeFilename(attachment.projectId)) {
+      throw new BackupFormatError(`attachment ${attachment.id} projectId is invalid`);
+    }
+    if (!isSafeFilename(attachment.filename)) {
+      throw new BackupFormatError(`attachment ${attachment.id} filename is invalid`);
+    }
     try {
       validateStorageKey(attachment.storageKey);
     } catch (err) {
       if (err instanceof BackupFormatError) throw err;
       throw new BackupFormatError(`attachment ${attachment.id} storage key is invalid`);
     }
+    const decoded = decodeAndVerifyBlob(attachment);
+    if (decoded !== null) {
+      verifiedBlobs.set(attachment.id, decoded);
+    }
   }
 
+  // 3. Persist database rows atomically.
+  const insertedAttachmentIds = new Set<string>();
   await withTransaction(async (client) => {
     for (const project of envelope.projects) {
       const res = await client.query(
@@ -309,16 +385,49 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<RestoreRe
     }
 
     for (const attachment of envelope.attachments) {
+      const bytes = verifiedBlobs.get(attachment.id);
+      const sha256 =
+        attachment.sha256 ??
+        (bytes ? createHash("sha256").update(bytes).digest("hex") : null);
       const res = await client.query(
         `INSERT INTO attachments (id, project_id, filename, mime_type, byte_size, sha256, storage_key, created_at)
-         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (id) DO NOTHING`,
-        [attachment.id, attachment.projectId, attachment.filename, attachment.mimeType, attachment.byteSize, attachment.storageKey, attachment.createdAt],
+        [
+          attachment.id,
+          attachment.projectId,
+          attachment.filename,
+          attachment.mimeType,
+          attachment.byteSize,
+          sha256,
+          attachment.storageKey,
+          attachment.createdAt,
+        ],
       );
-      if ((res.rowCount ?? 0) > 0) report.attachmentsInserted += 1;
-      else noteSkipped(attachment.id);
+      if ((res.rowCount ?? 0) > 0) {
+        report.attachmentsInserted += 1;
+        insertedAttachmentIds.add(attachment.id);
+      } else {
+        noteSkipped(attachment.id);
+      }
     }
   });
+
+  // 4. Write verified attachment blobs to disk (or report missing payloads).
+  for (const attachment of envelope.attachments) {
+    const bytes = verifiedBlobs.get(attachment.id);
+    const exists = await fileExists(attachment.storageKey);
+    if (bytes) {
+      if (insertedAttachmentIds.has(attachment.id) || !exists) {
+        const target = attachmentPath(attachment.storageKey);
+        await mkdir(path.dirname(target), { recursive: true });
+        await writeFile(target, bytes);
+        report.blobsRestored = (report.blobsRestored ?? 0) + 1;
+      }
+    } else if (!exists) {
+      report.missingBlobs!.push(attachment.id);
+    }
+  }
 
   return report;
 }
@@ -336,8 +445,6 @@ export async function clearAllData(): Promise<ClearReport> {
     const revisions = await client.query("SELECT count(*)::int AS n FROM diagram_revisions");
     const attachments = await client.query("SELECT count(*)::int AS n FROM attachments");
 
-    // diagrams/diagram_revisions/attachments cascade from projects, but delete
-    // explicitly so a stray orphan cannot survive.
     await client.query("DELETE FROM diagram_revisions");
     await client.query("DELETE FROM attachments");
     await client.query("DELETE FROM diagrams");

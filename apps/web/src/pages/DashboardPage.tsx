@@ -28,9 +28,11 @@ const projectIcons: Record<string, { icon: typeof Network; bg: string; fg: strin
 };
 
 const kindIcons: Record<string, { icon: typeof Box; color: string }> = {
-  architecture: { icon: Box, color: 'text-violet-500' },
-  flowchart: { icon: Workflow, color: 'text-emerald-500' },
-  erd: { icon: Table2, color: 'text-amber-500' },
+  architecture: { icon: Box, color: 'text-violet-600' },
+  flowchart: { icon: Workflow, color: 'text-emerald-600' },
+  erd: { icon: Table2, color: 'text-amber-600' },
+  sequence: { icon: GitBranch, color: 'text-blue-600' },
+  bpmn: { icon: Network, color: 'text-pink-600' },
 };
 
 function formatUpdated(iso: string): string {
@@ -196,12 +198,17 @@ export function DashboardPage() {
     void runAction(() => deleteDiagram(diagram.id));
   };
 
-  const [creation, setCreation] = useState<{mode:string, template?:string, name:string} | null>(null);
-  const [target,setTarget] = useState('');
-  const openCreate = (mode:string, name='', template?:string) => {
+  const [creation, setCreation] = useState<{
+    mode: string;
+    template?: string;
+    name: string;
+    diagramType: string;
+  } | null>(null);
+  const [target, setTarget] = useState('');
+  const openCreate = (mode: string, name = '', template?: string, diagramType = 'architecture') => {
     setTarget(mode === 'Project' ? '' : projects[0]?.id ?? '');
     setActionError(null);
-    setCreation({mode, name, template});
+    setCreation({ mode, name, template, diagramType });
   };
   const handleNewProject = () => openCreate('Project');
   const handleNewDiagram = () => openCreate('Generate');
@@ -247,7 +254,9 @@ export function DashboardPage() {
             setTarget(projectId);
             if(creation.mode==='Project'){setCreation(null);return;}
             const name=creation.name.trim();
-            const item=creation.template ? await createDiagramFromTemplate(projectId,creation.template,name) : await createDiagram(projectId,name,'architecture');
+            const item = creation.template
+              ? await createDiagramFromTemplate(projectId, creation.template, name)
+              : await createDiagram(projectId, name, creation.diagramType);
             setCreation(null);
             navigate('/diagrams/'+item.id+(creation.mode==='Import'?'?import':creation.mode==='Blank'?'?blank':''));
           });
@@ -259,7 +268,23 @@ export function DashboardPage() {
           {!target && <label className="block">Project name<input required pattern=".*\S.*" name="project" className="block w-full border rounded-lg mt-1 p-2"/></label>}
           {creation.mode!=='Project' && <>
             <label className="block">Diagram name<input required pattern=".*\S.*" className="block w-full border rounded-lg mt-1 p-2" value={creation.name} onChange={e=>setCreation({...creation,name:e.target.value})}/></label>
-            {creation.template ? <p>Starting from the selected template</p> : <div className="flex gap-2">{['Generate','Blank','Import','Template'].map(mode=><button type="button" key={mode} aria-pressed={creation.mode===mode} className="border rounded-lg px-2 py-1 aria-pressed:bg-blue-600 aria-pressed:text-white" onClick={()=>{if(mode==='Template'){setCreation(null);document.querySelector('[data-testid=template-gallery]')?.scrollIntoView();}else setCreation({...creation,mode});}}>{mode}</button>)}</div>}
+            {!creation.template && (
+              <label className="block">Diagram type
+                <select
+                  aria-label="Diagram type"
+                  value={creation.diagramType}
+                  onChange={e=>setCreation({...creation,diagramType:e.target.value})}
+                  className="block w-full border p-2 mt-1 rounded-lg bg-white"
+                >
+                  <option value="architecture">Architecture / network</option>
+                  <option value="flowchart">Flowchart</option>
+                  <option value="erd">ERD</option>
+                  <option value="sequence">Sequence</option>
+                  <option value="bpmn">BPMN</option>
+                </select>
+              </label>
+            )}
+            {creation.template ? <p>Starting from the selected template</p> : <div className="flex gap-2">{['Generate','Blank','Import','Template'].map(mode=><button type="button" key={mode} aria-pressed={creation.mode===mode} className="border rounded-lg px-2 py-1 aria-pressed:bg-blue-600 aria-pressed:text-white" onClick={()=>{if(mode==='Template'){setCreation(null);document.querySelector('[data-testid=template-gallery]')?.scrollIntoView();}else setCreation({...creation,mode,diagramType:mode==='Import'?'flowchart':creation.diagramType});}}>{mode}</button>)}</div>}
           </>}
           {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
           <div className="flex justify-end gap-4"><button type="button" disabled={busy} onClick={()=>setCreation(null)}>Cancel</button><button disabled={busy} className="bg-blue-600 text-white px-4 py-2 rounded-lg">{busy?'Creating…':'Create'}</button></div>
@@ -357,7 +382,11 @@ export function DashboardPage() {
               })}
               {filteredDiagrams.length === 0 && (
                 <li className="text-sm text-slate-600 py-2">
-                  {query ? `No diagrams match “${query}”.` : 'No diagrams yet.'}
+                  {query
+                    ? filteredProjects.length > 0
+                      ? 'Matching projects have no diagrams yet.'
+                      : `No diagrams match “${query}”.`
+                    : 'No diagrams yet.'}
                 </li>
               )}
             </ul>

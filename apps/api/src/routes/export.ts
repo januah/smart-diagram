@@ -41,6 +41,46 @@ interface ExportRequest {
   theme?: string;
   bounds?: unknown;
   scale?: unknown;
+  /** Optional scope: export only the given group, its child groups, and contained nodes/edges. */
+  groupId?: string;
+  /** Include the semantic legend bar in SVG/PNG/PDF exports (default true). */
+  includeLegend?: boolean;
+}
+
+/** Narrow a canonical document to a single group subtree (for scoped exports). */
+function scopeDocumentToGroup(doc: DiagramDocument, groupId: string): DiagramDocument | null {
+  if (!doc.groups.some((g) => g.id === groupId)) return null;
+  const keepGroups = new Set<string>([groupId]);
+  let added = true;
+  while (added) {
+    added = false;
+    for (const g of doc.groups) {
+      if (g.parentId && keepGroups.has(g.parentId) && !keepGroups.has(g.id)) {
+        keepGroups.add(g.id);
+        added = true;
+      }
+    }
+  }
+  const nodes = doc.nodes.filter((n) => n.groupId && keepGroups.has(n.groupId));
+  const keepNodes = new Set(nodes.map((n) => n.id));
+  const groups = doc.groups
+    .filter((g) => keepGroups.has(g.id))
+    .map((g) => (g.id === groupId ? { ...g, parentId: undefined } : g));
+  const edges = doc.edges.filter((e) => keepNodes.has(e.source) && keepNodes.has(e.target));
+  const keepEdges = new Set(edges.map((e) => e.id));
+  const pins = (doc.layout?.pins ?? []).filter(
+    (p) =>
+      (p.nodeId && keepNodes.has(p.nodeId)) ||
+      (p.edgeId && keepEdges.has(p.edgeId)) ||
+      (p.groupId && keepGroups.has(p.groupId)),
+  );
+  return {
+    ...doc,
+    groups,
+    nodes,
+    edges,
+    layout: { ...doc.layout, pins },
+  };
 }
 
 /** Validate bounds: { x, y, width, height } with positive width/height. */
@@ -121,16 +161,43 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
       return;
     }
 
+    const resolvedRevisionId = body.revisionId ?? summary.latestRevisionId ?? null;
+    let exportDoc = document;
+    let groupSlug = "";
+    if (typeof body.groupId === "string" && body.groupId.trim() !== "") {
+      const targetGroupId = body.groupId.trim();
+      const targetGroup = document.groups.find((g) => g.id === targetGroupId);
+      const scoped = scopeDocumentToGroup(document, targetGroupId);
+      if (!scoped) {
+        res.status(404).json({
+          error: { code: "not_found", message: `group ${targetGroupId} not found in diagram ${summary.id}` },
+        });
+        return;
+      }
+      if (scoped.nodes.length === 0) {
+        res.status(400).json({
+          error: { code: "invalid_request", message: `group ${targetGroupId} has no nodes to export` },
+        });
+        return;
+      }
+      exportDoc = scoped;
+      groupSlug = `-${sanitizeFilename(targetGroup?.label ?? targetGroupId)}`;
+    }
+
+    const baseName = `${sanitizeFilename(summary.name)}${groupSlug}`;
+
     if (format === "json") {
-      res.json({ diagramId: summary.id, revisionId: summary.latestRevisionId ?? null, format, document });
+      res.setHeader("content-disposition", `attachment; filename="${baseName}.json"`);
+      res.json({ diagramId: summary.id, revisionId: resolvedRevisionId, format, document: exportDoc });
       return;
     }
 
-    const svg = await renderDocumentToSvg(document);
+    const includeLegend = body.includeLegend !== false;
+    const svg = await renderDocumentToSvg(exportDoc, { includeLegend });
 
     if (format === "svg") {
       res.setHeader("content-type", "image/svg+xml");
-      res.setHeader("content-disposition", `attachment; filename="${sanitizeFilename(summary.name)}.svg"`);
+      res.setHeader("content-disposition", `attachment; filename="${baseName}.svg"`);
       res.send(svg);
       return;
     }
@@ -140,7 +207,7 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
 
     if (format === "png") {
       res.setHeader("content-type", "image/png");
-      res.setHeader("content-disposition", `attachment; filename="${sanitizeFilename(summary.name)}@${scale}x.png"`);
+      res.setHeader("content-disposition", `attachment; filename="${baseName}@${scale}x.png"`);
       res.send(png);
       return;
     }
@@ -152,7 +219,7 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
       height: pngHeight(svg, scale),
     });
     res.setHeader("content-type", "application/pdf");
-    res.setHeader("content-disposition", `attachment; filename="${sanitizeFilename(summary.name)}.pdf"`);
+    res.setHeader("content-disposition", `attachment; filename="${baseName}.pdf"`);
     res.send(pdf);
   } catch (err) {
     if (err instanceof RenderError) {

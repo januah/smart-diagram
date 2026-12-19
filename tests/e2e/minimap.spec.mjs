@@ -10,7 +10,7 @@
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 
-const WEB = process.env.WEB_URL ?? "http://localhost:5173";
+const WEB = process.env.WEB_URL ?? "http://localhost:4173";
 
 let failures = 0;
 let passes = 0;

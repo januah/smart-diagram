@@ -164,4 +164,33 @@ describe("mermaidToDocument (import)", () => {
     const { document } = mermaidToDocument('flowchart TD\n  a["label with [brackets]"]', ctx);
     expect(document.nodes[0]!.label).toContain("[brackets]");
   });
+
+  it("parses inline node declarations on edge lines (UX-07)", () => {
+    const { document, warnings } = mermaidToDocument("flowchart TD\n  a[Draft] --> b[Done]", ctx);
+    expect(document.nodes.length).toBe(2);
+    expect(document.edges.length).toBe(1);
+    expect(document.nodes.find((n) => n.id === "a")?.label).toBe("Draft");
+    expect(document.nodes.find((n) => n.id === "b")?.label).toBe("Done");
+    expect(warnings.filter((w) => w.includes("edge endpoint"))).toHaveLength(0);
+  });
+
+  it("preserves exact group memberships and sanitizes special IDs across round-trip (UX-17)", async () => {
+    const { seedDocuments } = await import("@smart-diagram/shared");
+    const vpc = seedDocuments["d-vpc"]!;
+    const exportedVpc = documentToMermaid(vpc);
+    const importedVpc = mermaidToDocument(exportedVpc.text, ctx);
+    expect(validateDiagramDocument(importedVpc.document).valid).toBe(true);
+    for (const n of vpc.nodes) {
+      const round = importedVpc.document.nodes.find((x) => x.id === n.id);
+      expect(round).toBeDefined();
+      expect(round?.groupId).toBe(n.groupId);
+    }
+
+    const order = seedDocuments["d-order-flow"]!;
+    const exportedOrder = documentToMermaid(order);
+    const importedOrder = mermaidToDocument(exportedOrder.text, ctx);
+    expect(validateDiagramDocument(importedOrder.document).valid).toBe(true);
+    expect(importedOrder.document.nodes.length).toBe(order.nodes.length);
+    expect(importedOrder.document.edges.length).toBe(order.edges.length);
+  });
 });

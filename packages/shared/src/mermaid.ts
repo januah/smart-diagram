@@ -1,17 +1,10 @@
 /**
  * Mermaid flowchart import/export for the canonical diagram document (PRD FR-16).
  *
- * Scope (P2): the flowchart subset only — `flowchart TD|TB|LR` headers, node
- * shapes (square/round/cylinder), labeled/undirected/dashed edges, and nested
- * subgraphs (→ groups). Anything outside the subset is skipped with an explicit
- * loss warning; unsupported diagram types (sequence, er, ...) are refused with
- * a clear message. Source edits must never silently discard unsupported
- * metadata, so every dropped construct produces a warning.
- *
- * Hand-rolled parser (no mermaid npm dependency) keeping the app offline and
- * dependency-light. Mermaid node ids are used verbatim as canonical node ids:
- * they are semantic keys in the source text, satisfying PRD §7's rule that ids
- * are stable and not derived from display names.
+ * Scope: the flowchart subset — `flowchart TD|TB|LR|RL|BT` headers, node
+ * shapes (square/round/cylinder/diamond), labeled/undirected/dashed/thick edges
+ * (including inline node declarations on edge lines), and properly nested
+ * subgraphs (→ groups). Unsupported constructs produce explicit loss warnings.
  */
 
 import type {
@@ -44,20 +37,24 @@ export interface ImportContext {
 // Export: canonical document -> Mermaid flowchart text
 // ---------------------------------------------------------------------------
 
-/**
- * Escape a label for Mermaid's `id["..."]` quoted form.
- *
- * Mermaid renders text through HTML entities, so a literal double quote inside a
- * quoted label is written `&quot;` and brackets must be escaped the same way to
- * survive the tokenizer. Labels needing no escaping are emitted bare. Already
- * escaped input (round-tripping our own export) is unescaped first so escapes
- * are never doubled.
- */
+const MERMAID_RESERVED = new Set([
+  "end",
+  "subgraph",
+  "graph",
+  "flowchart",
+  "style",
+  "class",
+  "classdef",
+  "click",
+  "linkstyle",
+  "default",
+  "direction",
+]);
+
 function escapeLabel(label: string): string {
   return label.replace(/&quot;/g, '"').replace(/"/g, "&quot;");
 }
 
-/** True when a label must be wrapped in quotes to survive Mermaid's tokenizer. */
 function needsQuotes(label: string): boolean {
   return /["'[\]{}()|<>#;`]/.test(label);
 }
@@ -67,22 +64,36 @@ function quoteLabel(label: string): string {
   return `"${escapeLabel(label)}"`;
 }
 
-/**
- * Opening/closing brackets for a node shape. Mermaid's database shape is
- * `id[("label")]`; a label needing quotes is written `id[("&quot;x&quot;")]`.
- */
 function nodeBrackets(node: DocumentNode): { open: string; close: string } {
   if (node.kind === "database") return { open: "[(", close: ")]" };
   return { open: "[", close: "]" };
 }
 
+/** Sanitize any arbitrary id into a unique, safe Mermaid `[A-Za-z0-9_-]+` token. */
+function makeIdAllocator(): (rawId: string) => string {
+  const mapped = new Map<string, string>();
+  const used = new Set<string>();
+  return (rawId: string): string => {
+    const existing = mapped.get(rawId);
+    if (existing) return existing;
+    let base = rawId.replace(/[^A-Za-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+    if (!base) base = "n";
+    if (MERMAID_RESERVED.has(base.toLowerCase())) base = `id_${base}`;
+    let candidate = base;
+    let n = 2;
+    while (used.has(candidate)) {
+      candidate = `${base}_${n}`;
+      n += 1;
+    }
+    used.add(candidate);
+    mapped.set(rawId, candidate);
+    return candidate;
+  };
+}
+
 /**
- * Export a canonical document as Mermaid flowchart text.
- *
- * Mapping: groups -> nested `subgraph`; node.kind database -> cylinder
- * `id[("label")]`; edge.directed false -> `---`; edge.style dashed -> `-.->`;
- * edge labels -> `-->|"label"|`. Semantics the subset cannot carry (shape,
- * color, notes, edge kind, non-flowchart diagram types) become warnings.
+ * Export a canonical document as Mermaid flowchart text with true nested
+ * `subgraph ... end` blocks and consistently sanitized IDs.
  */
 export function documentToMermaid(doc: DiagramDocument): MermaidExportResult {
   const warnings: string[] = [];
@@ -94,42 +105,80 @@ export function documentToMermaid(doc: DiagramDocument): MermaidExportResult {
     );
   }
 
+  const allocId = makeIdAllocator();
   const lines: string[] = [`flowchart ${direction}`];
 
-  // Groups -> subgraphs, nested by parentId. Emit outermost first so Mermaid's
-  // lexical nesting works.
-  const childrenOf = new Map<string | undefined, DocumentGroup[]>();
+  const groupIds = new Set(doc.groups.map((g) => g.id));
+  const childrenGroupsOf = new Map<string | undefined, DocumentGroup[]>();
   for (const g of doc.groups) {
-    const key = g.parentId ?? undefined;
-    const list = childrenOf.get(key) ?? [];
+    const key = g.parentId && groupIds.has(g.parentId) ? g.parentId : undefined;
+    const list = childrenGroupsOf.get(key) ?? [];
     list.push(g);
-    childrenOf.set(key, list);
+    childrenGroupsOf.set(key, list);
   }
-  const emitGroups = (parentId: string | undefined, depth: number): void => {
-    const groups = childrenOf.get(parentId) ?? [];
-    for (const g of groups) {
-      lines.push(`${"  ".repeat(depth)}subgraph ${g.id} ["${escapeLabel(g.label)}"]`);
-      emitGroups(g.id, depth + 1);
-    }
-  };
-  emitGroups(undefined, 1);
 
-  // Nodes. Warn once per semantic field that cannot be represented.
+  const nodesOfGroup = new Map<string | undefined, DocumentNode[]>();
+  for (const n of doc.nodes) {
+    const key = n.groupId && groupIds.has(n.groupId) ? n.groupId : undefined;
+    const list = nodesOfGroup.get(key) ?? [];
+    list.push(n);
+    nodesOfGroup.set(key, list);
+  }
+
   const warned = new Set<string>();
   const warnOnce = (key: string, message: string): void => {
     if (warned.has(key)) return;
     warned.add(key);
     warnings.push(message);
   };
+
+  // Pre-allocate IDs for groups and nodes to avoid collisions.
+  for (const g of doc.groups) allocId(g.id);
   for (const n of doc.nodes) {
+    const safe = allocId(n.id);
+    if (safe !== n.id) {
+      warnOnce(`id-${n.id}`, `id "${n.id}" was sanitized to "${safe}" for Mermaid compatibility`);
+    }
+  }
+
+  const emitNode = (n: DocumentNode, depth: number): void => {
     if (n.shape) warnOnce("shape", "node.shape has no Mermaid flowchart representation and was dropped");
     if (n.color) warnOnce("color", "node.color has no Mermaid flowchart representation and was dropped");
     if (n.notes) warnOnce("notes", "node.notes has no Mermaid flowchart representation and was dropped");
     const { open, close } = nodeBrackets(n);
-    lines.push(`  ${n.id}${open}${quoteLabel(n.label)}${close}`);
+    lines.push(`${"  ".repeat(depth)}${allocId(n.id)}${open}${quoteLabel(n.label)}${close}`);
+  };
+
+  // Recursive group emission: each group wraps its OWN direct nodes and child
+  // groups before emitting its matching `end`.
+  const visitedGroups = new Set<string>();
+  const emitGroup = (g: DocumentGroup, depth: number): void => {
+    if (visitedGroups.has(g.id)) return;
+    visitedGroups.add(g.id);
+    const indent = "  ".repeat(depth);
+    lines.push(`${indent}subgraph ${allocId(g.id)} ["${escapeLabel(g.label)}"]`);
+    for (const n of nodesOfGroup.get(g.id) ?? []) {
+      emitNode(n, depth + 1);
+    }
+    for (const child of childrenGroupsOf.get(g.id) ?? []) {
+      emitGroup(child, depth + 1);
+    }
+    lines.push(`${indent}end`);
+  };
+
+  for (const rootGroup of childrenGroupsOf.get(undefined) ?? []) {
+    emitGroup(rootGroup, 1);
+  }
+  // Safety: emit any cycle-isolated groups if present.
+  for (const g of doc.groups) {
+    if (!visitedGroups.has(g.id)) emitGroup(g, 1);
+  }
+  // Ungrouped root nodes.
+  for (const n of nodesOfGroup.get(undefined) ?? []) {
+    emitNode(n, 1);
   }
 
-  // Edges.
+  // Edges (using the exact same sanitized IDs).
   const warnedEdge = new Set<string>();
   const warnEdgeOnce = (key: string, message: string): void => {
     if (warnedEdge.has(key)) return;
@@ -141,7 +190,6 @@ export function documentToMermaid(doc: DiagramDocument): MermaidExportResult {
     if (e.style && e.style !== "dashed" && e.style !== "solid") {
       warnEdgeOnce("style", "edge.style dotted has no Mermaid flowchart representation and was dropped");
     }
-    // Mermaid's edge label sits between the arrow and the target: `a -->|"l"| b`.
     const label = e.label ? `|"${escapeLabel(e.label)}"| ` : "";
     let arrow: string;
     if (e.directed === false) {
@@ -151,26 +199,7 @@ export function documentToMermaid(doc: DiagramDocument): MermaidExportResult {
     } else {
       arrow = ` --> ${label}`;
     }
-    lines.push(`  ${e.source}${arrow}${e.target}`);
-  }
-
-  // Close subgraphs: one `end` per opened subgraph, innermost first. Opening
-  // order was document order within each nesting level, so closing in reverse
-  // document order matches. Indentation mirrors Mermaid's own output: an `end`
-  // is one level shallower than the subgraph it closes.
-  const groupById = new Map(doc.groups.map((g) => [g.id, g]));
-  const depthOf = (parentId: string | undefined): number => {
-    let depth = 0;
-    let current = parentId;
-    while (current) {
-      depth += 1;
-      current = groupById.get(current)?.parentId;
-    }
-    return depth;
-  };
-  for (let i = doc.groups.length - 1; i >= 0; i--) {
-    const g = doc.groups[i]!;
-    lines.push(`${"  ".repeat(depthOf(g.parentId) + 1)}end`);
+    lines.push(`  ${allocId(e.source)}${arrow}${allocId(e.target)}`);
   }
 
   return { text: lines.join("\n"), warnings };
@@ -181,32 +210,23 @@ export function documentToMermaid(doc: DiagramDocument): MermaidExportResult {
 // ---------------------------------------------------------------------------
 
 const HEADER_RE = /^\s*(flowchart|graph)\s+(TD|TB|LR|RL|BT)?\s*$/i;
-// `subgraph id ["label"]` — the label may contain any character except a double
-// quote, so brackets inside the label are tolerated. The second and third
-// alternatives cover the `"label"` and unbracketed `[label]` spellings.
 const SUBGRAPH_OPEN_RE = /^\s*subgraph\s+([A-Za-z0-9_-]+)\s*(?:\[\s*"([^"]*)"\s*\]|"([^"]*)"|\[([^\]]*)\])?\s*$/i;
 const SUBGRAPH_END_RE = /^\s*end\s*$/i;
-// Node definition: `id`, `id[label]`, `id["label"]`, `id[(label)]`, `id(label)`.
-// Shape wrappers are tried most-specific first so the brackets decide the
-// canonical node kind. Quoted labels may themselves contain brackets
-// (`a["x [y]"]`), which is why the quoted forms precede the bare forms.
-const NODE_DEF_RE =
-  /^\s*([A-Za-z0-9_-]+)\s*(?:\[\(\s*"([^"]*)"\s*\)\]|\[\(\s*'([^']*)'\s*\)\]|\[\(\s*([^)]*)\s*\)\]|\[\s*"([^"]*)"\s*\]|\[\s*'([^']*)'\s*\]|\[([^\]]*)\]|\(\s*"([^"]*)"\s*\)|\(([^)]*)\))?\s*$/;
-// Edge: `src --> target`, `src -.-> target`, `src --- target`, with an optional
-// `|"label"|`, `|label|` or `| "label" |` label between the arrow and target.
-// The arrow alternatives are ordered longest-first so `-.->` is never mistaken
-// for `-->` followed by junk.
-const EDGE_RE = /^\s*([A-Za-z0-9_-]+)\s*(-\.->|-->|---)\s*(?:\|\s*"([^"]*)"\s*\|\s*|\|\s*'([^']*)'\s*\|\s*|\|\s*([^|]*?)\s*\|\s*)?([A-Za-z0-9_-]+)\s*$/;
 
-/** Unsupported line prefixes that must produce a warning when skipped. */
+// Inline or standalone node definition (supports square, round, cylinder, diamond).
+const NODE_DEF_RE =
+  /^\s*([A-Za-z0-9_-]+)\s*(?:\[\(\s*"([^"]*)"\s*\)\]|\[\(\s*'([^']*)'\s*\)\]|\[\(\s*([^)]*)\s*\)\]|\[\s*"([^"]*)"\s*\]|\[\s*'([^']*)'\s*\]|\[([^\]]*)\]|\(\s*"([^"]*)"\s*\)|\(([^)]*)\)|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\}|\{([^}]*)\})?\s*$/;
+
+// General edge splitter supporting optional inline node declarations on either side.
+const EDGE_SPLIT_RE =
+  /^(.+?)\s*(-\.->|-->|---|==>)\s*(?:\|\s*"([^"]*)"\s*\|\s*|\|\s*'([^']*)'\s*\|\s*|\|\s*([^|]*?)\s*\|\s*)?(.+)$/;
+
 const UNSUPPORTED_LINE_RE = /^\s*(classDef|class|style|click|linkStyle|participant|actor|title|accTitle|accDescr)\b/i;
 
-/** Reverse one layer of Mermaid label escaping: &quot; -> ", &amp; -> &. */
 function unescapeLabel(raw: string): string {
   return raw.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 }
 
-/** Generate a stable edge id from endpoints, deduped against existing ids. */
 function edgeId(source: string, target: string, taken: Set<string>): string {
   const base = `e-${source}-${target}`;
   let id = base;
@@ -219,19 +239,48 @@ function edgeId(source: string, target: string, taken: Set<string>): string {
   return id;
 }
 
+interface ParsedNodeToken {
+  id: string;
+  label: string;
+  hasExplicitShape: boolean;
+  kind: DocumentNode["kind"];
+  shape?: string;
+}
+
+function parseNodeToken(raw: string): ParsedNodeToken | null {
+  const m = NODE_DEF_RE.exec(raw);
+  if (!m) return null;
+  const id = m[1]!;
+  const cylinder = m[2] !== undefined || m[3] !== undefined || m[4] !== undefined;
+  const diamond = m[10] !== undefined || m[11] !== undefined || m[12] !== undefined;
+  const rawLabel =
+    m[2] ??
+    m[3] ??
+    m[4] ??
+    m[5] ??
+    m[6] ??
+    m[7] ??
+    m[8] ??
+    m[9] ??
+    m[10] ??
+    m[11] ??
+    m[12];
+  return {
+    id,
+    label: unescapeLabel(rawLabel ?? id),
+    hasExplicitShape: rawLabel !== undefined,
+    kind: cylinder ? "database" : "service",
+    ...(diamond ? { shape: "diamond" } : {}),
+  };
+}
+
 /**
  * Parse Mermaid flowchart text into a canonical diagram document.
- *
- * Node ids are taken verbatim from the source (they are semantic keys).
- * Unsupported constructs (classDef, style, click, sequence/ER headers) are
- * skipped and reported as warnings; the result always validates against the
- * canonical schema before being returned.
  */
 export function mermaidToDocument(text: string, ctx: ImportContext): MermaidConversionResult {
   const warnings: string[] = [];
   const lines = text.split(/\r?\n/);
 
-  // Header.
   let direction = "TD";
   let headerFound = false;
   for (const line of lines) {
@@ -253,14 +302,38 @@ export function mermaidToDocument(text: string, ctx: ImportContext): MermaidConv
   }
 
   const nodes: DocumentNode[] = [];
+  const nodeById = new Map<string, DocumentNode>();
   const groups: DocumentGroup[] = [];
   const edges: DocumentEdge[] = [];
   const takenEdgeIds = new Set<string>();
-  /** Ids declared by an explicit node definition line. Edge endpoints are not
-   *  added here — they are backfilled afterwards so an endpoint that only ever
-   *  appears in an edge becomes a real node (and a warning). */
   const declaredNodeIds = new Set<string>();
   const groupStack: string[] = [];
+
+  const registerNode = (tok: ParsedNodeToken): void => {
+    const existing = nodeById.get(tok.id);
+    if (existing) {
+      if (tok.hasExplicitShape) {
+        existing.label = tok.label;
+        if (tok.kind === "database") existing.kind = "database";
+        if (tok.shape) existing.shape = tok.shape;
+      }
+      if (!existing.groupId && groupStack.length > 0 && tok.hasExplicitShape) {
+        existing.groupId = groupStack[groupStack.length - 1];
+      }
+      declaredNodeIds.add(tok.id);
+      return;
+    }
+    const created: DocumentNode = {
+      id: tok.id,
+      label: tok.label,
+      kind: tok.kind,
+      ...(tok.shape ? { shape: tok.shape } : {}),
+      ...(groupStack.length > 0 ? { groupId: groupStack[groupStack.length - 1] } : {}),
+    };
+    nodes.push(created);
+    nodeById.set(tok.id, created);
+    declaredNodeIds.add(tok.id);
+  };
 
   for (const raw of lines) {
     const line = raw.trim();
@@ -285,7 +358,7 @@ export function mermaidToDocument(text: string, ctx: ImportContext): MermaidConv
         id,
         label,
         kind: "custom",
-        parentId: groupStack.length > 0 ? groupStack[groupStack.length - 1] : undefined,
+        ...(groupStack.length > 0 ? { parentId: groupStack[groupStack.length - 1] } : {}),
       });
       groupStack.push(id);
       continue;
@@ -296,50 +369,31 @@ export function mermaidToDocument(text: string, ctx: ImportContext): MermaidConv
       continue;
     }
 
-    const edgeMatch = EDGE_RE.exec(line);
+    // Try edge lines FIRST (supporting inline node declarations like `a[Draft] --> b[Done]`).
+    const edgeMatch = EDGE_SPLIT_RE.exec(line);
     if (edgeMatch) {
-      const source = edgeMatch[1]!;
-      const arrow = edgeMatch[2]!;
-      // EDGE_RE label alternatives occupy groups 3 (double-quoted), 4
-      // (single-quoted) and 5 (bare); the target is always group 6.
-      const label = unescapeLabel(edgeMatch[3] ?? edgeMatch[4] ?? edgeMatch[5] ?? "");
-      const target = edgeMatch[6]!;
-      edges.push({
-        id: edgeId(source, target, takenEdgeIds),
-        source,
-        target,
-        ...(label ? { label } : {}),
-        directed: arrow === "---" ? false : true,
-        ...(arrow === "-.->" ? { style: "dashed" as const } : {}),
-      });
-      continue;
+      const leftTok = parseNodeToken(edgeMatch[1]!);
+      const rightTok = parseNodeToken(edgeMatch[6]!);
+      if (leftTok && rightTok) {
+        if (leftTok.hasExplicitShape) registerNode(leftTok);
+        if (rightTok.hasExplicitShape) registerNode(rightTok);
+        const arrow = edgeMatch[2]!;
+        const label = unescapeLabel(edgeMatch[3] ?? edgeMatch[4] ?? edgeMatch[5] ?? "");
+        edges.push({
+          id: edgeId(leftTok.id, rightTok.id, takenEdgeIds),
+          source: leftTok.id,
+          target: rightTok.id,
+          ...(label ? { label } : {}),
+          directed: arrow === "---" ? false : true,
+          ...(arrow === "-.->" ? { style: "dashed" as const } : {}),
+        });
+        continue;
+      }
     }
 
-    const nodeDef = NODE_DEF_RE.exec(line);
-    if (nodeDef) {
-      const id = nodeDef[1]!;
-      // Groups 2, 3 and 4 are the three database-shape spellings
-      // ([("x")], [('x')], [(x)]); the rest are square/quoted/round forms.
-      const cylinder =
-        nodeDef[2] !== undefined || nodeDef[3] !== undefined || nodeDef[4] !== undefined;
-      const rawLabel =
-        nodeDef[2] ??
-        nodeDef[3] ??
-        nodeDef[4] ??
-        nodeDef[5] ??
-        nodeDef[6] ??
-        nodeDef[7] ??
-        nodeDef[8] ??
-        nodeDef[9] ??
-        nodeDef[10];
-      const label = unescapeLabel(rawLabel ?? id);
-      declaredNodeIds.add(id);
-      nodes.push({
-        id,
-        label,
-        kind: cylinder ? "database" : "service",
-        ...(groupStack.length > 0 ? { groupId: groupStack[groupStack.length - 1] } : {}),
-      });
+    const nodeTok = parseNodeToken(line);
+    if (nodeTok) {
+      registerNode(nodeTok);
       continue;
     }
 
@@ -350,13 +404,14 @@ export function mermaidToDocument(text: string, ctx: ImportContext): MermaidConv
     warnings.push(`${groupStack.length} unclosed subgraph(s); remaining nodes were not assigned to a group`);
   }
 
-  // Edge endpoints with no definition line are implicitly declared by Mermaid;
-  // import them as bare nodes so the edge still renders.
+  // Backfill edge endpoints that had neither a node definition line nor inline shape.
   for (const e of edges) {
     for (const endpoint of [e.source, e.target]) {
       if (!declaredNodeIds.has(endpoint)) {
         declaredNodeIds.add(endpoint);
-        nodes.push({ id: endpoint, label: endpoint, kind: "service" });
+        const created: DocumentNode = { id: endpoint, label: endpoint, kind: "service" };
+        nodes.push(created);
+        nodeById.set(endpoint, created);
         warnings.push(`edge endpoint "${endpoint}" was not declared as a node; imported as a bare node`);
       }
     }

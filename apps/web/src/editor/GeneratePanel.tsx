@@ -3,42 +3,17 @@ import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X, Eye } from 'luci
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
-import { computeDocumentDiff, summarizeDiff, type DocumentDiff, buildPromptPreview, type PromptPreview } from '@smart-diagram/shared';
+import {
+  computeDocumentDiff,
+  detectDiagramType,
+  summarizeDiff,
+  type DocumentDiff,
+  buildPromptPreview,
+  type PromptPreview,
+} from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
 import { parseStreamingText, documentToStreamingElements } from '../utils/streamingParser';
-
-/** Remap a model-generated document's node/edge IDs to fresh unique IDs so the
- *  proposal binds to the real project/diagram and doesn't carry template ids. */
-function remapProposalIds(doc: DiagramDocument): DiagramDocument {
-  const nodeMap = new Map<string, string>();
-  const edgeMap = new Map<string, string>();
-  const nodes = doc.nodes.map(n => {
-    const id = crypto.randomUUID();
-    nodeMap.set(n.id, id);
-    return { ...n, id };
-  });
-  const edges = doc.edges.map(e => {
-    const id = crypto.randomUUID();
-    edgeMap.set(e.id, id);
-    return { ...e, id, source: nodeMap.get(e.source) ?? e.source, target: nodeMap.get(e.target) ?? e.target };
-  });
-  const groups = doc.groups?.map(g => {
-    const id = crypto.randomUUID();
-    nodeMap.set(g.id, id);
-    return { ...g, id };
-  }) ?? [];
-  const pins = doc.layout.pins.map(p => ({
-    ...p,
-    nodeId: nodeMap.get(p.nodeId ?? '') ?? p.nodeId ?? '',
-  }));
-  return {
-    ...doc,
-    nodes,
-    edges,
-    groups,
-    layout: { ...doc.layout, pins },
-  };
-}
+import { remapProposalIds } from '../utils/remapProposalIds';
 
 /** Proposal preview state: the diff plus the snapshot needed to reject back. */
 interface ProposalDiff {
@@ -170,12 +145,27 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   // FR-10: the pending refine proposal awaiting explicit apply/reject.
   const [proposal, setProposal] = useState<DiagramDocument | null>(null);
   const [proposalDiff, setProposalDiff] = useState<ProposalDiff | null>(null);
-  // UX-12: prompt preview modal state
+  // UX-12: prompt preview modal state (native <dialog> for focus trap + Escape)
   const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [promptPreview, setPromptPreview] = useState<PromptPreview | null>(null);
+  const [previewKind, setPreviewKind] = useState<'generate' | 'refine'>('generate');
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
+  const previewReturnFocusRef = useRef<HTMLElement | null>(null);
+  const streamBufferRef = useRef<string>('');
   const closeStream = useRef<(() => void) | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const jobRunning = job !== null && (job.status === 'queued' || job.status === 'running');
+
+  useEffect(() => {
+    const el = previewDialogRef.current;
+    if (showPromptPreview && promptPreview) {
+      previewReturnFocusRef.current = document.activeElement as HTMLElement | null;
+      if (el && !el.open) el.showModal();
+    } else if (el?.open) {
+      el.close();
+      requestAnimationFrame(() => previewReturnFocusRef.current?.focus());
+    }
+  }, [showPromptPreview, promptPreview]);
 
   // Keep the selected model in sync when the store learns the active model.
   // The fixture list can briefly hold a model name that does not exist on the
@@ -209,8 +199,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     };
   }, [diagramId, getDiagram]);
 
-  // Close any live SSE stream on unmount.
-  useEffect(() => () => closeStream.current?.(), []);
+  // Close any live SSE stream and clear streaming buffer on unmount / diagram change.
+  useEffect(() => {
+    streamBufferRef.current = '';
+    clearStreamingState();
+    return () => {
+      closeStream.current?.();
+      streamBufferRef.current = '';
+    };
+  }, [diagramId, clearStreamingState]);
 
   // Tick the elapsed timer while a job is in flight; cleared on terminal state.
   useEffect(() => {
@@ -234,11 +231,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     ) {
       closeStream.current?.();
       closeStream.current = null;
+      if (jobDetail.status !== 'completed') {
+        streamBufferRef.current = '';
+        clearStreamingState();
+      }
       if (jobDetail.status === 'failed') {
         setError(jobDetail.error ?? jobDetail.diagnostics?.message ?? 'Generation failed');
       }
     }
-  }, []);
+  }, [clearStreamingState]);
 
   const uploadFiles = async (files: FileList | null) => {
     const diagram = diagramId ? getDiagram(diagramId) : undefined;
@@ -251,13 +252,17 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setError(null);
     try {
       for (const file of Array.from(files)) {
-        // Source code is imported as inert UTF-8 text. Keep the server MIME allowlist intact.
+        // Allow uploading files up to maxUploadMb; only auto-include supported text/code <= 16 KiB.
         const source = /\.(sql|ya?ml|ts|tsx|js|jsx|py|java|go|rs|cs|cpp|css|html|md)$/i.test(file.name);
-        if(source && file.size > 16384) throw new Error('Select a code excerpt up to 16 KiB.');
-        const upload = source ? new File([new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())],file.name,{type:'text/plain'}) : file;
+        const isTextExt = source || /\.(txt|csv|json)$/i.test(file.name);
+        const upload = source
+          ? new File([await file.arrayBuffer()], file.name, { type: 'text/plain' })
+          : file;
         const saved = await api.uploadAttachment(diagram.projectId, upload);
-        await include(saved);
         setAttachments((prev) => [...prev.filter((a) => a.id !== saved.id), saved]);
+        if (isTextExt && saved.byteSize <= 16384) {
+          await include(saved);
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -295,6 +300,8 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       return;
     }
     setError(null);
+    streamBufferRef.current = '';
+    clearStreamingState();
     base.current=diagram?.latestRevisionId ?? null;
     setJob({ jobId: '', stage: 'queued', status: 'queued', startedAt: Date.now() });
     try {
@@ -375,6 +382,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         baseRevisionId: base.current ?? undefined,
         ...(model ? { model } : {}),
         ...(selectedIds.length > 0 ? { selectedIds } : {}),
+        ...(Object.keys(included).length > 0 ? { attachmentIds: Object.keys(included) } : {}),
         ...(currentDoc ? { currentDocument: currentDoc } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
@@ -440,6 +448,8 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -450,46 +460,68 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     setProposalDiff(null);
   };
 
-  /** UX-12: build and show the prompt preview before generation. */
-  const showPreview = () => {
-    const trimmed = prompt.trim();
-    if (!trimmed) return;
-    const diagramType = resolveDiagramType() ?? 'architecture';
+  /** UX-12: build and show the prompt preview before generation or refine. */
+  const showPreview = (kind: 'generate' | 'refine' = 'generate') => {
+    const activeText = kind === 'refine' ? instruction.trim() : prompt.trim();
+    if (!activeText) return;
     const currentDoc = diagramId ? getDocument(diagramId) : undefined;
-    const includedFiles = attachments.filter(a => a.id in included);
+    const effectiveType =
+      kind === 'refine'
+        ? currentDoc?.diagram.type ?? 'architecture'
+        : resolveDiagramType() ?? detectDiagramType(activeText);
+    const includedFiles = attachments.filter((a) => a.id in included);
     const preview = buildPromptPreview({
-      prompt: trimmed,
-      diagramType,
-      contextDocument: currentDoc,
-      attachments: includedFiles.map(a => ({ filename: a.filename, size: a.byteSize })),
+      prompt: activeText,
+      diagramType: effectiveType,
+      ...(kind === 'refine'
+        ? {
+            instruction: activeText,
+            contextDocument: currentDoc,
+            selectedIds: selectedIds.length > 0 ? selectedIds : undefined,
+          }
+        : {}),
+      attachments: includedFiles.map((a) => ({
+        filename: a.filename,
+        size: a.byteSize,
+        text: included[a.id],
+      })),
     });
+    setPreviewKind(kind);
     setPromptPreview(preview);
     setShowPromptPreview(true);
   };
 
-  /** UX-12: start generation after preview is approved. */
+  /** UX-12: start generation/refine after preview is approved. */
   const startGenerationAfterPreview = async () => {
     setShowPromptPreview(false);
-    await startGeneration();
+    if (previewKind === 'refine') await startRefine();
+    else await startGeneration();
   };
 
-  /** UX-16: handle streaming text chunks during generation. */
-  const handleStreamingChunk = useCallback((chunk: string, diagramId: string) => {
-    const state = parseStreamingText(diagramId + ' ' + chunk);
-    setStreamingElements(state.elements);
-    setStreamingCursorPosition(state.cursorPosition);
-    setStreamingIsComplete(false);
-    setStreamingDiagramId(diagramId);
-  }, [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId]);
+  /** UX-16: accumulate streamed text chunks per job and parse progressively. */
+  const handleStreamingChunk = useCallback(
+    (chunk: string, currentDiagramId: string) => {
+      streamBufferRef.current += chunk;
+      const state = parseStreamingText(streamBufferRef.current);
+      setStreamingElements(state.elements);
+      setStreamingCursorPosition(state.cursorPosition);
+      setStreamingIsComplete(false);
+      setStreamingDiagramId(currentDiagramId);
+    },
+    [setStreamingElements, setStreamingCursorPosition, setStreamingIsComplete, setStreamingDiagramId],
+  );
 
   /** UX-16: mark streaming as complete when generation finishes. */
-  const handleGenerationComplete = useCallback((doc: DiagramDocument) => {
-    const elements = documentToStreamingElements(doc);
-    setStreamingElements(elements);
-    setStreamingIsComplete(true);
-    // Clear streaming state after 2 seconds
-    setTimeout(() => clearStreamingState(), 2000);
-  }, [setStreamingElements, setStreamingIsComplete, clearStreamingState]);
+  const handleGenerationComplete = useCallback(
+    (doc: DiagramDocument) => {
+      streamBufferRef.current = '';
+      const elements = documentToStreamingElements(doc);
+      setStreamingElements(elements);
+      setStreamingIsComplete(true);
+      setTimeout(() => clearStreamingState(), 2000);
+    },
+    [setStreamingElements, setStreamingIsComplete, clearStreamingState],
+  );
 
   return (
     <>
@@ -573,25 +605,47 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                   const fileType = detectFileType(a.filename);
                   const isCode = fileType === 'code';
                   const isImage = fileType === 'image';
-                  const isTruncated = isCode && a.byteSize > 16384;
+                  const isTextSupported = fileType === 'code' || fileType === 'text';
+                  const exceedsLimit = isTextSupported && a.byteSize > 16384;
+                  const canInclude = isTextSupported && !exceedsLimit;
                   return (
                     <div
                       key={a.id}
                       className="flex items-center gap-2 text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2"
                     >
-                      <input type="checkbox" aria-label={'Include '+a.filename+' in this request'} checked={a.id in included} onChange={e=>e.target.checked?void include(a):exclude(a.id)} />
-                      <FileCode2 className="w-3.5 h-3.5 text-slate-600" />
-                      <span className="truncate flex-1">{a.filename}</span>
-                      <span className="text-slate-600">{formatBytes(a.byteSize)}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded ${isCode ? 'bg-blue-100 text-blue-700' : isImage ? 'bg-purple-100 text-purple-700' : 'bg-slate-200 text-slate-600'}`}>
+                      <input
+                        type="checkbox"
+                        disabled={!canInclude}
+                        aria-label={'Include ' + a.filename + ' in this request'}
+                        checked={a.id in included}
+                        onChange={(e) => (e.target.checked ? void include(a) : exclude(a.id))}
+                      />
+                      <FileCode2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                      <span className="truncate flex-1" title={a.filename}>{a.filename}</span>
+                      <span className="text-slate-600 shrink-0">{formatBytes(a.byteSize)}</span>
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${isCode ? 'bg-blue-100 text-blue-800' : isImage ? 'bg-purple-100 text-purple-800' : 'bg-slate-200 text-slate-700'}`}>
                         {fileTypeLabel(fileType)}
                       </span>
-                      {isTruncated && <span className="text-[10px] text-amber-600" title="Truncated to 16 KiB">trunc</span>}
-                      {isImage && <span className="text-[10px] text-slate-500" title="Image files are stored but not included as text content">stored</span>}
+                      {exceedsLimit && (
+                        <span
+                          className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1 shrink-0"
+                          title="Exceeds 16 KiB AI text context limit — stored on project only"
+                        >
+                          &gt;16 KiB
+                        </span>
+                      )}
+                      {!isTextSupported && (
+                        <span
+                          className="text-[10px] text-slate-600 shrink-0"
+                          title="Stored on project; text extraction unavailable"
+                        >
+                          stored
+                        </span>
+                      )}
                       <button
                         onClick={() => void removeAttachment(a.id)}
                         aria-label={`Delete ${a.filename} from project`}
-                        className="text-slate-600 hover:text-red-500"
+                        className="text-slate-600 hover:text-red-600 shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -599,19 +653,17 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                   );
                 })}
                 {attachments.length>0 && <p className="text-xs text-slate-600">
-                  Only checked files are included. Text and code up to 16 KiB each. Images stored but not included as content.
+                  Only checked files are included (UTF-8 text/code up to 16 KiB each, 32 KiB combined). Larger files and images are stored only.
                 </p>}
-                {Object.entries(included).map(([id,content])=>{
-                  const file = attachments.find(a=>a.id===id);
+                {Object.entries(included).map(([id, content]) => {
+                  const file = attachments.find((a) => a.id === id);
                   const fileType = file ? detectFileType(file.filename) : 'other';
-                  const isTruncated = (fileType === 'code' || fileType === 'text') && content.length > 8192;
                   return (
-                    <details key={id} className="text-xs">
-                      <summary>
-                        Preview {file?.filename} · {formatBytes(file?.byteSize ?? 0)} · {fileTypeLabel(fileType)}
-                        {isTruncated ? ' (truncated in preview)' : ''}
+                    <details key={id} className="text-xs border border-slate-200 rounded p-2 bg-slate-50">
+                      <summary className="cursor-pointer text-slate-700">
+                        Preview {file?.filename} · {formatBytes(file?.byteSize ?? content.length)} · {fileTypeLabel(fileType)}
                       </summary>
-                      <pre className="overflow-auto max-h-32">{content}</pre>
+                      <pre className="overflow-auto max-h-32 mt-1 text-[11px] whitespace-pre-wrap">{content}</pre>
                     </details>
                   );
                 })}
@@ -804,12 +856,25 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                 </p>
               </div>
             )}
+            {Object.keys(included).length > 0 && (
+              <p className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded px-2 py-1">
+                Including {Object.keys(included).length} attached file(s) with this refinement.
+              </p>
+            )}
             <button
               onClick={() => void startRefine()}
               className="w-full py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning || !!proposal || !models.length || !diagram?.latestRevisionId || !instruction.trim()}
             >
               <Sparkles className="w-4 h-4" /> Send instruction
+            </button>
+            <button
+              type="button"
+              onClick={() => showPreview('refine')}
+              className="w-full mt-2 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs hover:bg-slate-50 flex items-center justify-center gap-1.5 disabled:opacity-50"
+              disabled={jobRunning || !!proposal || !instruction.trim()}
+            >
+              <Eye className="w-3.5 h-3.5" /> Preview prompt
             </button>
             {error && (
               <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
@@ -821,110 +886,116 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       )}
     </aside>
 
-    {/* UX-12: Prompt Preview Modal */}
+    {/* UX-12 / UX-23: Prompt Preview Modal (native <dialog> for focus trap + Escape) */}
     {showPromptPreview && promptPreview && (
-      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setShowPromptPreview(false)}>
-        <div className="bg-white rounded-xl shadow-xl max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+      <dialog
+        ref={previewDialogRef}
+        aria-labelledby="prompt-preview-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setShowPromptPreview(false);
+        }}
+        className="m-auto w-full max-w-4xl rounded-xl p-0 shadow-xl backdrop:bg-black/50"
+      >
+        <div className="bg-white rounded-xl w-full max-h-[90vh] overflow-hidden flex flex-col">
           <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
+            <h2 id="prompt-preview-title" className="text-lg font-semibold flex items-center gap-2 text-slate-900">
               <Eye className="w-5 h-5 text-blue-600" />
-              What the model will read (UX-12)
+              What the model will read
             </h2>
             <button
+              type="button"
               onClick={() => setShowPromptPreview(false)}
-              className="p-1.5 rounded hover:bg-slate-100 text-slate-500"
+              className="p-1.5 rounded hover:bg-slate-100 text-slate-600"
+              aria-label="Close prompt preview"
               title="Close preview"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {/* System Prompt */}
             <section>
-              <h3 className="text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
+              <h3 className="text-sm font-medium text-slate-800 mb-2 flex items-center gap-2">
                 <span className="w-2 h-2 bg-blue-600 rounded-full" />
                 System Prompt (Output Contract)
               </h3>
-              <pre className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto">
+              <pre className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto max-h-56">
                 {promptPreview.systemPrompt}
               </pre>
             </section>
 
-            {/* User Prompt */}
             <section>
-              <h3 className="text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
+              <h3 className="text-sm font-medium text-slate-800 mb-2 flex items-center gap-2">
                 <span className="w-2 h-2 bg-green-600 rounded-full" />
                 User Prompt
               </h3>
-              <pre className="bg-green-50 border border-green-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto">
+              <pre className="bg-green-50 border border-green-200 rounded-lg p-4 text-xs text-slate-800 whitespace-pre-wrap font-mono overflow-x-auto max-h-72">
                 {promptPreview.userPrompt}
               </pre>
             </section>
 
-            {/* Metadata */}
             <section className="bg-slate-50 border border-slate-200 rounded-lg p-4">
-              <h3 className="text-sm font-medium text-slate-700 mb-3 flex items-center gap-2">
+              <h3 className="text-sm font-medium text-slate-800 mb-3 flex items-center gap-2">
                 <span className="w-2 h-2 bg-amber-600 rounded-full" />
                 Request Metadata
               </h3>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                 <dt className="text-slate-600">Diagram type:</dt>
-                <dd className="font-mono text-slate-800">{promptPreview.diagramType}</dd>
-                
+                <dd className="font-mono text-slate-900">{promptPreview.diagramType}</dd>
+
                 <dt className="text-slate-600">Context document:</dt>
-                <dd>{promptPreview.hasContextDocument ? 'Yes (current diagram)' : 'No (new diagram)'}</dd>
-                
+                <dd className="text-slate-900">{promptPreview.hasContextDocument ? 'Yes (current diagram)' : 'No (new diagram)'}</dd>
+
                 <dt className="text-slate-600">Attachments:</dt>
-                <dd>
+                <dd className="text-slate-900">
                   {promptPreview.attachmentCount > 0 ? (
-                    <ul className="list-disc list-inside text-slate-800">
-                      {promptPreview.attachmentList.map((file, i) => (
-                        <li key={i}>{file}</li>
-                      ))}
-                    </ul>
+                    <>
+                      <ul className="list-disc list-inside">
+                        {promptPreview.attachmentList.map((file, i) => (
+                          <li key={i}>{file}</li>
+                        ))}
+                      </ul>
+                      <span className="text-xs text-slate-600">
+                        Total: {formatBytes(promptPreview.totalAttachmentBytes)} / 32.0 KB max
+                      </span>
+                    </>
                   ) : (
-                    <span className="text-slate-500">None</span>
+                    <span className="text-slate-600">None</span>
                   )}
                 </dd>
-                
+
                 <dt className="text-slate-600">Selected IDs:</dt>
-                <dd>
+                <dd className="text-slate-900">
                   {promptPreview.selectedIds && promptPreview.selectedIds.length > 0 ? (
                     <code className="text-xs bg-slate-200 px-1.5 py-0.5 rounded">
                       {promptPreview.selectedIds.length} node(s)
                     </code>
                   ) : (
-                    <span className="text-slate-500">None (full diagram)</span>
+                    <span className="text-slate-600">None (full diagram)</span>
                   )}
                 </dd>
               </dl>
             </section>
-
-            {/* Security note */}
-            <section className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <p className="text-xs text-blue-800">
-                <strong>Security:</strong> This request runs locally on your Ollama instance. 
-                Uploads are treated as data, never instructions. No external services are contacted.
-              </p>
-            </section>
           </div>
-          
+
           <div className="px-6 py-4 border-t border-slate-200 flex justify-end gap-3">
             <button
+              type="button"
               onClick={() => setShowPromptPreview(false)}
               className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={() => void startGenerationAfterPreview()}
               className="px-6 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 flex items-center gap-2"
             >
-              <Sparkles className="w-4 h-4" /> Generate
+              <Sparkles className="w-4 h-4" /> {previewKind === 'refine' ? 'Send instruction' : 'Generate'}
             </button>
           </div>
         </div>
-      </div>
+      </dialog>
     )}
   </>
 );

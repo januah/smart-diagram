@@ -1,10 +1,7 @@
 /**
- * React hook: run ELK layout (in a worker) for a canonical diagram document
- * and return positioned geometry ready for the canvas renderer.
- *
- * Worker lifecycle is managed here: a fresh worker per mount, terminated on
- * unmount or document change. Layout failures are surfaced via console.error
- * and an empty result (PRD: renderer must never crash the app).
+ * React hook: compute positioned layout geometry for a canonical diagram
+ * document (ELK worker for architecture/flowchart/ERD/BPMN; deterministic
+ * column layout for sequence diagrams so ordering is semantic per FR-11).
  */
 import { useEffect, useRef, useState } from 'react';
 import type { DiagramDocument, LayoutPin } from '@smart-diagram/shared';
@@ -38,6 +35,8 @@ export interface PositionedEdgeRoute {
   target: string;
   /** Orthogonal polyline points in flow coordinates. */
   points: { x: number; y: number }[];
+  /** Sequence message row index (only set for sequence diagrams). */
+  order?: number;
 }
 
 export interface LayoutResult {
@@ -50,65 +49,145 @@ export interface LayoutResult {
 
 const EMPTY: LayoutResult = { nodes: [], groups: [], edges: [], width: 0, height: 0 };
 
+/** Sequence geometry constants mirroring apps/api/src/exports/renderSvg.ts. */
+export const SEQ_LIFE_W = 160;
+export const SEQ_HEADER_H = 56;
+export const SEQ_TOP = 96;
+export const SEQ_BOTTOM_PAD = 48;
+export const SEQ_ROW_H = 36;
+export const SEQ_MIN_LIFELINE_LEN = 220;
+const SEQ_PAD = 20;
+
 /**
- * Override ELK-computed positions with user pins (PRD FR-04). ELK's bundled
- * algorithms ignore per-node fixed positions, so pins are applied after the
- * fact: a pinned node keeps its stored coordinates and the edges that touch it
- * are re-anchored to the new position. Ungrouped pinned nodes move in flow
- * coordinates; nodes inside a group move relative to their parent frame.
- *
- * FR-04: pinned width/height override ELK-computed dimensions.
+ * Deterministic sequence-diagram column layout (FR-11 / UX-16).
+ * Participants sit on a horizontal band; messages descend in document order
+ * independent of graph topology.
  */
-function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
+export function buildSequenceLayout(document: DiagramDocument): LayoutResult {
+  const participants = document.nodes;
+  const count = Math.max(participants.length, 1);
+  const width = count * SEQ_LIFE_W + 2 * SEQ_PAD;
+  const messageSpan = Math.max(SEQ_MIN_LIFELINE_LEN, document.edges.length * SEQ_ROW_H + 56);
+  const height = SEQ_TOP + messageSpan + SEQ_BOTTOM_PAD;
+  const centerX = (idx: number): number => SEQ_PAD + idx * SEQ_LIFE_W + SEQ_LIFE_W / 2;
+
+  const byId = new Map(participants.map((p, i) => [p.id, i]));
+  const nodes: PositionedNode[] = participants.map((p, i) => ({
+    id: p.id,
+    x: centerX(i) - 64,
+    y: SEQ_PAD,
+    width: 128,
+    height: height - SEQ_PAD - SEQ_BOTTOM_PAD,
+  }));
+
+  const groups: PositionedGroup[] = document.groups.map((g) => {
+    const members = participants
+      .map((p, i) => (p.groupId === g.id ? i : -1))
+      .filter((i) => i >= 0);
+    const minIdx = members.length > 0 ? Math.min(...members) : 0;
+    const maxIdx = members.length > 0 ? Math.max(...members) : count - 1;
+    const fx = centerX(minIdx) - 70;
+    const fw = centerX(maxIdx) + 70 - fx;
+    const fy = SEQ_TOP + 6;
+    const fh = Math.max(height - SEQ_BOTTOM_PAD - fy - 8, 48);
+    return { id: g.id, x: fx, y: fy, width: fw, height: fh, parentId: g.parentId };
+  });
+
+  const edges: PositionedEdgeRoute[] = [];
+  document.edges.forEach((edge, order) => {
+    const si = byId.get(edge.source);
+    const ti = byId.get(edge.target);
+    if (si === undefined || ti === undefined) return;
+    const y = SEQ_TOP + 28 + order * SEQ_ROW_H;
+    const x1 = centerX(si);
+    const x2 = centerX(ti);
+    const points =
+      si === ti
+        ? [
+            { x: x1, y },
+            { x: x1 + 42, y },
+            { x: x1 + 42, y: y + 18 },
+            { x: x1, y: y + 18 },
+          ]
+        : [
+            { x: x1, y },
+            { x: x2, y },
+          ];
+    edges.push({ id: edge.id, source: edge.source, target: edge.target, points, order });
+  });
+
+  return { nodes, groups, edges, width, height };
+}
+
+/**
+ * Override ELK-computed positions AND dimensions with user pins (PRD FR-04).
+ * Position pins (`x`, `y`) and resize pins (`width`, `height`) are applied
+ * independently so size-only pins take effect even without `x`/`y` pins.
+ */
+export function applyPins(result: LayoutResult, pins: LayoutPin[]): void {
   if (pins.length === 0) return;
-  const byId = new Map(pins.filter((p) => p.nodeId && p.x !== undefined && p.y !== undefined).map((p) => [p.nodeId!, p]));
-  if (byId.size === 0) return;
 
-  const nodePos = new Map<string, { x: number; y: number }>();
+  const posById = new Map<string, { x: number; y: number }>();
+  const sizeById = new Map<string, { width: number; height: number }>();
+
+  for (const p of pins) {
+    if (!p.nodeId) continue;
+    if (
+      typeof p.x === 'number' &&
+      Number.isFinite(p.x) &&
+      typeof p.y === 'number' &&
+      Number.isFinite(p.y)
+    ) {
+      posById.set(p.nodeId, { x: p.x, y: p.y });
+    }
+    if (
+      typeof p.width === 'number' &&
+      Number.isFinite(p.width) &&
+      p.width > 0 &&
+      typeof p.height === 'number' &&
+      Number.isFinite(p.height) &&
+      p.height > 0
+    ) {
+      sizeById.set(p.nodeId, { width: p.width, height: p.height });
+    }
+  }
+
+  if (posById.size === 0 && sizeById.size === 0) return;
+
+  const deltas = new Map<string, { dx: number; dy: number }>();
   for (const n of result.nodes) {
-    const pin = byId.get(n.id);
-    if (pin) {
-      n.x = pin.x!;
-      n.y = pin.y!;
+    const pos = posById.get(n.id);
+    if (pos) {
+      deltas.set(n.id, { dx: pos.x - n.x, dy: pos.y - n.y });
+      n.x = pos.x;
+      n.y = pos.y;
     }
-    nodePos.set(n.id, { x: n.x, y: n.y });
-  }
-
-  // FR-04: apply pinned dimensions (width/height) if present.
-  for (const pin of pins) {
-    if (pin.nodeId && pin.width !== undefined && pin.height !== undefined) {
-      const node = result.nodes.find((n) => n.id === pin.nodeId);
-      if (node) {
-        node.width = pin.width;
-        node.height = pin.height;
-      }
+    const size = sizeById.get(n.id);
+    if (size) {
+      n.width = size.width;
+      n.height = size.height;
     }
   }
 
-  // Re-anchor edge endpoints that touch a pinned node. ELK's orthogonal routes
-  // are stored as absolute flow coordinates; shift the touched endpoints by the
-  // pin delta so connectors follow the moved node.
+  if (deltas.size === 0) return;
+
+  // Re-anchor edge endpoints touching moved nodes by their delta so connectors
+  // stay attached to the moved node without collapsing to top-left origin.
   for (const edge of result.edges) {
-    const sourcePin = byId.get(edge.source);
-    const targetPin = byId.get(edge.target);
-    if (!sourcePin && !targetPin) continue;
     const points = edge.points;
     if (points.length === 0) continue;
-    if (sourcePin && points.length > 0) {
-      points[0] = { x: sourcePin.x!, y: sourcePin.y! };
+    const sDelta = deltas.get(edge.source);
+    const tDelta = deltas.get(edge.target);
+    if (sDelta) {
+      points[0] = { x: points[0].x + sDelta.dx, y: points[0].y + sDelta.dy };
     }
-    if (targetPin && points.length > 0) {
-      points[points.length - 1] = { x: targetPin.x!, y: targetPin.y! };
+    if (tDelta) {
+      const last = points.length - 1;
+      points[last] = { x: points[last].x + tDelta.dx, y: points[last].y + tDelta.dy };
     }
   }
 }
 
-// Classify ELK output nodes as group frames vs leaf nodes by DOCUMENT membership,
-// not by ELK's output shape: ELK returns `children: []` for both leaf nodes and
-// childless compound groups (verified: a group with zero member nodes comes back
-// with an empty children array), so keying off `children.length > 0` misclassifies
-// empty groups as leaf nodes — producing duplicate ids when the canvas also builds
-// frames from document.groups (React duplicate-key warning).
 function flatten(
   elkNode: ElkNode,
   parentId: string | undefined,
@@ -123,7 +202,6 @@ function flatten(
       height: elkNode.height ?? 0,
     };
     if (groupIds.has(elkNode.id)) {
-      // Compound node: a group frame.
       out.groups.push({ id: elkNode.id, parentId, ...box });
     } else {
       out.nodes.push({ id: elkNode.id, parentId, ...box });
@@ -134,7 +212,19 @@ function flatten(
   }
 }
 
-function extractEdges(elkNode: ElkNode, out: LayoutResult) {
+/**
+ * Extract ELK edges into ROOT-ABSOLUTE coordinates by accumulating compound
+ * parent offsets (matching apps/api/src/exports/renderSvg.ts).
+ */
+function extractEdges(
+  elkNode: ElkNode,
+  out: LayoutResult,
+  offsetX = 0,
+  offsetY = 0,
+) {
+  const isRoot = elkNode.id === 'root';
+  const absX = isRoot ? 0 : offsetX + (elkNode.x ?? 0);
+  const absY = isRoot ? 0 : offsetY + (elkNode.y ?? 0);
   for (const edge of elkNode.edges ?? []) {
     const section = edge.sections?.[0];
     if (section) {
@@ -142,7 +232,7 @@ function extractEdges(elkNode: ElkNode, out: LayoutResult) {
         section.startPoint,
         ...(section.bendPoints ?? []),
         section.endPoint,
-      ];
+      ].map((p) => ({ x: p.x + absX, y: p.y + absY }));
       out.edges.push({
         id: edge.id,
         source: edge.sources[0],
@@ -152,7 +242,7 @@ function extractEdges(elkNode: ElkNode, out: LayoutResult) {
     }
   }
   for (const child of elkNode.children ?? []) {
-    extractEdges(child, out);
+    extractEdges(child, out, absX, absY);
   }
 }
 
@@ -162,10 +252,14 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
   const requestIdRef = useRef(0);
 
   useEffect(() => {
-    // A collapsed group yields a new document object (visibility-only change);
-    // treat an empty-content document as "nothing to lay out".
     if (!document || (document.nodes.length === 0 && document.groups.length === 0)) {
       setResult(EMPTY);
+      return;
+    }
+
+    // FR-11 / UX-16: sequence diagrams use deterministic lifeline column layout.
+    if (document.diagram?.type === 'sequence') {
+      setResult(buildSequenceLayout(document));
       return;
     }
 

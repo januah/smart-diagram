@@ -20,29 +20,29 @@ The walkthrough is complete. Remediation remains open. Start with UX-01 and reru
 
 ### 2. Get from a blank page to a saved result
 
-- [ ] **P1** [UX-08 Make the first diagram intentional](docs/end-user-inspection.md#ux-08-make-the-first-diagram-intentional) · Design + Web · M · FR-01/02/15
+- [x] **P1** [UX-08 Make the first diagram intentional](docs/end-user-inspection.md#ux-08-make-the-first-diagram-intentional) · Design + Web · M · FR-01/02/15 · **2026-12-19**
 - [x] **P0** [UX-09 Turn a completed generation into editable work](docs/end-user-inspection.md#ux-09-turn-a-completed-generation-into-editable-work) · Editor + API · L · FR-02/03 · **2026-12-13**
 - [x] **P1** [UX-10 Report the actual local model connection](docs/end-user-inspection.md#ux-10-report-the-actual-local-model-connection) · API + Web · M · AC-08
 - [x] **P1** [UX-11 Respect type and edit scope](docs/end-user-inspection.md#ux-11-respect-type-and-edit-scope) · AI + API · L · FR-02/03/10/11
-- [ ] **P1** [UX-12 Show what the model will read](docs/end-user-inspection.md#ux-12-show-what-the-model-will-read) · AI + Web · M · FR-12
+- [x] **P1** [UX-12 Show what the model will read](docs/end-user-inspection.md#ux-12-show-what-the-model-will-read) · AI + Web · M · FR-12 · **2026-12-19**
 
 ### 3. Make the canvas and shared output readable
 
-- [ ] **P1** [UX-13 Give the diagram room on laptops](docs/end-user-inspection.md#ux-13-give-the-diagram-room-on-laptops) · Design + Web · M · PRD §4
-- [ ] **P0** [UX-14 Keep connections and labels attached](docs/end-user-inspection.md#ux-14-keep-connections-and-labels-attached) · Rendering · L · FR-06/08
-- [ ] **P0** [UX-15 Deliver readable PDF and complete export options](docs/end-user-inspection.md#ux-15-deliver-readable-pdf-and-complete-export-options) · Exports · M · FR-08
-- [ ] **P1** [UX-16 Render the meaning of each diagram type](docs/end-user-inspection.md#ux-16-render-the-meaning-of-each-diagram-type) · Rendering · L · FR-11
-- [ ] **P1** [UX-17 Preserve grouping through Mermaid exchange](docs/end-user-inspection.md#ux-17-preserve-grouping-through-mermaid-exchange) · Shared + Web · M · FR-16
+- [x] **P1** [UX-13 Give the diagram room on laptops](docs/end-user-inspection.md#ux-13-give-the-diagram-room-on-laptops) · Design + Web · M · PRD §4 · **2026-12-19**
+- [x] **P0** [UX-14 Keep connections and labels attached](docs/end-user-inspection.md#ux-14-keep-connections-and-labels-attached) · Rendering · L · FR-06/08 · **2026-12-19**
+- [x] **P0** [UX-15 Deliver readable PDF and complete export options](docs/end-user-inspection.md#ux-15-deliver-readable-pdf-and-complete-export-options) · Exports · M · FR-08 · **2026-12-19**
+- [x] **P1** [UX-16 Render the meaning of each diagram type](docs/end-user-inspection.md#ux-16-render-the-meaning-of-each-diagram-type) · Rendering · L · FR-11 · **2026-12-19**
+- [x] **P1** [UX-17 Preserve grouping through Mermaid exchange](docs/end-user-inspection.md#ux-17-preserve-grouping-through-mermaid-exchange) · Shared + Web · M · FR-16 · **2026-12-19**
 
 ### 4. Complete everyday editing and navigation
 
-- [ ] **P1** [UX-18 Create and modify a graph without JSON](docs/end-user-inspection.md#ux-18-create-and-modify-a-graph-without-json) · Editor · L · FR-04/05
-- [ ] **P1** [UX-19 Make Undo and recovery dependable](docs/end-user-inspection.md#ux-19-make-undo-and-recovery-dependable) · Editor + API · M · FR-09
-- [ ] **P1** [UX-20 Help people repair JSON](docs/end-user-inspection.md#ux-20-help-people-repair-json) · Web · M · FR-07
-- [ ] **P1** [UX-21 Find and manage existing work](docs/end-user-inspection.md#ux-21-find-and-manage-existing-work) · Design + Web · M · FR-01/13
-- [ ] **P1** [UX-22 Make settings take effect](docs/end-user-inspection.md#ux-22-make-settings-take-effect) · Web + API · M · PRD §4
-- [ ] **P1** [UX-23 Support keyboard use and readable instructions](docs/end-user-inspection.md#ux-23-support-keyboard-use-and-readable-instructions) · Design + Web · M · AC-13
-- [ ] **P1** [UX-24 Keep walkthroughs easy to follow](docs/end-user-inspection.md#ux-24-keep-walkthroughs-easy-to-follow) · Web · M · FR-13/14
+- [x] **P1** [UX-18 Create and modify a graph without JSON](docs/end-user-inspection.md#ux-18-create-and-modify-a-graph-without-json) · Editor · L · FR-04/05 · **2026-12-19**
+- [x] **P1** [UX-19 Make Undo and recovery dependable](docs/end-user-inspection.md#ux-19-make-undo-and-recovery-dependable) · Editor + API · M · FR-09 · **2026-12-19**
+- [x] **P1** [UX-20 Help people repair JSON](docs/end-user-inspection.md#ux-20-help-people-repair-json) · Web · M · FR-07 · **2026-12-19**
+- [x] **P1** [UX-21 Find and manage existing work](docs/end-user-inspection.md#ux-21-find-and-manage-existing-work) · Design + Web · M · FR-01/13 · **2026-12-19**
+- [x] **P1** [UX-22 Make settings take effect](docs/end-user-inspection.md#ux-22-make-settings-take-effect) · Web + API · M · PRD §4 · **2026-12-19**
+- [x] **P1** [UX-23 Support keyboard use and readable instructions](docs/end-user-inspection.md#ux-23-support-keyboard-use-and-readable-instructions) · Design + Web · M · AC-13 · **2026-12-19**
+- [x] **P1** [UX-24 Keep walkthroughs easy to follow](docs/end-user-inspection.md#ux-24-keep-walkthroughs-easy-to-follow) · Web · M · FR-13/14 · **2026-12-19**
 
 ### 5. Release review
 

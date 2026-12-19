@@ -129,7 +129,13 @@ export async function exportPng(svg: SVGSVGElement, filename: string, scale = 2)
  * Minimal PDF writer (no dependencies): embeds the rasterized diagram as a
  * DCTDecode (JPEG) XObject on a single page sized to the diagram.
  */
-function buildPdf(jpegBytes: Uint8Array, pdfWidthPt: number, pdfHeightPt: number): Blob {
+function buildPdf(
+  jpegBytes: Uint8Array,
+  imageWidthPx: number,
+  imageHeightPx: number,
+  pdfWidthPt: number,
+  pdfHeightPt: number,
+): Blob {
   // Objects: 1 Catalog, 2 Pages, 3 Page, 4 XObject image, 5 Contents stream.
   const enc = new TextEncoder();
   const parts: (string | Uint8Array)[] = [];
@@ -156,7 +162,7 @@ function buildPdf(jpegBytes: Uint8Array, pdfWidthPt: number, pdfHeightPt: number
 
   // Object 1: image XObject (JPEG DCTDecode)
   startObject(1);
-  push(`<< /Type /XObject /Subtype /Image /Width 0 /Height 0 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
+  push(`<< /Type /XObject /Subtype /Image /Width ${Math.round(imageWidthPx)} /Height ${Math.round(imageHeightPx)} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
   push(jpegBytes);
   push('\nendstream\nendobj\n');
 
@@ -217,5 +223,8 @@ export async function exportPdf(svg: SVGSVGElement, filename: string) {
   const pdfWidthPt = width * ratio;
   const pdfHeightPt = height * ratio;
 
-  download(buildPdf(jpegBytes, pdfWidthPt, pdfHeightPt), `${sanitizeFilename(filename)}.pdf`);
+  download(
+    buildPdf(jpegBytes, canvas.width, canvas.height, pdfWidthPt, pdfHeightPt),
+    `${sanitizeFilename(filename)}.pdf`,
+  );
 }

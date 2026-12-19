@@ -28,7 +28,7 @@ describe("ERD renderer (AC-06)", () => {
   it("renders a crow's-foot glyph per relationship edge", async () => {
     const svg = await renderDocumentToSvg(doc("d-wh-erd"));
     // glyph groups carry the secondary text colour and are emitted once per edge
-    const glyphs = svg.match(/<g stroke="#6B7280" stroke-width="1.5">/g) ?? [];
+    const glyphs = svg.match(/<g stroke="#(?:6B7280|475569)" stroke-width="1.5">/g) ?? [];
     expect(glyphs).toHaveLength(3);
   });
 });
@@ -61,7 +61,7 @@ describe("sequence renderer (AC-06)", () => {
 
 describe("BPMN renderer (AC-06)", () => {
   it("renders events as circles, gateways as diamonds, tasks as rounded boxes", async () => {
-    const svg = await renderDocumentToSvg(doc("d-approval-bpmn"));
+    const svg = await renderDocumentToSvg(doc("d-approval-bpmn"), { includeLegend: false });
     const circles = svg.match(/<circle /g) ?? [];
     expect(circles).toHaveLength(2); // startEvent + endEvent
     expect(svg).toContain('<path d="M '); // gateway diamond path

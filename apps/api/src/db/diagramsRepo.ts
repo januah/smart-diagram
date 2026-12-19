@@ -9,7 +9,6 @@ import { getPool } from "./pool.js";
  */
 function sanitizeHtml(input: string): string {
   // Remove all HTML tags, including <script>, <style>, etc.
-  // eslint-disable-next-line no-control-regex
   return input.replace(/<[^>]*>/g, "");
 }
 

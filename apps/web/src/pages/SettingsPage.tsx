@@ -35,7 +35,7 @@ export function SettingsPage() {
   const [budget,setBudget]=useState({numCtx:32768,numPredict:4096,temperature:0.15,keepAlive:'5m',timeoutSeconds:300});
   const [diagnostic,setDiagnostic]=useState('');
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<'ok' | 'fail' | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [backupState, setBackupState] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
@@ -85,10 +85,13 @@ export function SettingsPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      await api.testConnection(ollamaUrl);
-      setTestResult('ok');
+      const res = await api.testConnection(ollamaUrl);
+      setTestResult({
+        ok: true,
+        text: res.count > 0 ? `Reachable (${res.count} model${res.count === 1 ? '' : 's'})` : 'Reachable (0 models)',
+      });
     } catch {
-      setTestResult('fail');
+      setTestResult({ ok: false, text: 'Unreachable' });
     } finally {
       setTesting(false);
     }
@@ -121,11 +124,14 @@ export function SettingsPage() {
       const text = await file.text();
       const envelope: unknown = JSON.parse(text);
       const report = await api.restoreBackup(envelope);
+      const missing = report.missingBlobs?.length ?? 0;
+      const blobNote = report.blobsRestored !== undefined ? `, ${report.blobsRestored} file(s) restored` : '';
+      const missingNote = missing > 0 ? ` Warning: ${missing} attachment file(s) missing from backup.` : '';
       setBackupState('done');
       setBackupMessage(
         `Restored: ${report.projectsInserted} project(s), ${report.diagramsInserted} diagram(s), ` +
-          `${report.revisionsInserted} revision(s), ${report.attachmentsInserted} attachment(s). ` +
-          `${report.skippedExisting.length} row(s) already existed and were skipped.`,
+          `${report.revisionsInserted} revision(s), ${report.attachmentsInserted} attachment(s)${blobNote}. ` +
+          `${report.skippedExisting.length} row(s) already existed and were skipped.${missingNote}`,
       );
     } catch (err) {
       setBackupState('error');
@@ -197,8 +203,8 @@ export function SettingsPage() {
                     {testing ? 'Testing…' : 'Test'}
                   </button>
                   {testResult !== null && (
-                    <span className={`text-xs self-center ${testResult === 'ok' ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {testResult === 'ok' ? 'Reachable' : 'Unreachable'}
+                    <span className={`text-xs self-center ${testResult.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+                      {testResult.text}
                     </span>
                   )}
                 </div>
@@ -372,9 +378,9 @@ export function SettingsPage() {
                 </p>
               )}
               <p className="text-[11px] text-slate-600">
-                Backup exports the full dataset (projects, diagrams, revision history, attachment manifest) as a
-                single JSON envelope. Attachment blobs stay on disk under data/attachments and are not embedded.
-                At-rest encryption relies on OS disk encryption.
+                Backup v2 exports the full dataset (projects, diagrams, revision history, attachment manifest,
+                and embedded attachment file bytes with SHA-256 verification) as a portable JSON envelope.
+                v1 manifest-only backups remain accepted on restore. At-rest encryption relies on OS disk encryption.
               </p>
             </div>
           </section>

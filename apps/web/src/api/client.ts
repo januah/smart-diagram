@@ -106,6 +106,7 @@ export interface RefineRequest {
   baseRevisionId?: string;
   selectedIds?: string[];
   model?: string;
+  attachmentIds?: string[];
   /** UX-11: include the current document so the model understands the context. */
   currentDocument?: DiagramDocument;
 }
@@ -132,6 +133,10 @@ export interface ExportRequest {
   bounds?: { x?: number; y?: number; width?: number; height?: number };
   /** PNG raster scale; the server accepts 1, 2 or 3 (defaults to 2). */
   scale?: 1 | 2 | 3;
+  /** Optional scope: export only this group subtree. */
+  groupId?: string;
+  /** Include the semantic legend bar in SVG/PNG/PDF exports (default true). */
+  includeLegend?: boolean;
 }
 
 /** JSON export response (format: 'json'). */
@@ -385,12 +390,13 @@ export function streamJobEvents(
       /* ignore malformed frame */
     }
   });
-  // UX-16: Stream text chunks for live preview
+  // UX-16: Stream text chunks for live preview (server sends JSON-encoded strings via SSE).
   es.addEventListener('text_chunk', (e: MessageEvent<string>) => {
     try {
-      handlers.onTextChunk?.(e.data);
+      const parsed: unknown = JSON.parse(e.data);
+      handlers.onTextChunk?.(typeof parsed === 'string' ? parsed : String(parsed));
     } catch {
-      /* ignore malformed frame */
+      handlers.onTextChunk?.(e.data);
     }
   });
   es.onerror = (err) => handlers.onError?.(err);
@@ -482,7 +488,23 @@ export async function downloadExport(
   a.href = url;
   a.download = filename ?? `diagram-${diagramId}.${body.format}`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Triggers a browser download of the canonical JSON document export (FR-08). */
+export async function downloadJsonExport(
+  diagramId: string,
+  body: Omit<ExportRequest, 'format'>,
+  filename?: string,
+): Promise<void> {
+  const res = await exportDiagramJson(diagramId, body);
+  const blob = new Blob([JSON.stringify(res.document, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename ?? `diagram-${diagramId}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // --- Backup / restore / clear (PRD §8: "export/import backup and clear/delete controls") ---
