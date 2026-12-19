@@ -49,7 +49,7 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
       }`}
     >
       <div className={`max-w-6xl mx-auto px-6 flex items-center gap-5 transition-all duration-200 ${scrolled ? 'h-12' : 'h-14'}`}>
-        <NavLink to="/" className="flex items-center gap-2 font-semibold text-slate-900 tracking-tight group">
+        <NavLink to="/" className="flex items-center gap-2 font-semibold text-slate-900 tracking-tight group whitespace-nowrap shrink-0">
           <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105">
             <Waypoints className="w-4 h-4" />
           </span>

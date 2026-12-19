@@ -83,6 +83,47 @@ export interface PromptAttachment {
   text?: string;
 }
 
+export interface AiRolePreset {
+  id: string;
+  label: string;
+  role: string;
+}
+
+export const AI_ROLE_PRESETS: readonly AiRolePreset[] = [
+  {
+    id: "systems-architect",
+    label: "Senior Systems Architect (default)",
+    role: "You are a Senior Systems Architect. Produce accurate, clean, production-grade distributed systems diagrams with clear service boundaries, realistic protocols, and zero fabricated endpoints.",
+  },
+  {
+    id: "cloud-architect",
+    label: "Cloud Solutions Architect (AWS / Azure / GCP)",
+    role: "You are a Principal Cloud Solutions Architect specializing in AWS, Azure, and GCP. Organize resources accurately by region, VPC/VNet, public/private subnets, security groups, and managed cloud services.",
+  },
+  {
+    id: "db-architect",
+    label: "Principal Database Architect (ERD)",
+    role: "You are a Principal Database Architect. Model normalized relational and analytical schemas accurately with explicit primary keys, foreign keys, data types, and precise 1:1, 1:N, and N:M cardinalities.",
+  },
+  {
+    id: "bpmn-analyst",
+    label: "Business Process & BPMN 2.0 Analyst",
+    role: "You are a Business Process & BPMN 2.0 Analyst. Model workflows with strict swimlanes, clear start/end events, accurate XOR/AND/OR gateways, and concise actionable task labels.",
+  },
+  {
+    id: "backend-engineer",
+    label: "Staff Backend & API Engineer",
+    role: "You are a Staff Backend & API Engineer. Focus on precise request/reply sequence ordering, authentication handshakes, idempotency, retries, queues, and failure paths.",
+  },
+  {
+    id: "security-architect",
+    label: "Security & Zero-Trust Architect",
+    role: "You are a Security & Zero-Trust Architect. Highlight trust boundaries, IAM/identity verification, WAF/firewall layers, encryption boundaries, and least-privilege data flows.",
+  },
+] as const;
+
+export const DEFAULT_AI_ROLE = AI_ROLE_PRESETS[0]!.role;
+
 export interface GeneratePromptInput {
   prompt: string;
   diagramType: DiagramType | string;
@@ -94,10 +135,14 @@ export interface GeneratePromptInput {
   selectedIds?: string[];
   /** Attachments included in this request (with text when available). */
   attachments?: PromptAttachment[];
+  /** Optional system persona / domain role for the AI. */
+  aiRole?: string;
 }
 
-export function systemPrompt(): string {
-  return CONTRACT;
+export function systemPrompt(aiRole?: string): string {
+  const trimmed = aiRole?.trim();
+  if (!trimmed) return CONTRACT;
+  return `DOMAIN ROLE:\n${trimmed}\n\n${CONTRACT}`;
 }
 
 export function userPrompt(input: GeneratePromptInput): string {
@@ -196,7 +241,7 @@ export function buildPromptPreview(input: GeneratePromptInput): PromptPreview {
   const totalAttachmentBytes = input.attachments?.reduce((sum, a) => sum + a.size, 0) ?? 0;
 
   return {
-    systemPrompt: systemPrompt(),
+    systemPrompt: systemPrompt(input.aiRole),
     userPrompt: userPrompt(input),
     diagramType: String(input.diagramType),
     selectedIds: input.selectedIds,

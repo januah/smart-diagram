@@ -252,7 +252,7 @@ export function JsonSourcePane({
         </button>
       </div>
       <div
-        className={collapsed ? 'hidden' : 'overflow-auto px-4 pb-3'}
+        className={collapsed ? 'hidden' : 'overflow-auto px-4 pb-3 lg-slide-up'}
         style={collapsed ? undefined : { height: dockHeight }}
       >
           {tab === 'json' && (

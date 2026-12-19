@@ -11,7 +11,7 @@
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AppSettings } from "@smart-diagram/shared";
+import { DEFAULT_AI_ROLE, type AppSettings } from "@smart-diagram/shared";
 import { env } from "../env.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +27,7 @@ function defaultSettings(): AppSettings {
     activeModel: env.activeModel !== "" ? env.activeModel : null,
     concurrency: env.generationConcurrency,
     enforceProbeGate: env.enforceProbeGate,
+    aiRole: DEFAULT_AI_ROLE,
   };
 }
 
@@ -117,6 +118,14 @@ export function patchSettings(patch: Record<string, unknown>): { settings?: AppS
       next.enforceProbeGate = v;
     } else {
       errors.push("enforceProbeGate must be a boolean");
+    }
+  }
+  if ("aiRole" in patch) {
+    const v = patch.aiRole;
+    if (typeof v === "string" && v.trim().length <= 1000) {
+      next.aiRole = v.trim();
+    } else {
+      errors.push("aiRole must be a string up to 1000 characters");
     }
   }
 

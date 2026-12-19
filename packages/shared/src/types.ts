@@ -156,6 +156,8 @@ export interface AppSettings {
    * selection is always an override (PRD: fallback only with user approval).
    */
   enforceProbeGate: boolean;
+  /** Optional system persona / domain role prepended to AI generation & refine prompts. */
+  aiRole?: string;
 }
 
 export interface OllamaModelDetail {

@@ -4,6 +4,8 @@ import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
 import {
+  AI_ROLE_PRESETS,
+  DEFAULT_AI_ROLE,
   computeDocumentDiff,
   detectDiagramType,
   summarizeDiff,
@@ -14,6 +16,8 @@ import {
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
 import { parseStreamingText, documentToStreamingElements } from '../utils/streamingParser';
 import { remapProposalIds } from '../utils/remapProposalIds';
+import { GlassSpinner, triggerRipple } from '../components/MotionPrimitives';
+import { useToast } from '../components/ToastContext';
 
 /** Proposal preview state: the diff plus the snapshot needed to reject back. */
 interface ProposalDiff {
@@ -154,6 +158,26 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const exclude = (id:string) => setIncluded(prev=>{const copy={...prev}; delete copy[id];return copy;});
   const [uploading, setUploading] = useState(false);
   const [model, setModel] = useState<string>(defaultModel?.name ?? '');
+  const [aiRole, setAiRole] = useState<string>(DEFAULT_AI_ROLE);
+  const { showToast } = useToast();
+  useEffect(() => {
+    let cancelled = false;
+    void api.getSettings().then((s) => {
+      if (!cancelled && s.aiRole) setAiRole(s.aiRole);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+  const handleRolePresetChange = async (presetId: string) => {
+    const preset = AI_ROLE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setAiRole(preset.role);
+    try {
+      await api.patchSettings({ aiRole: preset.role });
+      showToast({ title: 'AI role updated', detail: preset.label, tone: 'success', durationMs: 2400 });
+    } catch {
+      // keep local selection even if patch fails
+    }
+  };
   const [job, setJob] = useState<JobProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instruction, setInstruction] = useState('');
@@ -546,12 +570,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       setProposalDiff(null);
       setProposalPreview(null);
       await refresh();
+      showToast({ title: 'Changes applied', detail: 'Saved as a new revision', tone: 'success' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      showToast({ title: 'Apply failed', detail: msg, tone: 'error' });
     } finally {
       setApplying(false);
     }
-  }, [diagramId, proposal, diagram, project, applying, refresh, setProposalPreview]);
+  }, [diagramId, proposal, diagram, project, applying, refresh, setProposalPreview, showToast]);
 
   /** FR-10/AC-04: reject the proposal — the stored document is untouched, so
    *  "restores the original" is the default; we just drop the preview. */
@@ -594,6 +621,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     const preview = buildPromptPreview({
       prompt: activeText,
       diagramType: effectiveType,
+      aiRole,
       ...(kind === 'refine'
         ? {
             instruction: activeText,
@@ -768,7 +796,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               <select
                 aria-label="Model" value={model}
                 onChange={(e) => setModel(e.target.value)}
-                className="w-full text-sm rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+                className="lg-input w-full text-sm rounded-xl px-2.5 py-2"
               >
                 {models.map((m) => (
                   <option key={m.name} value={m.name}>
@@ -776,6 +804,24 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                     {m.isDefault ? '' : ' (fast fallback)'}
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-slate-600 block mb-1">AI Role</label>
+              <select
+                aria-label="AI Role"
+                data-testid="panel-ai-role"
+                value={AI_ROLE_PRESETS.find((p) => p.role === aiRole)?.id ?? 'custom'}
+                onChange={(e) => void handleRolePresetChange(e.target.value)}
+                className="lg-input w-full text-xs rounded-xl px-2.5 py-2"
+              >
+                {AI_ROLE_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+                {!AI_ROLE_PRESETS.some((p) => p.role === aiRole) && (
+                  <option value="custom">Custom role (from Settings)</option>
+                )}
               </select>
             </div>
 
@@ -900,12 +946,12 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               </div>
             )}
             <button
-              onClick={() => void startGeneration()}
-              className="lg-btn-primary w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+              onClick={(e) => { triggerRipple(e); void startGeneration(); }}
+              className="lg-btn-primary lg-ripple-host w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning || uploading || !models.length || !!proposal}
               title={prompt.trim() ? 'Start a generation job' : 'Enter a prompt first'}
             >
-              <Sparkles className="w-4 h-4" /> {job?.status==="failed"?"Retry":"Generate"}
+              {jobRunning ? <GlassSpinner size={14} /> : <Sparkles className="w-4 h-4" />} {job?.status==="failed"?"Retry":"Generate"}
             </button>
             <button
               onClick={() => void showPreview()}
@@ -916,7 +962,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               <Eye className="w-3.5 h-3.5" /> Preview
             </button>
             {error && (
-              <div className="mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5">
+              <div className="lg-shake mt-2 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
                 {error}
               </div>
             )}
@@ -967,12 +1013,29 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                   {proposalDiff.diff.nodes.changed.map((e) => (
                     <li key={`nc-${e.id}`}>~ node {e.before?.label} → {e.after?.label}</li>
                   ))}
-                  {proposalDiff.diff.edges.added.map((e) => (
-                    <li key={`ea-${e.id}`}>+ edge {e.after?.source} → {e.after?.target}</li>
-                  ))}
-                  {proposalDiff.diff.edges.removed.map((e) => (
-                    <li key={`er-${e.id}`}>− edge {e.before?.source} → {e.before?.target}</li>
-                  ))}
+                  {proposalDiff.diff.edges.added.map((e) => {
+                    const labelOf = (nid?: string) =>
+                      proposal.nodes.find((n) => n.id === nid)?.label ??
+                      proposalDiff.before.nodes.find((n) => n.id === nid)?.label ??
+                      nid;
+                    return (
+                      <li key={`ea-${e.id}`}>
+                        + edge {labelOf(e.after?.source)} → {labelOf(e.after?.target)}
+                        {e.after?.label ? ` (${e.after.label})` : ''}
+                      </li>
+                    );
+                  })}
+                  {proposalDiff.diff.edges.removed.map((e) => {
+                    const labelOf = (nid?: string) =>
+                      proposalDiff.before.nodes.find((n) => n.id === nid)?.label ??
+                      proposal.nodes.find((n) => n.id === nid)?.label ??
+                      nid;
+                    return (
+                      <li key={`er-${e.id}`}>
+                        − edge {labelOf(e.before?.source)} → {labelOf(e.before?.target)}
+                      </li>
+                    );
+                  })}
                   {proposalDiff.diff.edges.changed.map((e) => (
                     <li key={`ec-${e.id}`}>~ edge {e.id}</li>
                   ))}
@@ -994,15 +1057,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                 </ul>
                 <div className="flex gap-2">
                   <button
-                    onClick={() => void applyProposalNow()}
-                    className="flex-1 text-xs px-2.5 py-1.5 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center gap-1"
+                    onClick={(e) => { triggerRipple(e); void applyProposalNow(); }}
+                    className="lg-ripple-host flex-1 text-xs px-2.5 py-1.5 rounded-full bg-emerald-600 text-white hover:bg-emerald-700 flex items-center justify-center gap-1 transition"
                     disabled={applying} data-testid="proposal-apply"
                   >
-                    <Check className="w-3.5 h-3.5" /> Apply
+                    {applying ? <GlassSpinner size={12} /> : <Check className="w-3.5 h-3.5" />} Apply
                   </button>
                   <button
                     onClick={rejectProposal}
-                    className="flex-1 text-xs px-2.5 py-1.5 rounded-md border border-amber-300 text-amber-800 hover:bg-amber-100 flex items-center justify-center gap-1"
+                    className="flex-1 text-xs px-2.5 py-1.5 rounded-full border border-amber-300 text-amber-800 hover:bg-amber-100 flex items-center justify-center gap-1 transition"
                     disabled={applying} data-testid="proposal-reject"
                   >
                     <X className="w-3.5 h-3.5" /> Reject
@@ -1043,11 +1106,11 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               </p>
             )}
             <button
-              onClick={() => void startRefine()}
-              className="lg-btn-primary w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
+              onClick={(e) => { triggerRipple(e); void startRefine(); }}
+              className="lg-btn-primary lg-ripple-host w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
               disabled={jobRunning || !!proposal || !models.length || !diagram?.latestRevisionId || !instruction.trim()}
             >
-              <Sparkles className="w-4 h-4" /> Send instruction
+              {jobRunning ? <GlassSpinner size={14} /> : <Sparkles className="w-4 h-4" />} Send instruction
             </button>
             <button
               type="button"

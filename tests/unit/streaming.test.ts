@@ -143,4 +143,14 @@ describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-
       detectDiagramType("BPMN approval swimlane with XOR gateway and start event"),
     ).toBe("bpmn");
   });
+
+  it("prepends configured AI role persona to systemPrompt while preserving the JSON contract", async () => {
+    const { systemPrompt, DEFAULT_AI_ROLE } = await import("@smart-diagram/shared");
+    const custom = systemPrompt("You are a Fintech PCI-DSS Architect.");
+    expect(custom).toContain("DOMAIN ROLE:");
+    expect(custom).toContain("You are a Fintech PCI-DSS Architect.");
+    expect(custom).toContain("OUTPUT CONTRACT (strict):");
+    expect(systemPrompt(DEFAULT_AI_ROLE)).toContain("Senior Systems Architect");
+    expect(systemPrompt("")).not.toContain("DOMAIN ROLE:");
+  });
 });

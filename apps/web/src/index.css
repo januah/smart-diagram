@@ -338,6 +338,14 @@ button:disabled { cursor:not-allowed; }
   height: 100% !important;
 }
 
+/* Keep React Flow canvas crisp white even if OS/browser prefers dark color scheme */
+.react-flow {
+  --xy-background-color: #ffffff !important;
+  --xy-background-color-default: #ffffff !important;
+  background-color: #ffffff !important;
+  color-scheme: light;
+}
+
 /* Selected leaf nodes elevate above siblings; group frames keep React Flow's nested z-index so children never disappear */
 .react-flow__node:not(.react-flow__node-groupFrame).selected {
   z-index: 20 !important;

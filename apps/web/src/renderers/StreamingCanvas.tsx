@@ -69,6 +69,7 @@ export interface StreamingCanvasProps {
   showGrid?: boolean;
   showMiniMap?: boolean;
   cursorLabel?: string;
+  hudLabel?: string;
   className?: string;
 }
 
@@ -369,6 +370,7 @@ function StreamingCanvasInner({
   stage,
   onCancel,
   showGrid = true,
+  hudLabel = 'Drawing…',
   className = '',
 }: StreamingCanvasProps) {
   // Derive nodes/edges from streamingElements if caller didn't pass structured arrays.
@@ -610,7 +612,7 @@ function StreamingCanvasInner({
       )}
 
       <StreamingHudPill
-        label="Drawing…"
+        label={hudLabel}
         statusHint={hintText}
         groupCount={groups.length}
         nodeCount={nodes.length}

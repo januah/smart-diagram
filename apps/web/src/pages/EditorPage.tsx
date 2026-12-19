@@ -28,6 +28,7 @@ import {
   Undo2,
   Unlink,
   Waypoints,
+  X,
 } from 'lucide-react';
 import { GraphTools } from '../editor/GraphTools';
 import { ExportMenu } from '../editor/ExportMenu';
@@ -189,6 +190,12 @@ export function EditorPage() {
       if (e.key === 'Escape' && presentingRef.current) {
         e.preventDefault();
         exitPresent();
+        return;
+      }
+      if (e.key === 'Escape' && narrowScreen && (leftOpen || rightOpen)) {
+        e.preventDefault();
+        setLeftOpen(false);
+        setRightOpen(false);
         return;
       }
       if (presentingRef.current || document.querySelector('dialog[open]') || target?.tagName === 'SELECT') return;
@@ -1087,10 +1094,20 @@ export function EditorPage() {
           style={!narrowScreen && leftOpen ? { width: leftWidth } : undefined}
           className={
             narrowScreen
-              ? (leftOpen ? 'w-full fixed inset-2 z-40 lg-slide-left' : 'hidden')
+              ? (leftOpen ? 'w-full fixed inset-2 z-40 lg-slide-left flex' : 'hidden')
               : leftOpen ? 'shrink-0 hidden md:flex lg-slide-left' : 'hidden'
           }
         >
+          {narrowScreen && leftOpen && (
+            <button
+              type="button"
+              onClick={() => setLeftOpen(false)}
+              aria-label="Close prompt panel"
+              className="lg-pill absolute top-3 right-3 z-50 w-7 h-7 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-900"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
           <GeneratePanel key={id} diagramId={id} selectedIds={selectedNodeIds} />
         </div>
         {!narrowScreen && leftOpen && (
@@ -1362,7 +1379,7 @@ export function EditorPage() {
               </div>
             )}
 
-            {isStreamingHere && liveStream.kind === 'generate' ? (
+            {isStreamingHere && (liveStream.kind === 'generate' || liveStream.nodes.length > 0 || liveStream.groups.length > 0) ? (
               <StreamingCanvas
                 streamingElements={streamingElements}
                 streamingCursorPosition={streamingCursorPosition}
@@ -1374,6 +1391,7 @@ export function EditorPage() {
                 statusHint={liveStream.statusHint}
                 stage={liveStream.stage}
                 charCount={liveStream.charCount}
+                hudLabel={liveStream.kind === 'refine' ? 'Drawing changes…' : 'Drawing…'}
                 onCancel={liveStream.onCancel}
                 showGrid={showGrid}
                 className="w-full h-full"
@@ -1529,7 +1547,7 @@ export function EditorPage() {
               <button
                 type="button"
                 onClick={emitFit}
-                className="w-6 h-6 rounded-full lg-btn-ghost flex items-center justify-center"
+                className="w-6 h-6 rounded-full lg-btn-ghost active:scale-90 transition-transform flex items-center justify-center"
                 title="Fit view"
                 aria-label="Fit view"
               >
@@ -1544,7 +1562,7 @@ export function EditorPage() {
                     return next;
                   })
                 }
-                className={`w-6 h-6 rounded-full flex items-center justify-center ${showGrid ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
+                className={`w-6 h-6 rounded-full active:scale-90 transition-all flex items-center justify-center ${showGrid ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
                 title={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
                 aria-label={showGrid ? 'Hide canvas grid' : 'Show canvas grid'}
                 aria-pressed={showGrid}
@@ -1554,7 +1572,7 @@ export function EditorPage() {
               <button
                 type="button"
                 onClick={() => setShowMiniMap((m) => !m)}
-                className={`w-6 h-6 rounded-full flex items-center justify-center ${showMiniMap ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
+                className={`w-6 h-6 rounded-full active:scale-90 transition-all flex items-center justify-center ${showMiniMap ? 'bg-blue-50 text-blue-600' : 'lg-btn-ghost text-slate-400'}`}
                 title={showMiniMap ? 'Hide minimap' : 'Show minimap'}
                 aria-pressed={showMiniMap}
               >
@@ -1621,10 +1639,20 @@ export function EditorPage() {
             style={!narrowScreen ? { width: rightWidth } : undefined}
             className={
               narrowScreen
-                ? 'w-full fixed inset-2 z-40'
-                : 'shrink-0 hidden md:flex'
+                ? 'w-full fixed inset-2 z-40 lg-slide-right flex'
+                : 'shrink-0 hidden md:flex lg-slide-right'
             }
           >
+            {narrowScreen && (
+              <button
+                type="button"
+                onClick={() => setRightOpen(false)}
+                aria-label="Close inspector panel"
+                className="lg-pill absolute top-3 right-3 z-50 w-7 h-7 rounded-full flex items-center justify-center text-slate-600 hover:text-slate-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
             <InspectorPanel
               node={inspectorNode}
               group={inspectorGroup}

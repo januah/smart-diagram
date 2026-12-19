@@ -507,12 +507,12 @@ export function InspectorPanel({
             </div>
           )
         ) : (
-          <div className="text-xs text-slate-700 space-y-1">
-            <p className="font-medium text-slate-800">Group tree</p>
-            {doc && doc.groups.length > 0 ? (
-              <GroupTree groups={doc.groups} />
+          <div className="text-xs text-slate-700 space-y-2 lg-fade-in">
+            <p className="font-medium text-slate-800">Layers</p>
+            {doc && (doc.groups.length > 0 || doc.nodes.length > 0) ? (
+              <GroupTree groups={doc.groups} nodes={doc.nodes} />
             ) : (
-              <p className="text-slate-600">No groups in this diagram.</p>
+              <p className="text-slate-600">No groups or nodes in this diagram.</p>
             )}
           </div>
         )}
@@ -521,24 +521,59 @@ export function InspectorPanel({
   );
 }
 
-function GroupTree({ groups }: { groups: DiagramDocument['groups'] }) {
+function GroupTree({
+  groups,
+  nodes,
+}: {
+  groups: DiagramDocument['groups'];
+  nodes: DiagramDocument['nodes'];
+}) {
+  const groupIds = new Set(groups.map((g) => g.id));
   const byParent = new Map<string | undefined, DiagramDocument['groups'][number][]>();
   for (const g of groups) {
-    const key = g.parentId;
+    const key = g.parentId && groupIds.has(g.parentId) ? g.parentId : undefined;
     const list = byParent.get(key) ?? [];
     list.push(g);
     byParent.set(key, list);
   }
+  const nodesByGroup = new Map<string | undefined, DiagramDocument['nodes'][number][]>();
+  for (const n of nodes) {
+    const key = n.groupId && groupIds.has(n.groupId) ? n.groupId : undefined;
+    const list = nodesByGroup.get(key) ?? [];
+    list.push(n);
+    nodesByGroup.set(key, list);
+  }
 
   const renderLevel = (parentId: string | undefined, depth: number): React.ReactNode =>
     (byParent.get(parentId) ?? []).map((g) => (
-      <div key={g.id}>
-        <p className={depth === 0 ? '' : depth === 1 ? 'pl-3' : 'pl-6'}>
-          · {g.label} <span className="text-slate-600">({g.kind})</span>
+      <div key={g.id} className="space-y-0.5">
+        <p className={`font-medium text-slate-800 ${depth === 0 ? '' : depth === 1 ? 'pl-3' : 'pl-6'}`}>
+          ▾ {g.label} <span className="text-slate-500 font-normal">({g.kind})</span>
         </p>
+        {(nodesByGroup.get(g.id) ?? []).map((n) => (
+          <p key={n.id} className={`text-slate-600 ${depth === 0 ? 'pl-4' : depth === 1 ? 'pl-7' : 'pl-10'}`}>
+            · {n.label} <span className="text-slate-400">({n.kind})</span>
+          </p>
+        ))}
         {renderLevel(g.id, depth + 1)}
       </div>
     ));
 
-  return <>{renderLevel(undefined, 0)}</>;
+  const ungrouped = nodesByGroup.get(undefined) ?? [];
+
+  return (
+    <div className="space-y-1">
+      {renderLevel(undefined, 0)}
+      {ungrouped.length > 0 && (
+        <div className="pt-1 space-y-0.5">
+          {groups.length > 0 && <p className="text-[11px] text-slate-500 font-medium">Ungrouped</p>}
+          {ungrouped.map((n) => (
+            <p key={n.id} className="text-slate-600 pl-2">
+              · {n.label} <span className="text-slate-400">({n.kind})</span>
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

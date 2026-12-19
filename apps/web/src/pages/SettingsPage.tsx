@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, Cpu, HardDrive, Palette, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AI_ROLE_PRESETS, DEFAULT_AI_ROLE } from '@smart-diagram/shared';
 import { useStore } from '../store/StoreContext';
 import * as api from '../api/client';
 import { GlassSpinner, SuccessBurstCheck, triggerRipple } from '../components/MotionPrimitives';
@@ -34,6 +35,7 @@ export function SettingsPage() {
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [maxUploadMb, setMaxUploadMb] = useState(10);
   const [enforceProbeGate, setEnforceProbeGate] = useState(true);
+  const [aiRole, setAiRole] = useState<string>(DEFAULT_AI_ROLE);
   const [grid, setGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
   const [budget,setBudget]=useState({numCtx:32768,numPredict:4096,temperature:0.15,keepAlive:'5m',timeoutSeconds:300});
   const [diagnostic,setDiagnostic]=useState('');
@@ -56,6 +58,7 @@ export function SettingsPage() {
         setBudget({numCtx:s.numCtx??32768,numPredict:s.numPredict??4096,temperature:s.temperature??0.15,keepAlive:s.keepAlive??'5m',timeoutSeconds:s.timeoutSeconds??300});
         setMaxUploadMb(s.maxUploadMb);
         setEnforceProbeGate(s.enforceProbeGate);
+        setAiRole(s.aiRole ?? DEFAULT_AI_ROLE);
         if (s.activeModel) setDefaultModel(s.activeModel);
       })
       .catch(() => undefined);
@@ -73,6 +76,7 @@ export function SettingsPage() {
         ollamaUrl,
         maxUploadMb,
         enforceProbeGate,
+        aiRole,
         ...(defaultModel ? { activeModel: defaultModel } : {}),
       });
       localStorage.setItem('sd-grid',grid?'on':'off');
@@ -311,6 +315,43 @@ export function SettingsPage() {
                   Gate requests on the capability probe
                 </label>
               </Field>
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200/50 space-y-2.5">
+                <Field
+                  label="AI role preset"
+                  hint="Sets the domain persona prepended to every Generate and Refine prompt to improve accuracy."
+                >
+                  <select
+                    aria-label="AI role preset"
+                    data-testid="settings-ai-role-preset"
+                    value={AI_ROLE_PRESETS.find((p) => p.role === aiRole)?.id ?? 'custom'}
+                    onChange={(e) => {
+                      const preset = AI_ROLE_PRESETS.find((p) => p.id === e.target.value);
+                      if (preset) setAiRole(preset.role);
+                    }}
+                    className="lg-input w-full rounded-xl px-3 py-1.5"
+                  >
+                    {AI_ROLE_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.label}</option>
+                    ))}
+                    <option value="custom">Custom role…</option>
+                  </select>
+                </Field>
+                <Field
+                  label="AI system role instructions"
+                  hint="Customize the AI's persona, domain focus, or notation strictness (up to 1000 chars)."
+                >
+                  <textarea
+                    rows={3}
+                    maxLength={1000}
+                    aria-label="AI system role instructions"
+                    data-testid="settings-ai-role-text"
+                    value={aiRole}
+                    onChange={(e) => setAiRole(e.target.value)}
+                    placeholder="e.g. You are a fintech payments architect specializing in PCI-DSS and ISO 20022 flows."
+                    className="lg-input w-full rounded-xl px-3 py-2 text-xs leading-relaxed resize-y"
+                  />
+                </Field>
+              </div>
             </div>
           </section>
 

@@ -143,7 +143,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-label="Notifications"
-        className="fixed bottom-4 right-4 z-[60] pointer-events-none flex flex-col-reverse gap-2 items-end"
+        className="fixed top-16 right-4 z-[60] pointer-events-none flex flex-col gap-2 items-end"
       >
         {toasts.map((item, idx) => (
           <SwipeableToastCard key={item.id} item={item} stackIndex={idx} onDismiss={dismiss} />

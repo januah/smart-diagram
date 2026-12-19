@@ -306,7 +306,7 @@ async function runJob(jobId: string): Promise<void> {
   internal.detail.metrics = { model, attempts: 0 };
 
   const messages = [
-    { role: "system" as const, content: systemPrompt() },
+    { role: "system" as const, content: systemPrompt(settings.aiRole) },
     { role: "user" as const, content: userPrompt(input) },
   ];
 
@@ -368,7 +368,7 @@ async function runJob(jobId: string): Promise<void> {
     emitStreamReset(jobId);
     try {
       const repairMessages = [
-        { role: "system" as const, content: systemPrompt() },
+        { role: "system" as const, content: systemPrompt(settings.aiRole) },
         { role: "user" as const, content: repairPrompt({ ...input, validationErrors: [{ path: "/", code: "parse", message: err instanceof Error ? err.message : String(err) }] }) },
       ];
       result = await chat({
