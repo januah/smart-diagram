@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   computeSiblingPortOffsets,
+  isUseCaseActor,
   routeOrthogonalConnection,
   type Box2D,
   type DiagramDocument,
@@ -77,6 +78,254 @@ const LAYER_NODE_GAP_X = 64;
 const LAYER_NODE_GAP_Y = 24;
 const LAYER_MAX_PER_ROW = 5;
 const LAYER_MIN_BAND_W = 560;
+
+/** UML Use Case diagram geometry mirroring apps/api/src/exports/renderSvg.ts. */
+const UC_ACTOR_W = 116;
+const UC_ACTOR_H = 104;
+const UC_OVAL_W = 188;
+const UC_OVAL_H = 64;
+const UC_COL_GAP = 104;
+const UC_ROW_GAP = 32;
+const UC_BOUNDARY_PAD_X = 36;
+const UC_BOUNDARY_PAD_TOP = 48;
+const UC_BOUNDARY_PAD_BOTTOM = 32;
+const UC_SIDE_GAP = 92;
+const UC_MARGIN_X = 36;
+const UC_MARGIN_Y = 32;
+
+function clipToBoxPerimeter(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  box: Box2D,
+): { x: number; y: number } {
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: cx, y: cy };
+  const hw = box.width / 2;
+  const hh = box.height / 2;
+  const sx = Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity;
+  const sy = Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity;
+  const t = Math.min(sx, sy);
+  return { x: cx + dx * t, y: cy + dy * t };
+}
+
+/**
+ * Deterministic 3-column UML Use Case layout:
+ * primary actors on the left, system boundary frame(s) with oval use cases
+ * centered (semantically split into primary vs include/extend helper columns),
+ * secondary/external actors on the right. Use cases carry `parentId`
+ * pointing at their boundary group with parent-relative coordinates for React Flow.
+ */
+export function buildUseCaseLayout(document: DiagramDocument): LayoutResult {
+  const docGroups = document.groups ?? [];
+  const docNodes = document.nodes ?? [];
+  const nodePinById = new Map<string, LayoutPin>();
+  const groupPinById = new Map<string, LayoutPin>();
+  for (const p of document.layout?.pins ?? []) {
+    if (p.nodeId) nodePinById.set(p.nodeId, p);
+    if (p.groupId) groupPinById.set(p.groupId, p);
+  }
+
+  const sizeFor = (id: string, defaultW: number, defaultH: number, isGroup = false) => {
+    const pin = isGroup ? groupPinById.get(id) : nodePinById.get(id);
+    return {
+      width: typeof pin?.width === 'number' && Number.isFinite(pin.width) && pin.width > 0 ? pin.width : defaultW,
+      height: typeof pin?.height === 'number' && Number.isFinite(pin.height) && pin.height > 0 ? pin.height : defaultH,
+    };
+  };
+
+  const leftActors: DiagramDocument['nodes'] = [];
+  const rightActors: DiagramDocument['nodes'] = [];
+  const useCases: DiagramDocument['nodes'] = [];
+  for (const n of docNodes) {
+    if (isUseCaseActor(n)) {
+      const side = n.variant && typeof n.variant === 'object' ? (n.variant as Record<string, unknown>).side : undefined;
+      if (side === 'right' || (side !== 'left' && n.kind === 'external')) rightActors.push(n);
+      else leftActors.push(n);
+    } else {
+      useCases.push(n);
+    }
+  }
+
+  // Semantically split into 2 columns when > 4 use cases:
+  // col 0 = primary actor-facing use cases; col 1 = «include» targets / «extend» sources not tied directly to left actors.
+  const leftActorIds = new Set(leftActors.map((a) => a.id));
+  const touchedByLeftActor = new Set<string>();
+  const helperIds = new Set<string>();
+  for (const e of document.edges ?? []) {
+    if (leftActorIds.has(e.source)) touchedByLeftActor.add(e.target);
+    if (leftActorIds.has(e.target)) touchedByLeftActor.add(e.source);
+    const rel = e.variant && typeof e.variant === 'object' ? (e.variant as Record<string, unknown>).relation : undefined;
+    if (rel === 'include') helperIds.add(e.target);
+    if (rel === 'extend') helperIds.add(e.source);
+  }
+
+  let col0: DiagramDocument['nodes'] = [];
+  let col1: DiagramDocument['nodes'] = [];
+  if (useCases.length > 4) {
+    for (const uc of useCases) {
+      if (helperIds.has(uc.id) && !touchedByLeftActor.has(uc.id)) col1.push(uc);
+      else col0.push(uc);
+    }
+    if (col0.length === 0 || col1.length === 0) {
+      const mid = Math.ceil(useCases.length / 2);
+      col0 = useCases.slice(0, mid);
+      col1 = useCases.slice(mid);
+    }
+  } else {
+    col0 = useCases;
+  }
+
+  const boundaryGroup = docGroups[0];
+  const ucCols = col1.length > 0 ? 2 : 1;
+  const col0H = col0.length * UC_OVAL_H + Math.max(0, col0.length - 1) * UC_ROW_GAP;
+  const col1H = col1.length * UC_OVAL_H + Math.max(0, col1.length - 1) * UC_ROW_GAP;
+  const innerW = ucCols * UC_OVAL_W + (ucCols - 1) * UC_COL_GAP;
+  const innerH = Math.max(UC_OVAL_H, col0H, col1H);
+  const defaultBoundaryW = Math.max(innerW + UC_BOUNDARY_PAD_X * 2, 280);
+  const defaultBoundaryH = Math.max(innerH + UC_BOUNDARY_PAD_TOP + UC_BOUNDARY_PAD_BOTTOM, 180);
+  const bSize = boundaryGroup ? sizeFor(boundaryGroup.id, defaultBoundaryW, defaultBoundaryH, true) : { width: defaultBoundaryW, height: defaultBoundaryH };
+
+  const leftColX = UC_MARGIN_X;
+  const boundaryX = leftActors.length > 0 ? leftColX + UC_ACTOR_W + UC_SIDE_GAP : UC_MARGIN_X;
+  const rightColX = boundaryX + bSize.width + UC_SIDE_GAP;
+
+  const leftTotalH = leftActors.length * UC_ACTOR_H + Math.max(0, leftActors.length - 1) * UC_ROW_GAP;
+  const rightTotalH = rightActors.length * UC_ACTOR_H + Math.max(0, rightActors.length - 1) * UC_ROW_GAP;
+  const stageH = Math.max(bSize.height, leftTotalH, rightTotalH);
+  const boundaryTopY = UC_MARGIN_Y + (stageH - bSize.height) / 2;
+
+  const groups: PositionedGroup[] = [];
+  const nodes: PositionedNode[] = [];
+  const groupAbsById = new Map<string, PositionedGroup>();
+
+  if (boundaryGroup) {
+    const gPin = groupPinById.get(boundaryGroup.id);
+    const pg: PositionedGroup = {
+      id: boundaryGroup.id,
+      x: typeof gPin?.x === 'number' && Number.isFinite(gPin.x) ? gPin.x : boundaryX,
+      y: typeof gPin?.y === 'number' && Number.isFinite(gPin.y) ? gPin.y : boundaryTopY,
+      width: bSize.width,
+      height: bSize.height,
+    };
+    groups.push(pg);
+    groupAbsById.set(pg.id, pg);
+  }
+
+  docGroups.slice(1).forEach((g, idx) => {
+    const gPin = groupPinById.get(g.id);
+    const sz = sizeFor(g.id, 220, 80, true);
+    const pg: PositionedGroup = {
+      id: g.id,
+      x: typeof gPin?.x === 'number' && Number.isFinite(gPin.x) ? gPin.x : boundaryX + idx * 20,
+      y: typeof gPin?.y === 'number' && Number.isFinite(gPin.y) ? gPin.y : boundaryTopY + bSize.height + 24 + idx * 20,
+      width: sz.width,
+      height: sz.height,
+    };
+    groups.push(pg);
+    groupAbsById.set(pg.id, pg);
+  });
+
+  const leftStartY = UC_MARGIN_Y + (stageH - leftTotalH) / 2;
+  leftActors.forEach((actor, idx) => {
+    const sz = sizeFor(actor.id, UC_ACTOR_W, UC_ACTOR_H);
+    const pin = nodePinById.get(actor.id);
+    nodes.push({
+      id: actor.id,
+      x: typeof pin?.x === 'number' && Number.isFinite(pin.x) ? pin.x : leftColX,
+      y: typeof pin?.y === 'number' && Number.isFinite(pin.y) ? pin.y : leftStartY + idx * (UC_ACTOR_H + UC_ROW_GAP),
+      width: sz.width,
+      height: sz.height,
+    });
+  });
+
+  const rightStartY = UC_MARGIN_Y + (stageH - rightTotalH) / 2;
+  rightActors.forEach((actor, idx) => {
+    const sz = sizeFor(actor.id, UC_ACTOR_W, UC_ACTOR_H);
+    const pin = nodePinById.get(actor.id);
+    nodes.push({
+      id: actor.id,
+      x: typeof pin?.x === 'number' && Number.isFinite(pin.x) ? pin.x : rightColX,
+      y: typeof pin?.y === 'number' && Number.isFinite(pin.y) ? pin.y : rightStartY + idx * (UC_ACTOR_H + UC_ROW_GAP),
+      width: sz.width,
+      height: sz.height,
+    });
+  });
+
+  const placeColumn = (list: DiagramDocument['nodes'], colIdx: number, totalH: number) => {
+    const startY = UC_BOUNDARY_PAD_TOP + (innerH - totalH) / 2;
+    list.forEach((uc, row) => {
+      const sz = sizeFor(uc.id, UC_OVAL_W, UC_OVAL_H);
+      const pin = nodePinById.get(uc.id);
+      const parentId = uc.groupId && groupAbsById.has(uc.groupId) ? uc.groupId : boundaryGroup?.id;
+      const relX = UC_BOUNDARY_PAD_X + colIdx * (UC_OVAL_W + UC_COL_GAP);
+      const relY = startY + row * (UC_OVAL_H + UC_ROW_GAP);
+      if (parentId) {
+        nodes.push({
+          id: uc.id,
+          x: typeof pin?.x === 'number' && Number.isFinite(pin.x) ? pin.x : relX,
+          y: typeof pin?.y === 'number' && Number.isFinite(pin.y) ? pin.y : relY,
+          width: sz.width,
+          height: sz.height,
+          parentId,
+        });
+      } else {
+        nodes.push({
+          id: uc.id,
+          x: typeof pin?.x === 'number' && Number.isFinite(pin.x) ? pin.x : boundaryX + relX,
+          y: typeof pin?.y === 'number' && Number.isFinite(pin.y) ? pin.y : boundaryTopY + relY,
+          width: sz.width,
+          height: sz.height,
+        });
+      }
+    });
+  };
+  placeColumn(col0, 0, col0H);
+  if (col1.length > 0) placeColumn(col1, 1, col1H);
+
+  // Compute root-absolute boxes for clean straight perimeter-to-perimeter routing.
+  const absById = new Map<string, Box2D>();
+  for (const n of nodes) {
+    const parent = n.parentId ? groupAbsById.get(n.parentId) : undefined;
+    absById.set(n.id, {
+      x: n.x + (parent?.x ?? 0),
+      y: n.y + (parent?.y ?? 0),
+      width: n.width,
+      height: n.height,
+    });
+  }
+
+  const edges: PositionedEdgeRoute[] = [];
+  for (const edge of document.edges ?? []) {
+    const src = absById.get(edge.source);
+    const tgt = absById.get(edge.target);
+    if (!src || !tgt) continue;
+    const scx = src.x + src.width / 2;
+    const scy = src.y + src.height / 2;
+    const tcx = tgt.x + tgt.width / 2;
+    const tcy = tgt.y + tgt.height / 2;
+    const start = clipToBoxPerimeter(scx, scy, tcx, tcy, src);
+    const end = clipToBoxPerimeter(tcx, tcy, scx, scy, tgt);
+    edges.push({ id: edge.id, source: edge.source, target: edge.target, points: [start, end] });
+  }
+
+  let maxX = 480;
+  let maxY = 260;
+  for (const g of groups) {
+    maxX = Math.max(maxX, g.x + g.width + UC_MARGIN_X);
+    maxY = Math.max(maxY, g.y + g.height + UC_MARGIN_Y);
+  }
+  for (const box of absById.values()) {
+    maxX = Math.max(maxX, box.x + box.width + UC_MARGIN_X);
+    maxY = Math.max(maxY, box.y + box.height + UC_MARGIN_Y);
+  }
+
+  return { nodes, groups, edges, width: maxX, height: maxY };
+}
 
 /**
  * Deterministic top-to-bottom layered architecture layout:
@@ -550,6 +799,12 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
     // Layered architecture diagrams use deterministic top-to-bottom tier bands.
     if (document.diagram?.type === 'layered') {
       setResult(buildLayeredLayout(document));
+      return;
+    }
+
+    // UML Use Case diagrams use deterministic 3-column actor/boundary/use-case layout.
+    if (document.diagram?.type === 'usecase') {
+      setResult(buildUseCaseLayout(document));
       return;
     }
 

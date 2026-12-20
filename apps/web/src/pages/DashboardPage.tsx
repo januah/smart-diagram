@@ -36,6 +36,7 @@ const kindIcons: Record<string, { icon: typeof Box; color: string }> = {
   erd: { icon: Table2, color: 'text-amber-600' },
   sequence: { icon: GitBranch, color: 'text-blue-600' },
   bpmn: { icon: Network, color: 'text-pink-600' },
+  usecase: { icon: Workflow, color: 'text-sky-600' },
 };
 
 function formatUpdated(iso: string): string {
@@ -469,6 +470,7 @@ export function DashboardPage() {
                   <option value="sequence">Sequence</option>
                   <option value="bpmn">BPMN</option>
                   <option value="layered">Layered diagram</option>
+                  <option value="usecase">Use case diagram</option>
                 </select>
               </label>
             )}

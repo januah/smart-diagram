@@ -19,11 +19,13 @@ import {
   computeSiblingPortOffsets,
   findIcon,
   inferBrandIcon,
+  isUseCaseActor,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  readUseCaseRelation,
   resolveNodeIcon,
   routeOrthogonalConnection,
   type Cardinality,
@@ -154,6 +156,16 @@ function buildLegendItems(document: DiagramDocument): LegendItem[] {
     push("layered-tier", { label: "Layer tier", kind: "group", fill: "#EFF6FF", stroke: "#3B82F6", dashed: false });
     push("layered-node", { label: "Component", kind: "node", fill: TOKENS.nodeFill, stroke: TOKENS.nodeBorder });
     push("layered-flow", { label: "Cross-layer flow", kind: "edge", stroke: TOKENS.connector });
+    return items;
+  }
+
+  if (type === "usecase") {
+    push("uc-actor", { label: "Actor", kind: "event", fill: TOKENS.regionFill, stroke: TOKENS.regionBorder, strokeWidth: 1.5 });
+    push("uc-oval", { label: "Use Case", kind: "group", fill: TOKENS.vpcFill, stroke: TOKENS.vpcBorder, dashed: false });
+    push("uc-boundary", { label: "System boundary", kind: "group", fill: "#F8FAFC", stroke: "#475569", dashed: false });
+    if (document.edges.some((e) => readUseCaseRelation(e.variant) === "include" || readUseCaseRelation(e.variant) === "extend" || e.style === "dashed")) {
+      push("uc-dep", { label: "«include» / «extend»", kind: "edge", stroke: TOKENS.connector, dashed: true });
+    }
     return items;
   }
 
@@ -838,6 +850,9 @@ export async function computeDocumentLayout(document: DiagramDocument): Promise<
   if (type === "layered") {
     return computeLayeredLayout(document);
   }
+  if (type === "usecase") {
+    return computeUseCaseLayout(document);
+  }
   const sizeNode = type === "erd" ? erdNodeSize : type === "bpmn" ? bpmnNodeSize : undefined;
   const graph = buildElkGraph(document, sizeNode);
   const laidOut = await runElkLayout(graph);
@@ -867,6 +882,8 @@ export async function renderDocumentToSvg(
       return options.view3d === true
         ? renderLayered3DSvg(document, includeLegend)
         : renderLayeredDocument(document, includeLegend);
+    case "usecase":
+      return renderUseCaseDocument(document, includeLegend);
     default:
       return renderGenericDocument(document, includeLegend);
   }
@@ -1312,6 +1329,332 @@ async function renderBpmnDocument(document: DiagramDocument, includeLegend: bool
 
   if (legendItems.length > 0) {
     renderLegendBar(parts, legendItems, width, bounds.height);
+  }
+
+  parts.push("</svg>");
+  return parts.join("\n");
+}
+
+/* ------------------------------------------------------------------ */
+/* UML Use Case diagram renderer (actors + boundary + oval use cases) */
+/* ------------------------------------------------------------------ */
+
+const UC_ACTOR_W = 116;
+const UC_ACTOR_H = 104;
+const UC_OVAL_W = 188;
+const UC_OVAL_H = 64;
+const UC_COL_GAP = 104;
+const UC_ROW_GAP = 32;
+const UC_BOUNDARY_PAD_X = 36;
+const UC_BOUNDARY_PAD_TOP = 48;
+const UC_BOUNDARY_PAD_BOTTOM = 32;
+const UC_SIDE_GAP = 92;
+const UC_MARGIN_X = 36;
+const UC_MARGIN_Y = 32;
+
+function clipUcPoint(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  box: { x: number; y: number; width: number; height: number },
+): { x: number; y: number } {
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: cx, y: cy };
+  const hw = box.width / 2;
+  const hh = box.height / 2;
+  const sx = Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity;
+  const sy = Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity;
+  const t = Math.min(sx, sy);
+  return { x: cx + dx * t, y: cy + dy * t };
+}
+
+function computeUseCaseLayout(document: DiagramDocument): ComputedDocumentLayout {
+  const nodes: Positioned[] = [];
+  const edges: PositionedEdge[] = [];
+
+  const leftActors: DiagramDocument["nodes"] = [];
+  const rightActors: DiagramDocument["nodes"] = [];
+  const useCases: DiagramDocument["nodes"] = [];
+
+  for (const n of document.nodes) {
+    if (isUseCaseActor(n)) {
+      const side =
+        n.variant && typeof n.variant === "object"
+          ? (n.variant as Record<string, unknown>).side
+          : undefined;
+      if (side === "right" || (side !== "left" && n.kind === "external")) {
+        rightActors.push(n);
+      } else {
+        leftActors.push(n);
+      }
+    } else {
+      useCases.push(n);
+    }
+  }
+
+  // Semantically split into 2 columns when > 4 use cases so «include»/«extend» stay clear of primary ovals.
+  const leftActorIds = new Set(leftActors.map((a) => a.id));
+  const touchedByLeftActor = new Set<string>();
+  const helperIds = new Set<string>();
+  for (const e of document.edges) {
+    if (leftActorIds.has(e.source)) touchedByLeftActor.add(e.target);
+    if (leftActorIds.has(e.target)) touchedByLeftActor.add(e.source);
+    const rel = readUseCaseRelation(e.variant);
+    if (rel === "include") helperIds.add(e.target);
+    if (rel === "extend") helperIds.add(e.source);
+  }
+
+  let col0: DiagramDocument["nodes"] = [];
+  let col1: DiagramDocument["nodes"] = [];
+  if (useCases.length > 4) {
+    for (const uc of useCases) {
+      if (helperIds.has(uc.id) && !touchedByLeftActor.has(uc.id)) col1.push(uc);
+      else col0.push(uc);
+    }
+    if (col0.length === 0 || col1.length === 0) {
+      const mid = Math.ceil(useCases.length / 2);
+      col0 = useCases.slice(0, mid);
+      col1 = useCases.slice(mid);
+    }
+  } else {
+    col0 = useCases;
+  }
+
+  const boundaryGroup = document.groups[0];
+  const ucCols = col1.length > 0 ? 2 : 1;
+  const col0H = col0.length * UC_OVAL_H + Math.max(0, col0.length - 1) * UC_ROW_GAP;
+  const col1H = col1.length * UC_OVAL_H + Math.max(0, col1.length - 1) * UC_ROW_GAP;
+  const innerW = ucCols * UC_OVAL_W + (ucCols - 1) * UC_COL_GAP;
+  const innerH = Math.max(UC_OVAL_H, col0H, col1H);
+  const boundaryW = Math.max(innerW + UC_BOUNDARY_PAD_X * 2, 280);
+  const boundaryH = Math.max(innerH + UC_BOUNDARY_PAD_TOP + UC_BOUNDARY_PAD_BOTTOM, 180);
+
+  const leftColX = UC_MARGIN_X;
+  const boundaryX = leftActors.length > 0 ? leftColX + UC_ACTOR_W + UC_SIDE_GAP : UC_MARGIN_X;
+  const boundaryY = UC_MARGIN_Y;
+  const rightColX = boundaryX + boundaryW + UC_SIDE_GAP;
+
+  const leftTotalH = leftActors.length * UC_ACTOR_H + Math.max(0, leftActors.length - 1) * UC_ROW_GAP;
+  const rightTotalH = rightActors.length * UC_ACTOR_H + Math.max(0, rightActors.length - 1) * UC_ROW_GAP;
+  const stageH = Math.max(boundaryH, leftTotalH, rightTotalH);
+
+  const boundaryTopY = boundaryY + (stageH - boundaryH) / 2;
+
+  if (boundaryGroup) {
+    nodes.push({
+      id: boundaryGroup.id,
+      x: boundaryX,
+      y: boundaryTopY,
+      width: boundaryW,
+      height: boundaryH,
+    });
+  }
+
+  const leftStartY = boundaryY + (stageH - leftTotalH) / 2;
+  leftActors.forEach((actor, idx) => {
+    nodes.push({
+      id: actor.id,
+      x: leftColX,
+      y: leftStartY + idx * (UC_ACTOR_H + UC_ROW_GAP),
+      width: UC_ACTOR_W,
+      height: UC_ACTOR_H,
+    });
+  });
+
+  const rightStartY = boundaryY + (stageH - rightTotalH) / 2;
+  rightActors.forEach((actor, idx) => {
+    nodes.push({
+      id: actor.id,
+      x: rightColX,
+      y: rightStartY + idx * (UC_ACTOR_H + UC_ROW_GAP),
+      width: UC_ACTOR_W,
+      height: UC_ACTOR_H,
+    });
+  });
+
+  const placeColumn = (list: DiagramDocument["nodes"], colIdx: number, totalH: number) => {
+    const startY = boundaryTopY + UC_BOUNDARY_PAD_TOP + (innerH - totalH) / 2;
+    list.forEach((uc, row) => {
+      nodes.push({
+        id: uc.id,
+        x: boundaryX + UC_BOUNDARY_PAD_X + colIdx * (UC_OVAL_W + UC_COL_GAP),
+        y: startY + row * (UC_OVAL_H + UC_ROW_GAP),
+        width: UC_OVAL_W,
+        height: UC_OVAL_H,
+      });
+    });
+  };
+  placeColumn(col0, 0, col0H);
+  if (col1.length > 0) placeColumn(col1, 1, col1H);
+
+  // Any extra groups beyond the primary boundary fall neatly beside it.
+  document.groups.slice(1).forEach((g, idx) => {
+    nodes.push({
+      id: g.id,
+      x: boundaryX + idx * 20,
+      y: boundaryTopY + boundaryH + 24 + idx * 20,
+      width: 220,
+      height: 80,
+    });
+  });
+
+  applyServerPins(document, nodes, edges);
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const edge of document.edges) {
+    const src = byId.get(edge.source);
+    const tgt = byId.get(edge.target);
+    if (!src || !tgt) continue;
+    const scx = src.x + src.width / 2;
+    const scy = src.y + src.height / 2;
+    const tcx = tgt.x + tgt.width / 2;
+    const tcy = tgt.y + tgt.height / 2;
+    const start = clipUcPoint(scx, scy, tcx, tcy, src);
+    const end = clipUcPoint(tcx, tcy, scx, scy, tgt);
+    edges.push({ id: edge.id, points: [start, end] });
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const n of nodes) {
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+  }
+  const offsetX = Number.isFinite(minX) ? Math.max(0, UC_MARGIN_X - minX) : 0;
+  const offsetY = Number.isFinite(minY) ? Math.max(0, UC_MARGIN_Y - minY) : 0;
+
+  return { nodes, edges, offsetX, offsetY };
+}
+
+function renderUseCaseDocument(document: DiagramDocument, includeLegend: boolean): string {
+  const { nodes, edges, offsetX, offsetY } = computeUseCaseLayout(document);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const legendItems = includeLegend ? buildLegendItems(document) : [];
+  const legendHeight = legendItems.length > 0 ? 48 : 0;
+
+  let maxX = 480;
+  let maxY = 260;
+  for (const n of nodes) {
+    maxX = Math.max(maxX, n.x + n.width + offsetX);
+    maxY = Math.max(maxY, n.y + n.height + offsetY);
+  }
+  const width = maxX + UC_MARGIN_X;
+  const bodyHeight = maxY + UC_MARGIN_Y;
+  const height = bodyHeight + legendHeight;
+
+  const parts: string[] = [];
+  parts.push(...svgOpen(width, height));
+  parts.push(
+    `<defs>` +
+      `<marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+        `<path d="M0,0 L10,5 L0,10 z" fill="${TOKENS.connector}"/>` +
+      `</marker>` +
+      `<marker id="sd-open-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">` +
+        `<path d="M1,1 L9,5 L1,9" fill="none" stroke="${TOKENS.connector}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `</marker>` +
+      `<marker id="sd-gen-arrow" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">` +
+        `<path d="M1,1 L11,6 L1,11 Z" fill="#FFFFFF" stroke="${TOKENS.connector}" stroke-width="1.5"/>` +
+      `</marker>` +
+    `</defs>`,
+  );
+
+  // 1. System boundary frame(s)
+  for (const group of document.groups) {
+    const pos = byId.get(group.id);
+    if (!pos) continue;
+    const x = pos.x + offsetX;
+    const y = pos.y + offsetY;
+    parts.push(
+      `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="12" fill="#F8FAFC" stroke="#475569" stroke-width="1.6"/>`,
+      `<text x="${x + pos.width / 2}" y="${y + 26}" font-size="13" font-weight="700" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(group.label)}</text>`,
+    );
+  }
+
+  // 2. Relationships (associations, «include», «extend», generalization)
+  for (const edge of document.edges) {
+    const pts = edges.find((e) => e.id === edge.id)?.points;
+    if (!pts || pts.length < 2) continue;
+    const a = { x: pts[0]!.x + offsetX, y: pts[0]!.y + offsetY };
+    const b = { x: pts[pts.length - 1]!.x + offsetX, y: pts[pts.length - 1]!.y + offsetY };
+    const rel = readUseCaseRelation(edge.variant);
+    const isDashed = rel === "include" || rel === "extend" || edge.style === "dashed";
+    const dashAttr = isDashed ? ' stroke-dasharray="6 4"' : edge.style === "dotted" ? ' stroke-dasharray="2 3"' : "";
+    let markerAttr = "";
+    if (rel === "generalization") {
+      markerAttr = ' marker-end="url(#sd-gen-arrow)"';
+    } else if (rel === "include" || rel === "extend") {
+      markerAttr = ' marker-end="url(#sd-open-arrow)"';
+    } else if (rel !== "association" && edge.directed !== false) {
+      markerAttr = ' marker-end="url(#sd-arrow)"';
+    }
+    parts.push(
+      `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${TOKENS.connector}" stroke-width="1.5"${dashAttr}${markerAttr}/>`,
+    );
+    const defaultLabel = rel === "include" ? "«include»" : rel === "extend" ? "«extend»" : undefined;
+    const label = edge.label || defaultLabel;
+    if (label) {
+      renderEdgeLabel(parts, label, (a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+  }
+
+  // 3. Actors (stick figures) & Use Cases (ovals)
+  for (const node of document.nodes) {
+    const pos = byId.get(node.id);
+    if (!pos) continue;
+    const x = pos.x + offsetX;
+    const y = pos.y + offsetY;
+    const cx = x + pos.width / 2;
+    if (isUseCaseActor(node)) {
+      const headY = y + 14;
+      const neckY = y + 25;
+      const armY = y + 36;
+      const hipY = y + 48;
+      const footY = y + 66;
+      const fill = node.color || TOKENS.regionFill;
+      parts.push(
+        `<g>`,
+        `<circle cx="${cx}" cy="${headY}" r="11" fill="${fill}" stroke="${TOKENS.regionBorder}" stroke-width="2"/>`,
+        `<path d="M ${cx} ${neckY} L ${cx} ${hipY} M ${cx - 18} ${armY} L ${cx + 18} ${armY} M ${cx} ${hipY} L ${cx - 14} ${footY} M ${cx} ${hipY} L ${cx + 14} ${footY}" fill="none" stroke="${TOKENS.regionBorder}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
+        `<text x="${cx}" y="${y + 82}" font-size="11.5" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(node.label)}</text>`,
+        ...(node.subtitle
+          ? [`<text x="${cx}" y="${y + 94}" font-size="9.5" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`]
+          : []),
+        `</g>`,
+      );
+    } else {
+      const rx = pos.width / 2;
+      const ry = pos.height / 2;
+      const cy = y + ry;
+      const fill = node.color || TOKENS.vpcFill;
+      parts.push(
+        `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="${TOKENS.vpcBorder}" stroke-width="1.6"/>`,
+      );
+      const lines = wrapLabel(node.label, pos.width - 34, 12);
+      if (lines.length >= 2) {
+        parts.push(
+          `<text x="${cx}" y="${cy - 4}" font-size="11.5" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(lines[0]!)}</text>`,
+          `<text x="${cx}" y="${cy + 11}" font-size="11.5" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(lines[1]!)}</text>`,
+        );
+      } else {
+        const ly = node.subtitle ? cy - 3 : cy + 4;
+        parts.push(
+          `<text x="${cx}" y="${ly}" font-size="11.5" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="middle">${escapeXml(lines[0] ?? node.label)}</text>`,
+        );
+        if (node.subtitle) {
+          parts.push(
+            `<text x="${cx}" y="${ly + 14}" font-size="9.5" fill="${TOKENS.textSecondary}" text-anchor="middle">${escapeXml(node.subtitle)}</text>`,
+          );
+        }
+      }
+    }
+  }
+
+  if (legendItems.length > 0) {
+    renderLegendBar(parts, legendItems, width, bodyHeight);
   }
 
   parts.push("</svg>");

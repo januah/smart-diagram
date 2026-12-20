@@ -41,6 +41,7 @@ export const DIAGRAM_TYPES = [
   "sequence",
   "bpmn",
   "layered",
+  "usecase",
   "custom",
 ] as const;
 export type DiagramType = (typeof DIAGRAM_TYPES)[number];

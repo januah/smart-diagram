@@ -139,6 +139,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     Sequence: 'sequence',
     BPMN: 'bpmn',
     'Layered diagram': 'layered',
+    'Use case diagram': 'usecase',
   };
 
   function resolveDiagramType(): string | undefined {
@@ -846,6 +847,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                 <option value="Sequence">Sequence</option>
                 <option value="BPMN">BPMN</option>
                 <option value="Layered diagram">Layered diagram</option>
+                <option value="Use case diagram">Use case diagram</option>
               </select>
             </div>
 

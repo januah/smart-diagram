@@ -39,11 +39,13 @@ import '@xyflow/react/dist/style.css';
 import {
   computeSiblingPortOffsets,
   findIcon,
+  isUseCaseActor,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  readUseCaseRelation,
   resolveNodeIcon,
   routeOrthogonalConnection,
   type Box2D,
@@ -221,6 +223,16 @@ function deriveLegend(document: DiagramDocument | null): LegendItem[] {
     add('layered-tier', { label: 'Layer tier', kind: 'box', fill: '#EFF6FF', stroke: '#3B82F6' });
     add('layered-node', { label: 'Component', kind: 'box', fill: TOKEN.nodeFill, stroke: TOKEN.nodeBorder });
     add('layered-flow', { label: 'Cross-layer flow', kind: 'line', stroke: TOKEN.connector });
+    return items;
+  }
+
+  if (type === 'usecase') {
+    add('uc-actor', { label: 'Actor', kind: 'circle', fill: TOKEN.regionFill, stroke: TOKEN.regionBorder, strokeWidth: 1.5 });
+    add('uc-oval', { label: 'Use Case', kind: 'box', fill: TOKEN.vpcFill, stroke: TOKEN.vpcBorder });
+    add('uc-boundary', { label: 'System boundary', kind: 'box', fill: '#F8FAFC', stroke: '#475569' });
+    if (document.edges.some((e) => readUseCaseRelation(e.variant) === 'include' || readUseCaseRelation(e.variant) === 'extend' || e.style === 'dashed')) {
+      add('uc-dep', { label: '«include» / «extend»', kind: 'line', stroke: TOKEN.connector, dashed: true });
+    }
     return items;
   }
 
@@ -946,6 +958,170 @@ function BpmnGatewayNode({ data }: NodeProps) {
   );
 }
 
+function UseCaseActorNode({ data }: NodeProps) {
+  const d = data as unknown as TypedData;
+  const { theme } = useTheme();
+  const dark = theme === 'dark';
+  const stroke = d.selected ? TOKEN.selected : dark ? '#93C5FD' : TOKEN.regionBorder;
+  const fill = d.color ?? (dark ? '#1E293B' : TOKEN.regionFill);
+  const textColor = dark ? '#F1F5F9' : TOKEN.textPrimary;
+  const subColor = dark ? '#94A3B8' : TOKEN.textSecondary;
+  return (
+    <>
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={60}
+        minHeight={78}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
+      <div
+        data-type="usecase-actor"
+        data-node-id={d.id}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+          padding: 4,
+          boxSizing: 'border-box',
+          borderRadius: 10,
+          boxShadow: d.selected ? `0 0 0 2px ${TOKEN.selected}44` : 'none',
+        }}
+      >
+        <NodeHandles selected={d.selected} />
+        <svg viewBox="0 0 60 66" width="52" height="58" aria-hidden="true" style={{ overflow: 'visible', flexShrink: 0 }}>
+          <circle cx="30" cy="12" r="10" fill={fill} stroke={stroke} strokeWidth="2.2" />
+          <path
+            d="M 30 22 L 30 44 M 12 31 L 48 31 M 30 44 L 16 62 M 30 44 L 44 62"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        {d.isEditing ? (
+          <input
+            autoFocus
+            defaultValue={d.label}
+            onBlur={(e) => d.onCommitLabel?.(d.id!, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') d.onCommitLabel?.(d.id!, (e.target as HTMLInputElement).value);
+              if (e.key === 'Escape') d.onCancelEdit?.();
+            }}
+            style={{ fontSize: 11, width: '100%', textAlign: 'center', borderRadius: 4, border: `1px solid ${TOKEN.selected}`, padding: '1px 3px' }}
+          />
+        ) : (
+          <span
+            style={{
+              fontSize: 11.5,
+              fontWeight: 600,
+              color: textColor,
+              textAlign: 'center',
+              lineHeight: 1.2,
+              marginTop: 2,
+              maxWidth: '100%',
+              whiteSpace: 'normal',
+              overflowWrap: 'break-word',
+            }}
+            title={d.label}
+          >
+            {d.label}
+          </span>
+        )}
+        {d.subtitle && (
+          <span
+            style={{
+              fontSize: 9.5,
+              color: subColor,
+              textAlign: 'center',
+              lineHeight: 1.15,
+              whiteSpace: 'normal',
+              overflowWrap: 'break-word',
+              maxWidth: '100%',
+            }}
+          >
+            {d.subtitle}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+function UseCaseOvalNode({ data }: NodeProps) {
+  const d = data as unknown as TypedData;
+  const { theme } = useTheme();
+  const dark = theme === 'dark';
+  const fill = d.color ?? (dark ? '#1E2536' : TOKEN.vpcFill);
+  const border = d.selected ? TOKEN.selected : dark ? '#A78BFA' : TOKEN.vpcBorder;
+  const textColor = dark ? '#F1F5F9' : TOKEN.textPrimary;
+  const subColor = dark ? '#94A3B8' : TOKEN.textSecondary;
+  return (
+    <>
+      <NodeResizer
+        isVisible={Boolean(d.selected && (d.onResizeCommit || d.resize))}
+        minWidth={110}
+        minHeight={46}
+        onResizeEnd={(_, p) => {
+          if (d.onResizeCommit) d.onResizeCommit(d.id!, Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height));
+          else d.resize?.(d.id!, Math.round(p.width), Math.round(p.height));
+        }}
+      />
+      <div
+        data-type="usecase-oval"
+        data-node-id={d.id}
+        title={d.label}
+        style={{
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
+          borderRadius: '50%',
+          background: fill,
+          border: `1.6px solid ${border}`,
+          boxShadow: d.selected ? `0 0 0 2.5px ${TOKEN.selected}44` : dark ? '0 2px 10px rgba(0,0,0,0.28)' : '0 2px 8px rgba(15,23,42,0.06)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '6px 18px',
+          textAlign: 'center',
+          position: 'relative',
+        }}
+      >
+        <NodeHandles selected={d.selected} />
+        {d.isEditing ? (
+          <input
+            autoFocus
+            defaultValue={d.label}
+            onBlur={(e) => d.onCommitLabel?.(d.id!, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') d.onCommitLabel?.(d.id!, (e.target as HTMLInputElement).value);
+              if (e.key === 'Escape') d.onCancelEdit?.();
+            }}
+            style={{ fontSize: 11.5, width: '85%', textAlign: 'center', borderRadius: 4, border: `1px solid ${TOKEN.selected}`, padding: '1px 4px' }}
+          />
+        ) : (
+          <span style={{ fontSize: 12, fontWeight: 600, color: textColor, lineHeight: 1.2 }}>
+            {d.label}
+          </span>
+        )}
+        {d.subtitle && (
+          <span style={{ fontSize: 10, color: subColor, lineHeight: 1.15, marginTop: 2 }}>
+            {d.subtitle}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Custom orthogonal & typed edge component                           */
 /* ------------------------------------------------------------------ */
@@ -1070,6 +1246,7 @@ interface CustomEdgeData {
   cardinality?: Cardinality;
   strokeColor?: string;
   isSequence?: boolean;
+  straight?: boolean;
 }
 
 function OrthogonalEdge(props: EdgeProps) {
@@ -1078,7 +1255,13 @@ function OrthogonalEdge(props: EdgeProps) {
   const points = d.points ?? [];
   const sceneHighlight = d.sceneHighlight === true;
   const stroke = selected ? TOKEN.selected : d.strokeColor ?? TOKEN.connector;
-  const midPoint = findPathMidpoint(points);
+  const isStraight = d.straight === true && points.length >= 2;
+  const midPoint = isStraight
+    ? {
+        x: (points[0]!.x + points[points.length - 1]!.x) / 2,
+        y: (points[0]!.y + points[points.length - 1]!.y) / 2,
+      }
+    : findPathMidpoint(points);
   const rawLabel = typeof label === 'string' ? label : undefined;
   const labelText =
     d.isSequence && rawLabel && rawLabel.length > 44
@@ -1108,7 +1291,11 @@ function OrthogonalEdge(props: EdgeProps) {
       <path
         className="react-flow__edge-path"
         strokeDasharray={d.dash === 'dashed' ? '6 4' : d.dash === 'dotted' ? '2 3' : undefined}
-        d={buildOrthogonalPath(points)}
+        d={
+          isStraight
+            ? `M ${points[0]!.x} ${points[0]!.y} L ${points[points.length - 1]!.x} ${points[points.length - 1]!.y}`
+            : buildOrthogonalPath(points)
+        }
         fill="none"
         stroke={stroke}
         strokeWidth={selected ? 2.2 : 1.5}
@@ -1211,6 +1398,7 @@ function CanvasInner({
   const isSequence = document?.diagram?.type === 'sequence';
   const isErd = document?.diagram?.type === 'erd';
   const isLayered = document?.diagram?.type === 'layered';
+  const isUseCase = document?.diagram?.type === 'usecase';
   const effectiveMode = spacePan ? 'pan' : interactionMode;
   const canEditElements = !readOnly && effectiveMode === 'select';
 
@@ -1244,6 +1432,8 @@ function CanvasInner({
       bpmnGateway: BpmnGatewayNode,
       sequenceParticipant: SequenceParticipantNode,
       sequenceFragment: SequenceFragmentNode,
+      useCaseActor: UseCaseActorNode,
+      useCaseOval: UseCaseOvalNode,
     }),
     [],
   );
@@ -1375,6 +1565,7 @@ function CanvasInner({
       let nodeType = 'serviceCard';
       if (isSequence) nodeType = 'sequenceParticipant';
       else if (isErd) nodeType = 'erdEntity';
+      else if (isUseCase && docNode) nodeType = isUseCaseActor(docNode) ? 'useCaseActor' : 'useCaseOval';
       else if (elementType === 'startEvent' || elementType === 'endEvent') nodeType = 'bpmnEvent';
       else if (elementType === 'gateway') nodeType = 'bpmnGateway';
 
@@ -1435,6 +1626,7 @@ function CanvasInner({
     readOnly,
     isSequence,
     isErd,
+    isUseCase,
   ]);
 
   // Controlled live node array so dragging and 8-handle resizing update geometry
@@ -1592,7 +1784,11 @@ function CanvasInner({
       const highlighted = isSelected || sceneHighlight;
       const semantic = document?.edges.find((item) => item.id === e.id);
       const seqKind = isSequence ? readSequenceKind(semantic?.variant) : undefined;
-      const dash = seqKind === 'reply' ? 'dashed' : semantic?.style;
+      const ucRel = isUseCase ? readUseCaseRelation(semantic?.variant) : undefined;
+      const dash =
+        seqKind === 'reply' || ucRel === 'include' || ucRel === 'extend'
+          ? 'dashed'
+          : semantic?.style;
       const strokeColor =
         seqKind === 'create'
           ? TOKEN.regionBorder
@@ -1602,9 +1798,10 @@ function CanvasInner({
       const cardinality = isErd
         ? readCardinality(semantic?.variant) ?? readCardinalityFromLabel(semantic?.label)
         : undefined;
+      const defaultUcLabel = ucRel === 'include' ? '«include»' : ucRel === 'extend' ? '«extend»' : undefined;
       const edgeLabel = isSequence && !semantic?.label && e.order !== undefined
         ? `${e.order + 1}. ${seqKind ?? 'message'}`
-        : semantic?.label;
+        : semantic?.label || defaultUcLabel;
 
       let points = e.points;
       if (isSequence) {
@@ -1631,7 +1828,27 @@ function CanvasInner({
         const srcBox = absBoxes.get(e.source);
         const tgtBox = absBoxes.get(e.target);
         if (srcBox && tgtBox) {
-          points = routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(e.id) ?? 0);
+          if (isUseCase) {
+            const clip = (fx: number, fy: number, tx: number, ty: number, box: Box2D) => {
+              const cx = box.x + box.width / 2;
+              const cy = box.y + box.height / 2;
+              const dx = tx - fx;
+              const dy = ty - fy;
+              if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: cx, y: cy };
+              const t = Math.min(
+                Math.abs(dx) > 0.001 ? box.width / 2 / Math.abs(dx) : Infinity,
+                Math.abs(dy) > 0.001 ? box.height / 2 / Math.abs(dy) : Infinity,
+              );
+              return { x: cx + dx * t, y: cy + dy * t };
+            };
+            const scx = srcBox.x + srcBox.width / 2;
+            const scy = srcBox.y + srcBox.height / 2;
+            const tcx = tgtBox.x + tgtBox.width / 2;
+            const tcy = tgtBox.y + tgtBox.height / 2;
+            points = [clip(scx, scy, tcx, tcy, srcBox), clip(tcx, tcy, scx, scy, tgtBox)];
+          } else {
+            points = routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(e.id) ?? 0);
+          }
         }
       }
 
@@ -1641,9 +1858,11 @@ function CanvasInner({
         target: e.target,
         type: 'orthogonal',
         markerEnd:
-          semantic?.directed === false
+          semantic?.directed === false || (isUseCase && ucRel === 'association')
             ? undefined
-            : { type: MarkerType.ArrowClosed, color: strokeColor, width: 15, height: 15 },
+            : isUseCase && (ucRel === 'include' || ucRel === 'extend')
+              ? { type: MarkerType.Arrow, color: strokeColor, width: 16, height: 16 }
+              : { type: MarkerType.ArrowClosed, color: strokeColor, width: 15, height: 15 },
         label: edgeLabel,
         data: {
           points,
@@ -1653,6 +1872,7 @@ function CanvasInner({
           cardinality,
           strokeColor,
           isSequence,
+          straight: isUseCase,
         },
         selected: isSelected,
         style: highlighted
@@ -1661,7 +1881,7 @@ function CanvasInner({
         className: sceneHighlight && !playback?.reducedMotion ? 'sd-playback-edge' : undefined,
       };
     });
-  }, [document, edges, nodes, groups, liveNodes, selectedIds, selectedEdgeId, highlightEdgeIds, playback, isSequence, isErd]);
+  }, [document, edges, nodes, groups, liveNodes, selectedIds, selectedEdgeId, highlightEdgeIds, playback, isSequence, isErd, isUseCase]);
 
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {

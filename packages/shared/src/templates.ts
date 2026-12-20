@@ -610,6 +610,36 @@ function layeredTemplate(): DiagramDocument {
   return doc;
 }
 
+function usecaseTemplate(): DiagramDocument {
+  const doc = frame('workflow', 'usecase', 'UML Use Case — online banking');
+  doc.groups = [
+    { id: 'sys-banking', label: 'Online Banking System', kind: 'boundary' },
+  ];
+  doc.nodes = [
+    node('actor-customer', 'Customer', 'person', { variant: { elementType: 'actor', side: 'left' } }),
+    node('actor-support', 'Support Agent', 'person', { variant: { elementType: 'actor', side: 'left' } }),
+    node('actor-payment-net', 'Payment Network', 'external', { subtitle: 'External clearing', variant: { elementType: 'actor', side: 'right' } }),
+    node('uc-balance', 'Check Balance', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+    node('uc-transfer', 'Transfer Funds', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+    node('uc-bills', 'Pay Bills', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+    node('uc-auth', 'Authenticate User', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+    node('uc-fraud', 'Flag Fraud Alert', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+    node('uc-dispute', 'Resolve Dispute', 'other', { groupId: 'sys-banking', variant: { elementType: 'useCase' } }),
+  ];
+  doc.edges = [
+    edge('uc-e1', 'actor-customer', 'uc-balance', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e2', 'actor-customer', 'uc-transfer', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e3', 'actor-customer', 'uc-bills', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e4', 'actor-support', 'uc-dispute', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e5', 'uc-transfer', 'actor-payment-net', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e6', 'uc-bills', 'actor-payment-net', { directed: false, variant: { relation: 'association' } }),
+    edge('uc-e7', 'uc-transfer', 'uc-auth', { label: '«include»', style: 'dashed', variant: { relation: 'include' } }),
+    edge('uc-e8', 'uc-bills', 'uc-auth', { label: '«include»', style: 'dashed', variant: { relation: 'include' } }),
+    edge('uc-e9', 'uc-fraud', 'uc-transfer', { label: '«extend»', style: 'dashed', variant: { relation: 'extend' } }),
+  ];
+  return doc;
+}
+
 const TEMPLATE_SPECS: TemplateSpec[] = [
   { id: 'aws-multi-az', name: 'AWS — multi-AZ web architecture', category: 'aws', diagramType: 'architecture',
     description: 'Region with public/private subnets across two availability zones, load balancing, primary + replica database.',
@@ -643,6 +673,10 @@ const TEMPLATE_SPECS: TemplateSpec[] = [
     description: 'Stacked horizontal layers from presentation and API down to application services and data infrastructure.',
     keywords: ['layered', 'n-tier', 'multi-tier', 'layers', 'presentation', 'application', 'data', 'tiers'],
     build: layeredTemplate },
+  { id: 'usecase-online-banking', name: 'UML Use Case — online banking', category: 'workflow', diagramType: 'usecase',
+    description: 'Actors outside a system boundary connected to oval use cases with «include» and «extend» relationships.',
+    keywords: ['use case', 'usecase', 'uml', 'actor', 'actors', 'system boundary', 'include', 'extend', 'banking'],
+    build: usecaseTemplate },
 ];
 
 /** Catalog summaries for gallery UIs (no document payload). */

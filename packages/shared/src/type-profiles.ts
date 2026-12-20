@@ -42,6 +42,17 @@ export type BpmnElementType = (typeof BPMN_ELEMENT_TYPES)[number];
 export const GATEWAY_DIRECTIONS = ["xor", "and", "or", "eventBased", "complex"] as const;
 export type GatewayDirection = (typeof GATEWAY_DIRECTIONS)[number];
 
+export const USECASE_ELEMENT_TYPES = ["actor", "useCase"] as const;
+export type UseCaseElementType = (typeof USECASE_ELEMENT_TYPES)[number];
+
+export const USECASE_RELATIONS = [
+  "association",
+  "include",
+  "extend",
+  "generalization",
+] as const;
+export type UseCaseRelation = (typeof USECASE_RELATIONS)[number];
+
 /** One ERD entity field/column (FR-11: renderers show fields, keys, cardinality). */
 export interface EntityField {
   name: string;
@@ -99,6 +110,33 @@ export function readGatewayDirection(variant: unknown): GatewayDirection | undef
     }
   }
   return undefined;
+}
+
+export function readUseCaseElementType(variant: unknown): UseCaseElementType | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).elementType;
+    if (typeof v === "string" && (USECASE_ELEMENT_TYPES as readonly string[]).includes(v)) {
+      return v as UseCaseElementType;
+    }
+  }
+  return undefined;
+}
+
+export function readUseCaseRelation(variant: unknown): UseCaseRelation | undefined {
+  if (variant && typeof variant === "object") {
+    const v = (variant as Record<string, unknown>).relation;
+    if (typeof v === "string" && (USECASE_RELATIONS as readonly string[]).includes(v)) {
+      return v as UseCaseRelation;
+    }
+  }
+  return undefined;
+}
+
+export function isUseCaseActor(node: { kind?: string; groupId?: string; variant?: unknown }): boolean {
+  const el = readUseCaseElementType(node.variant);
+  if (el === "actor") return true;
+  if (el === "useCase") return false;
+  return node.kind === "person" || !node.groupId;
 }
 
 /** Read an ERD entity's column list. Non-arrays and malformed entries are

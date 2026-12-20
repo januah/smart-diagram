@@ -262,7 +262,7 @@ const VALID_NODE_KINDS = new Set([
 const VALID_EDGE_STYLES = new Set(["solid", "dashed", "dotted"]);
 const VALID_CARDINALITIES = new Set(["1:1", "1:N", "N:M"]);
 const VALID_SEQUENCE_KINDS = new Set(["request", "reply", "create", "delete"]);
-const NODE_VARIANT_KEYS = ["fields", "elementType", "gatewayDirection", "linkedDiagramId", "linkedDiagram"] as const;
+const NODE_VARIANT_KEYS = ["fields", "elementType", "gatewayDirection", "linkedDiagramId", "linkedDiagram", "side"] as const;
 
 function pickKeys(obj: Record<string, unknown>, allowed: Set<string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -304,6 +304,28 @@ function normalizeCardinality(raw: unknown): "1:1" | "1:N" | "N:M" | undefined {
   if (["1:1", "1..1", "0:1", "ONE-TO-ONE", "ONE_TO_ONE"].includes(s)) {
     return "1:1";
   }
+  return undefined;
+}
+
+function normalizeUseCaseElementType(raw: unknown): "actor" | "useCase" | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().toLowerCase().replace(/[\s_-]+/g, "");
+  if (["actor", "user", "externalactor", "primaryactor", "secondaryactor", "stakeholder"].includes(s)) {
+    return "actor";
+  }
+  if (["usecase", "uc", "case", "oval"].includes(s)) {
+    return "useCase";
+  }
+  return undefined;
+}
+
+function normalizeUseCaseRelation(raw: unknown): "association" | "include" | "extend" | "generalization" | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().toLowerCase().replace(/[«»<>]/g, "").replace(/[\s_-]+/g, "");
+  if (["include", "includes", "uses"].includes(s)) return "include";
+  if (["extend", "extends"].includes(s)) return "extend";
+  if (["generalization", "generalize", "inherits", "extendsactor", "isa"].includes(s)) return "generalization";
+  if (["association", "associates", "link", "useslink", "calls"].includes(s)) return "association";
   return undefined;
 }
 
@@ -415,7 +437,15 @@ export function sanitizeModelDocument(raw: unknown): unknown {
         if (v.fields !== undefined) {
           v.fields = normalizeErdFields(v.fields);
         }
+        if (diagramType === "usecase") {
+          const normalizedEl = normalizeUseCaseElementType(v.elementType);
+          if (normalizedEl) v.elementType = normalizedEl;
+          else if (out.kind === "person" || !out.groupId) v.elementType = "actor";
+          else v.elementType = "useCase";
+        }
         out.variant = v;
+      } else if (diagramType === "usecase") {
+        out.variant = { elementType: out.kind === "person" || !out.groupId ? "actor" : "useCase" };
       }
       return out;
     });
@@ -443,6 +473,19 @@ export function sanitizeModelDocument(raw: unknown): unknown {
         mergedVariant.cardinality = normalizeCardinality(mergedVariant.cardinality) ?? "1:N";
       } else if (diagramType === "sequence") {
         mergedVariant.sequenceKind = normalizeSequenceKind(mergedVariant.sequenceKind) ?? "request";
+      } else if (diagramType === "usecase") {
+        const relFromVariant = normalizeUseCaseRelation(mergedVariant.relation);
+        const relFromLabel = normalizeUseCaseRelation(out.label);
+        const rel = relFromVariant ?? relFromLabel ?? "association";
+        mergedVariant.relation = rel;
+        if (rel === "include" || rel === "extend") {
+          out.style = "dashed";
+          if (!out.label || typeof out.label !== "string" || !out.label.trim()) {
+            out.label = rel === "include" ? "«include»" : "«extend»";
+          }
+        } else if (rel === "association" && out.directed === undefined) {
+          out.directed = false;
+        }
       }
       if (Object.keys(mergedVariant).length > 0) {
         out.variant = mergedVariant;

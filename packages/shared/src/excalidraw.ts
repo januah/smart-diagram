@@ -13,11 +13,13 @@
 
 import type { DiagramDocument, DocumentEdge, DocumentGroup, DocumentNode } from "./diagram-schema.js";
 import {
+  isUseCaseActor,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  readUseCaseRelation,
 } from "./type-profiles.js";
 
 export interface ExcalidrawLayoutBox {
@@ -694,6 +696,7 @@ function buildGeneralElements(
   const nodes = document.nodes ?? [];
   const edges = document.edges ?? [];
   const isErd = document.diagram?.type === "erd";
+  const isUseCase = document.diagram?.type === "usecase";
 
   const offsetX = layout?.offsetX ?? 0;
   const offsetY = layout?.offsetY ?? 0;
@@ -834,6 +837,51 @@ function buildGeneralElements(
     }
 
     const colors = nodeCardColors(node.kind, node.color);
+    if (isUseCase) {
+      if (isUseCaseActor(node)) {
+        const shape = makeShape("rectangle", shapeId, box.x, box.y, box.width, box.height, {
+          strokeColor: TOKENS.regionBorder,
+          backgroundColor: node.color ?? TOKENS.regionFill,
+          strokeWidth: 1.5,
+          roundness: { type: 3 },
+          boundElements: [{ id: textId, type: "text" }],
+        });
+        shapeByNodeId.set(node.id, shape);
+        elements.push(shape);
+        const content = node.subtitle ? `Actor: ${node.label}\n${node.subtitle}` : `Actor: ${node.label}`;
+        textElements.push(
+          makeText(textId, content, box.x + 6, box.y + 8, {
+            fontSize: FONT_SIZE_LABEL,
+            strokeColor: TOKENS.textPrimary,
+            containerId: shapeId,
+            width: Math.max(16, box.width - 12),
+            height: Math.max(16, box.height - 16),
+          }),
+        );
+        continue;
+      }
+      const shape = makeShape("ellipse", shapeId, box.x, box.y, box.width, box.height, {
+        strokeColor: TOKENS.vpcBorder,
+        backgroundColor: node.color ?? TOKENS.vpcFill,
+        strokeWidth: 1.5,
+        roundness: null,
+        boundElements: [{ id: textId, type: "text" }],
+      });
+      shapeByNodeId.set(node.id, shape);
+      elements.push(shape);
+      const content = node.subtitle ? `${node.label}\n${node.subtitle}` : node.label;
+      textElements.push(
+        makeText(textId, content, box.x + 12, box.y + 8, {
+          fontSize: FONT_SIZE_NODE,
+          strokeColor: TOKENS.textPrimary,
+          containerId: shapeId,
+          width: Math.max(16, box.width - 24),
+          height: Math.max(16, box.height - 16),
+        }),
+      );
+      continue;
+    }
+
     const shape = makeShape("rectangle", shapeId, box.x, box.y, box.width, box.height, {
       strokeColor: colors.border,
       backgroundColor: colors.fill,
@@ -877,20 +925,24 @@ function buildGeneralElements(
     const srcShape = shapeByNodeId.get(edge.source);
     const tgtShape = shapeByNodeId.get(edge.target);
     const cardinality = isErd ? readCardinality(edge.variant) : undefined;
+    const ucRel = isUseCase ? readUseCaseRelation(edge.variant) : undefined;
+    const defaultUcLabel = ucRel === "include" ? "«include»" : ucRel === "extend" ? "«extend»" : undefined;
     const label =
       edge.label && cardinality
         ? `${edge.label} (${cardinality})`
-        : edge.label ?? cardinality;
+        : edge.label ?? cardinality ?? defaultUcLabel;
     const textId = `${arrowId}:text`;
+    const isUcDashed = ucRel === "include" || ucRel === "extend";
+    const isUcUndirected = ucRel === "association" || edge.directed === false;
 
     const arrow = makeLinear("arrow", arrowId, points, {
       strokeColor: TOKENS.connector,
       strokeWidth: 1.5,
-      strokeStyle: edgeStrokeStyle(edge),
+      strokeStyle: isUcDashed ? "dashed" : edgeStrokeStyle(edge),
       startBinding: srcShape ? { elementId: srcShape.id, focus: 0, gap: 4 } : null,
       endBinding: tgtShape ? { elementId: tgtShape.id, focus: 0, gap: 4 } : null,
       startArrowhead: null,
-      endArrowhead: edge.directed === false ? null : "arrow",
+      endArrowhead: isUcUndirected ? null : ucRel === "generalization" ? "triangle" : "arrow",
       boundElements: label ? [{ id: textId, type: "text" }] : null,
     });
 

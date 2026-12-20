@@ -32,6 +32,12 @@ export function detectDiagramType(prompt: string): DiagramType {
   ) {
     return "bpmn";
   }
+  if (
+    /\b(use[- ]?case(?: diagram)?|actors?\s+and\s+use[- ]?cases?|system boundary)\b/i.test(prompt) ||
+    /<<(?:include|extend)>>|«(?:include|extend)»/i.test(prompt)
+  ) {
+    return "usecase";
+  }
   if (/\b(flow ?chart|workflow|process flow|decision|steps?)\b/i.test(prompt) || /->|→/.test(prompt)) {
     return "flowchart";
   }
@@ -73,6 +79,7 @@ const CONTRACT = [
   "     include at least one startEvent and one endEvent; pools/lanes are groups with kind \"lane\".",
   "     gateway nodes may add \"variant\": {\"gatewayDirection\": \"xor\" | \"and\" | \"or\" | \"eventBased\" | \"complex\"} to mark the branching semantics.",
   "   - layered: horizontal stacked tiers from top to bottom; each tier is a group (ordered top-to-bottom in groups[], e.g. Presentation, API, Domain, Data, Infrastructure) with kind \"boundary\" or \"lane\"; assign every component node to its tier via node.groupId; set layout.direction to \"TB\".",
+  "   - usecase: UML use case diagram; put the system boundary as a group with kind \"boundary\". Actors are nodes outside the boundary (omit groupId) with kind \"person\" (or \"external\" for secondary systems) and \"variant\": {\"elementType\": \"actor\", \"side\": \"left\" | \"right\"}. Use cases are nodes inside the boundary (groupId set to the boundary group id) with kind \"other\" and \"variant\": {\"elementType\": \"useCase\"}. Edges carry \"variant\": {\"relation\": \"association\" | \"include\" | \"extend\" | \"generalization\"}; use style \"dashed\" and label \"«include»\" or \"«extend»\" for include/extend relationships, and directed: false for plain actor-to-use-case associations. Set layout.direction to \"LR\".",
   "   Unknown diagram.type values fall back to architecture semantics; do not invent new variant fields.",
   "9. Optional guided playback (FR-14): you MAY include a \"scenes\" array of ordered walk-through steps.",
   "   Each scene is {\"id\": string, \"caption\": string, \"targetIds\": [node ids], \"highlightEdgeIds\": [edge ids], \"duration\": integer ms}.",

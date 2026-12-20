@@ -44,6 +44,7 @@ const VALID_DIAGRAM_TYPES = new Set<string>([
   'sequence',
   'bpmn',
   'layered',
+  'usecase',
   'custom',
 ]);
 
