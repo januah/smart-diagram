@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from "express";
 import { diagramsRepo, projectsRepo } from "../db/index.js";
+import { loadProjectContext } from "../db/projectContext.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 export const projectsRouter = Router();
@@ -23,6 +24,19 @@ both("get", "/projects", async (_req, res) => {
 both("post", "/projects", async (req, res) => {
   const project = await projectsRepo.createProject(req.body ?? {});
   res.status(201).json(project);
+});
+
+both("get", "/projects/:id/context", async (req, res) => {
+  const excludeDiagramId =
+    typeof req.query.excludeDiagramId === "string" && req.query.excludeDiagramId.trim() !== ""
+      ? req.query.excludeDiagramId.trim()
+      : undefined;
+  const ctx = await loadProjectContext(req.params.id!, excludeDiagramId);
+  if (!ctx) {
+    res.status(404).json({ error: { code: "not_found", message: `project ${req.params.id} not found` } });
+    return;
+  }
+  res.json(ctx);
 });
 
 both("get", "/projects/:id", async (req, res) => {

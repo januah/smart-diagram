@@ -52,7 +52,7 @@ async function run() {
 
   /* ---------- 1. Gallery renders ---------- */
   console.log("Dashboard template gallery");
-  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="template-gallery"]', { timeout: 20_000 });
   await page.waitForSelector('[data-testid^="template-card-"]', { timeout: 20_000 });
   const cards = await page.locator('[data-testid^="template-card-"]').count();
@@ -131,7 +131,7 @@ async function run() {
   const afterReload = await page.locator(".react-flow__node").count();
   check("diagram survives reload", afterReload >= 5, `nodes=${afterReload}`);
   // Back to dashboard: the new diagram appears in recent lists.
-  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="template-gallery"]', { timeout: 20_000 });
   check("dashboard still loads after template flow", (await page.locator('[data-testid^="template-card-"]').count()) >= 7);
 

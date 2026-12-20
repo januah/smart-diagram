@@ -93,7 +93,8 @@ interface StoreValue {
   load: StoreLoadState;
   /** Refresh projects + diagrams from the API. */
   refresh: () => Promise<void>;
-  createProject: (name: string, description?: string) => Promise<ProjectSummary>;
+  createProject: (name: string, description?: string, contextNotes?: string) => Promise<ProjectSummary>;
+  updateProject: (id: string, patch: api.UpdateProjectRequest) => Promise<ProjectSummary>;
   renameProject: (id: string, name: string) => Promise<ProjectSummary>;
   deleteProject: (id: string) => Promise<void>;
   createDiagram: (projectId: string, name?: string, type?: string) => Promise<DiagramSummary>;
@@ -255,9 +256,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return ()=>{cancelled=true;};
   },[active]);
 
-  const createProject = useCallback(async (name: string, description?: string) => {
-    const project = await api.createProject({ name, ...(description ? { description } : {}) });
+  const createProject = useCallback(async (name: string, description?: string, contextNotes?: string) => {
+    const project = await api.createProject({
+      name,
+      ...(description ? { description } : {}),
+      ...(contextNotes ? { contextNotes } : {}),
+    });
     setProjects((prev) => [project, ...prev.filter((p) => p.id !== project.id)]);
+    return project;
+  }, []);
+
+  const updateProject = useCallback(async (id: string, patch: api.UpdateProjectRequest) => {
+    const project = await api.updateProject(id, patch);
+    setProjects((prev) => prev.map((p) => (p.id === id ? project : p)));
     return project;
   }, []);
 
@@ -459,6 +470,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       load,
       refresh,
       createProject,
+      updateProject,
       renameProject,
       deleteProject,
       createDiagram,
@@ -496,7 +508,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setProposalPreview,
       clearStreamingState,
     }),
-    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, renameProject, deleteProject, createDiagram, createDiagramFromTemplate, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, getUnsavedDocument, hasUnsavedChanges, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId, liveStream, proposalPreview, clearStreamingState],
+    [saveStatus, connection, projects, diagrams, models, documents, load, refresh, createProject, updateProject, renameProject, deleteProject, createDiagram, createDiagramFromTemplate, renameDiagram, deleteDiagram, updateDocument, undoDocument, redoDocument, canUndo, canRedo, collapsedGroups, toggleGroupCollapsed, viewDocument, retrySave, getUnsavedDocument, hasUnsavedChanges, streamingElements, streamingCursorPosition, streamingIsComplete, streamingDiagramId, liveStream, proposalPreview, clearStreamingState],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

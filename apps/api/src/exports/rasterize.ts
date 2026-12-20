@@ -12,6 +12,7 @@
  */
 
 import { PNG } from "pngjs";
+import { Resvg } from "@resvg/resvg-js";
 import { RenderError } from "./renderSvg.js";
 
 export interface RasterOptions {
@@ -131,12 +132,32 @@ function dashed(tag: Tag): boolean {
   return attr(tag, "stroke-dasharray") !== undefined;
 }
 
-/** Rasterize the SVG string to a PNG buffer. */
+/** Rasterize the SVG string to a crisp PNG buffer via resvg (supports full
+ *  multi-color brand SVGs, gradients, fonts, and 3D polygons), falling back
+ *  to the pure-JS rasterizer only if resvg fails. */
 export function svgToPng(svg: string, options: RasterOptions): Buffer {
   const scale = options.scale;
   if (!Number.isInteger(scale) || scale < 1 || scale > 3) {
     throw new RenderError(`PNG scale must be an integer 1-3, got ${scale}`);
   }
+
+  try {
+    const resvg = new Resvg(svg, {
+      background: options.background ?? "#FFFFFF",
+      fitTo: { mode: "zoom", value: scale },
+      font: {
+        loadSystemFonts: true,
+        defaultFontFamily: "Segoe UI",
+      },
+    });
+    return Buffer.from(resvg.render().asPng());
+  } catch {
+    return svgToPngFallback(svg, { ...options, scale });
+  }
+}
+
+function svgToPngFallback(svg: string, options: RasterOptions): Buffer {
+  const scale = options.scale;
 
   const svgMatch = /<svg[^>]*\bwidth="([\d.]+)"[^>]*\bheight="([\d.]+)"/.exec(svg);
   const baseW = svgMatch ? Number.parseFloat(svgMatch[1]!) : 960;

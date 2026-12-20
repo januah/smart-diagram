@@ -70,7 +70,7 @@ async function run() {
 
   /* ---------- Setup: open the d-vpc diagram ---------- */
   console.log("Open d-vpc editor");
-  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('a[href^="/diagrams/"]', { timeout: 20_000 });
   // Find the d-vpc diagram link. The dashboard lists diagrams; click the one
   // whose project/diagram name matches, falling back to the first architecture.

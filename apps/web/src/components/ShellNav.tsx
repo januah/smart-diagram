@@ -16,8 +16,8 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
   // "Editor" points at the first real diagram; the dashboard handles the
   // empty case. A fake /diagrams/demo route would render an empty editor.
   const recent = diagrams.find(d=>d.status!=='archived' && projects.some(p=>p.id===d.projectId));
-  const editorTo = recent ? `/diagrams/${recent.id}` : '/';
-  const editorActive = active === 'editor' || (editorTo !== '/' && window.location.pathname === editorTo);
+  const editorTo = recent ? `/diagrams/${recent.id}` : '/dashboard';
+  const editorActive = active === 'editor' || (editorTo !== '/dashboard' && window.location.pathname === editorTo);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 14);
@@ -63,7 +63,7 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
           </span>
         </NavLink>
         <nav className="sd-nav lg-segmented flex items-center gap-0.5 p-1 rounded-full ml-2">
-          {link('dashboard', '/', 'Dashboard')}
+          {link('dashboard', '/dashboard', 'Dashboard')}
           {recent && link('editor', editorTo, 'Editor')}
           {link('settings', '/settings', 'Settings')}
         </nav>

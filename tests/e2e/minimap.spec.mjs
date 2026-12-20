@@ -45,7 +45,7 @@ async function run() {
 
   /* ---------- 1. Open a diagram; minimap present ---------- */
   console.log("Editor canvas renders a minimap");
-  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('a[href^="/diagrams/"]', { timeout: 20_000 });
   const first = page.locator('a[href^="/diagrams/"]').first();
   await first.click();

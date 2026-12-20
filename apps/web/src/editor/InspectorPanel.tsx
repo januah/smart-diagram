@@ -84,6 +84,7 @@ export function InspectorPanel({
   const [groupId, setGroupId] = useState<string>(node?.groupId ?? '');
   const [edgeLabel, setEdgeLabel] = useState(edge?.label ?? '');
   const [iconQuery, setIconQuery] = useState('');
+  const [iconTab, setIconTab] = useState<'all' | 'aws' | 'azure' | 'gcp' | 'infra' | 'generic'>('all');
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -105,7 +106,14 @@ export function InspectorPanel({
     setEdgeLabel(edge?.label ?? '');
   }, [edge?.id, edge?.label]);
 
-  const iconMatches = iconPickerOpen ? searchIcons(iconQuery) : [];
+  const rawIconMatches = iconPickerOpen ? searchIcons(iconQuery) : [];
+  const iconMatches = rawIconMatches.filter((ic) => {
+    if (iconTab === 'all') return true;
+    if (iconTab === 'generic') {
+      return ic.category !== 'aws' && ic.category !== 'azure' && ic.category !== 'gcp' && ic.category !== 'infra';
+    }
+    return ic.category === iconTab;
+  });
   const warnings = doc?.warnings ?? [];
   const assumptions = doc?.assumptions ?? [];
 
@@ -248,12 +256,39 @@ export function InspectorPanel({
                       type="search"
                       value={iconQuery}
                       onChange={(e) => setIconQuery(e.target.value)}
-                      placeholder="Search icons…"
+                      placeholder="Search AWS, Azure, GCP, infra…"
                       aria-label="Search icons"
                       data-testid="icon-search"
                       autoFocus
                       className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
                     />
+                    <div className="flex flex-wrap gap-1" role="tablist" aria-label="Icon provider filter">
+                      {(
+                        [
+                          ['all', 'All'],
+                          ['aws', 'AWS'],
+                          ['azure', 'Azure'],
+                          ['gcp', 'GCP'],
+                          ['infra', 'Infra'],
+                          ['generic', 'Generic'],
+                        ] as const
+                      ).map(([tabKey, tabLabel]) => (
+                        <button
+                          key={tabKey}
+                          type="button"
+                          role="tab"
+                          aria-selected={iconTab === tabKey}
+                          onClick={() => setIconTab(tabKey)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition ${
+                            iconTab === tabKey
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {tabLabel}
+                        </button>
+                      ))}
+                    </div>
                     <div className="grid grid-cols-6 gap-1 max-h-40 overflow-y-auto">
                       {iconMatches.map((ic: IconDefinition) => (
                         <button

@@ -190,4 +190,91 @@ describe("streaming buffers, OpenAI-compat helpers, JSON highlighter (UX-16, UX-
       sequenceKind: "request",
     });
   });
+
+  it("sanitizeModelDocument normalizes ERD entity kinds, fields, cardinality aliases, and dangling scenes", async () => {
+    const { sanitizeModelDocument } = await import("../../apps/api/src/ollama/jobs.js");
+    const { validateDiagramDocument } = await import("@smart-diagram/shared");
+    const raw = {
+      schemaVersion: 1,
+      project: { id: "p1", name: "AeroPay" },
+      diagram: { id: "d1", type: "erd", name: "Core Data Model" },
+      groups: [{ id: "g1", label: "Ledger Tier", kind: "tier", parentId: "" }],
+      nodes: [
+        {
+          id: "t-payouts",
+          label: "Payouts",
+          kind: "entity",
+          icon: "",
+          subtitle: null,
+          fields: [
+            { name: "id", type: "uuid", key: "pk" },
+            { name: "customer_id", type: "uuid", key: "fk" },
+            { name: "amount", type: "numeric", key: "none" },
+          ],
+        },
+        { id: "t-events", label: "Settlement Events", kind: "table" },
+      ],
+      edges: [
+        { id: "e1", source: "t-payouts", target: "t-events", label: "emits", style: "invalid", cardinality: "1:M" },
+        { id: "e2", source: "t-payouts", target: "t-events", label: "tags", variant: { cardinality: "many-to-many" } },
+        { id: "e3", source: "t-payouts", target: "t-events", label: "links" },
+      ],
+      assumptions: ["Ledger is append-only"],
+      scenes: [
+        { id: "s1", caption: "Intro", targetIds: ["t-payouts", "missing-node"], highlightEdgeIds: ["e1", "missing-edge"] },
+        { id: "s1", caption: "Duplicate scene dropped", targetIds: ["t-events"] },
+      ],
+    };
+    const cleaned = sanitizeModelDocument(raw);
+    const check = validateDiagramDocument(cleaned);
+    expect(check.valid).toBe(true);
+    const doc = cleaned as {
+      groups: { kind: string; parentId?: string }[];
+      nodes: { kind: string; icon?: string; subtitle?: string; variant?: { fields: { name: string; key?: string }[] } }[];
+      edges: { style?: string; variant?: { cardinality?: string } }[];
+      scenes: { id: string; targetIds: string[]; highlightEdgeIds: string[] }[];
+    };
+    expect(doc.groups[0]!.kind).toBe("lane");
+    expect(doc.groups[0]!.parentId).toBeUndefined();
+    expect(doc.nodes[0]!.kind).toBe("database");
+    expect(doc.nodes[0]!.icon).toBeUndefined();
+    expect(doc.nodes[0]!.subtitle).toBeUndefined();
+    expect(doc.nodes[0]!.variant?.fields).toEqual([
+      { name: "id", type: "uuid", key: "primary" },
+      { name: "customer_id", type: "uuid", key: "foreign" },
+      { name: "amount", type: "numeric" },
+    ]);
+    expect(doc.edges[0]!.style).toBeUndefined();
+    expect(doc.edges[0]!.variant?.cardinality).toBe("1:N");
+    expect(doc.edges[1]!.variant?.cardinality).toBe("N:M");
+    expect(doc.edges[2]!.variant?.cardinality).toBe("1:N");
+    expect(doc.scenes).toHaveLength(1);
+    expect(doc.scenes[0]!.targetIds).toEqual(["t-payouts"]);
+    expect(doc.scenes[0]!.highlightEdgeIds).toEqual(["e1"]);
+  });
+
+  it("sanitizeModelDocument enforces TB direction and sequenceKind aliases on sequence diagrams", async () => {
+    const { sanitizeModelDocument } = await import("../../apps/api/src/ollama/jobs.js");
+    const { validateDiagramDocument } = await import("@smart-diagram/shared");
+    const raw = {
+      schemaVersion: 1,
+      project: { id: "p1", name: "P" },
+      diagram: { id: "d1", type: "sequence", name: "Flow" },
+      nodes: [
+        { id: "a", label: "Client", kind: "actor" },
+        { id: "b", label: "API", kind: "gateway" },
+      ],
+      edges: [
+        { id: "e1", source: "a", target: "b", label: "Call", variant: { sequenceKind: "sync" } },
+        { id: "e2", source: "b", target: "a", label: "Return", variant: { sequenceKind: "response" } },
+        { id: "e3", source: "a", target: "b", label: "Ack" },
+      ],
+      layout: { pins: [], direction: "LR" },
+    };
+    const cleaned = sanitizeModelDocument(raw);
+    expect(validateDiagramDocument(cleaned).valid).toBe(true);
+    const doc = cleaned as { layout: { direction: string }; edges: { variant: { sequenceKind: string } }[] };
+    expect(doc.layout.direction).toBe("TB");
+    expect(doc.edges.map((e) => e.variant.sequenceKind)).toEqual(["request", "reply", "request"]);
+  });
 });

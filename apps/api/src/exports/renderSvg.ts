@@ -18,12 +18,13 @@ import {
   buildLayered3DScene,
   computeSiblingPortOffsets,
   findIcon,
-  iconPathPoints,
+  inferBrandIcon,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  resolveNodeIcon,
   routeOrthogonalConnection,
   type Cardinality,
   type DiagramDocument,
@@ -687,7 +688,7 @@ function orthogonalPath(points: { x: number; y: number }[]): string {
 }
 
 /** Semantic pastel role styling matching web DiagramCanvas (Eraser-inspired). */
-function nodeCardStyle(kind?: string, label?: string): {
+function nodeCardStyle(kind?: string, label?: string, subtitle?: string): {
   fill: string;
   border: string;
   dashed: boolean;
@@ -695,8 +696,10 @@ function nodeCardStyle(kind?: string, label?: string): {
   iconColor: string;
   defaultIcon: string;
 } {
-  const text = (label ?? "").toLowerCase();
+  const text = `${label ?? ""} ${subtitle ?? ""}`.toLowerCase();
   const inferIcon = (): string => {
+    const brand = inferBrandIcon(kind, label, subtitle);
+    if (brand) return brand;
     if (kind === "database") return "data:database";
     if (kind === "queue") return "data:queue";
     if (kind === "storage") return /\b(vault|kms|hsm|secret|key)\b/.test(text) ? "security:lock" : "data:object-storage";
@@ -776,16 +779,21 @@ function renderEdgeLabel(parts: string[], label: string, x: number, y: number, a
 function iconPaths(iconId: string, x: number, y: number, size: number, color: string): string {
   const def = findIcon(iconId);
   if (!def) return "";
-  const scale = size / 24;
-  const out: string[] = [];
-  for (const sub of iconPathPoints(def.path)) {
-    if (sub.length < 2) continue;
-    const d = sub
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${(x + p.x * scale).toFixed(1)} ${(y + p.y * scale).toFixed(1)}`)
-      .join(" ");
-    out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+  if (def.svgContent) {
+    const parts = (def.viewBox ?? "0 0 24 24").trim().split(/[\s,]+/).map(Number);
+    const vw = parts[2] && parts[2] > 0 ? parts[2] : 24;
+    const vh = parts[3] && parts[3] > 0 ? parts[3] : 24;
+    const scale = Math.min(size / vw, size / vh);
+    const tx = x + (size - vw * scale) / 2;
+    const ty = y + (size - vh * scale) / 2;
+    return `<g transform="translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${scale.toFixed(5)})">${def.svgContent}</g>`;
   }
-  return out.join("");
+  const scale = size / 24;
+  return (
+    `<g transform="translate(${x.toFixed(2)}, ${y.toFixed(2)}) scale(${scale.toFixed(5)})" ` +
+    `fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="${def.path}"/></g>`
+  );
 }
 
 /** Wrap text into lines that fit an SVG text width. */
@@ -938,21 +946,25 @@ async function renderGenericDocument(document: DiagramDocument, includeLegend: b
     if (!pos) continue;
     const x = pos.x + offsetX;
     const y = pos.y + offsetY;
-    const role = nodeCardStyle(node.kind, node.label);
+    const role = nodeCardStyle(node.kind, node.label, node.subtitle);
     const fill = node.color || role.fill;
     const rx = node.shape === "pill" ? Math.round(pos.height / 2) : node.shape === "rectangle" ? 0 : 8;
     const dashAttr = role.dashed ? ' stroke-dasharray="5 3"' : "";
     parts.push(
       `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="${rx}" fill="${fill}" stroke="${role.border}" stroke-width="1.25"${dashAttr}/>`,
     );
-    const resolvedIcon = node.icon && findIcon(node.icon) ? node.icon : role.defaultIcon;
-    const iconSize = 15;
-    const hasIcon = Boolean(resolvedIcon && findIcon(resolvedIcon));
-    const badgeSize = 24;
+    const resolvedIcon = resolveNodeIcon(node.icon, node.kind, node.label, node.subtitle) ?? role.defaultIcon;
+    const iconDef = findIcon(resolvedIcon);
+    const isBrandIcon = Boolean(iconDef?.svgContent);
+    const iconSize = isBrandIcon ? 20 : 15;
+    const hasIcon = Boolean(resolvedIcon && iconDef);
+    const badgeSize = isBrandIcon ? 28 : 24;
     const textLeft = hasIcon ? x + 10 + badgeSize + 8 : x + 12;
     if (hasIcon) {
+      const badgeFill = isBrandIcon ? "#FFFFFF" : role.iconBg;
+      const badgeStroke = isBrandIcon ? ' stroke="#CBD5E1" stroke-width="0.75"' : "";
       parts.push(
-        `<rect x="${x + 10}" y="${y + pos.height / 2 - badgeSize / 2}" width="${badgeSize}" height="${badgeSize}" rx="6" fill="${role.iconBg}"/>`,
+        `<rect x="${x + 10}" y="${y + pos.height / 2 - badgeSize / 2}" width="${badgeSize}" height="${badgeSize}" rx="6" fill="${badgeFill}"${badgeStroke}/>`,
         iconPaths(resolvedIcon, x + 10 + (badgeSize - iconSize) / 2, y + pos.height / 2 - iconSize / 2, iconSize, role.iconColor),
       );
     }
@@ -1529,18 +1541,27 @@ function renderLayeredDocument(document: DiagramDocument, includeLegend: boolean
     if (!pos) continue;
     const x = pos.x + offsetX;
     const y = pos.y + offsetY;
-    const role = nodeCardStyle(node.kind, node.label);
+    const role = nodeCardStyle(node.kind, node.label, node.subtitle);
     const fill = node.color || role.fill;
     const dash = role.dashed ? ' stroke-dasharray="5 3"' : "";
     parts.push(
       `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="8" fill="${fill}" stroke="${role.border}" stroke-width="1.25"${dash}/>`,
     );
-    const iconId = node.icon ?? role.defaultIcon;
-    const hasIcon = Boolean(iconId && findIcon(iconId));
+    const iconId = resolveNodeIcon(node.icon, node.kind, node.label, node.subtitle) ?? role.defaultIcon;
+    const iconDef = iconId ? findIcon(iconId) : undefined;
+    const hasIcon = Boolean(iconId && iconDef);
+    const isBrandIcon = Boolean(iconDef?.svgContent);
     if (hasIcon && iconId) {
-      parts.push(iconPaths(iconId, x + 12, y + pos.height / 2 - 9, 18, role.iconColor));
+      if (isBrandIcon) {
+        parts.push(
+          `<rect x="${x + 10}" y="${y + pos.height / 2 - 14}" width="28" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.75"/>`,
+          iconPaths(iconId, x + 14, y + pos.height / 2 - 10, 20, role.iconColor),
+        );
+      } else {
+        parts.push(iconPaths(iconId, x + 12, y + pos.height / 2 - 9, 18, role.iconColor));
+      }
     }
-    const textX = hasIcon ? x + 38 : x + pos.width / 2;
+    const textX = hasIcon ? x + (isBrandIcon ? 46 : 38) : x + pos.width / 2;
     const anchor = hasIcon ? "start" : "middle";
     const lines = wrapLabel(node.label, hasIcon ? pos.width - 50 : pos.width - 20, 12);
     const labelY = node.subtitle ? y + pos.height / 2 - 4 : y + pos.height / 2 + 4;
@@ -1654,8 +1675,10 @@ function renderLayered3DSvg(document: DiagramDocument, includeLegend: boolean): 
     );
 
     for (const node of tier.nodes) {
-      const role = nodeCardStyle(node.kind, node.label);
-      const iconId = node.icon ?? role.defaultIcon;
+      const role = nodeCardStyle(node.kind, node.label, node.subtitle);
+      const iconId = resolveNodeIcon(node.icon, node.kind, node.label, node.subtitle) ?? role.defaultIcon;
+      const iconDef = iconId ? findIcon(iconId) : undefined;
+      const isBrandIcon = Boolean(iconDef?.svgContent);
       const [a, b, c, d, e, f] = node.topMatrix;
       const dash = node.dashed ? ' stroke-dasharray="5 3"' : "";
       parts.push(`<polygon points="${shiftPts(node.shadowPoints)}" fill="#0F172A" fill-opacity="0.11"/>`);
@@ -1673,8 +1696,16 @@ function renderLayered3DSvg(document: DiagramDocument, includeLegend: boolean): 
       const labelShort = node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label;
       parts.push(
         `<g transform="matrix(${a}, ${b}, ${c}, ${d}, ${tx}, ${ty})">` +
-          `<rect x="10" y="${node.depthSize / 2 - 12}" width="24" height="24" rx="6" fill="${node.iconBg}"/>` +
-          (iconId && findIcon(iconId) ? iconPaths(iconId, 15, node.depthSize / 2 - 7, 14, node.iconColor) : "") +
+          `<rect x="9" y="${node.depthSize / 2 - 13}" width="26" height="26" rx="6" fill="${isBrandIcon ? "#FFFFFF" : node.iconBg}"${isBrandIcon ? ' stroke="#CBD5E1" stroke-width="0.8"' : ""}/>` +
+          (iconId && iconDef
+            ? iconPaths(
+                iconId,
+                isBrandIcon ? 12 : 15,
+                isBrandIcon ? node.depthSize / 2 - 10 : node.depthSize / 2 - 7,
+                isBrandIcon ? 20 : 14,
+                node.iconColor,
+              )
+            : "") +
           `<text x="42" y="${hasSub ? node.depthSize / 2 - 2 : node.depthSize / 2 + 4}" font-size="11.5" font-weight="700" fill="#0F172A">${escapeXml(labelShort)}</text>` +
           (hasSub
             ? `<text x="42" y="${node.depthSize / 2 + 13}" font-size="9.6" font-weight="500" fill="#64748B">${escapeXml(

@@ -17,6 +17,7 @@
  */
 
 import type { DiagramDocument, DiagramType } from './diagram-schema.js';
+import { BRAND_ICONS } from './brand-icons.js';
 
 /** Template catalog categories (PRD FR-15 list). */
 export const TEMPLATE_CATEGORIES = [
@@ -32,6 +33,10 @@ export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
 /** Icon library categories. */
 export const ICON_CATEGORIES = [
+  'aws',
+  'azure',
+  'gcp',
+  'infra',
   'compute',
   'data',
   'network',
@@ -64,6 +69,10 @@ export interface IconDefinition {
   keywords: string[];
   /** Inline SVG path data (24x24 viewBox, stroke-based). Original artwork. */
   path: string;
+  /** Optional multi-color official SVG logo viewBox (e.g. "0 0 256 256"). */
+  viewBox?: string;
+  /** Optional sanitized multi-color inner SVG markup (namespaced IDs, offline). */
+  svgContent?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -135,7 +144,108 @@ export const ICON_LIBRARY: readonly IconDefinition[] = [
     'M4 5h5v5H4zM15 14h5v5h-5zM9 7.5h6a2 2 0 012 2V14M6.5 10v5a2 2 0 002 2H15'),
   icon('other:bucket', 'Bucket', 'other', ['bucket', 'bin', 'collection', 'folder'],
     'M5 7h14l-1.5 13h-11zM5 7L4 4h16l-1 3'),
+  ...BRAND_ICONS,
 ];
+
+/**
+ * Infer a locally bundled official multi-color brand logo from a node's label
+ * and subtitle. Returns undefined when no specific vendor/product matches so
+ * generic nodes keep clean semantic line icons.
+ */
+export function inferBrandIcon(_kind?: string, label?: string, subtitle?: string): string | undefined {
+  const text = `${label ?? ''} ${subtitle ?? ''}`.toLowerCase();
+  if (!text.trim()) return undefined;
+
+  // Google Maps Platform & APIs
+  if (/\b(google maps|maps js|google routes|google roads|geocoding|places api|distance matrix)\b/.test(text)) {
+    return 'gcp:google-maps';
+  }
+  // AWS
+  if (/\b(ec2|auto scaling)\b/.test(text)) return 'aws:ec2';
+  if (/\b(aws lambda|\blambda\b)\b/.test(text)) return 'aws:lambda';
+  if (/\b(amazon s3|\bs3\b)\b/.test(text)) return 'aws:s3';
+  if (/\b(dynamodb)\b/.test(text)) return 'aws:dynamodb';
+  if (/\b(elasticache)\b/.test(text)) return 'aws:elasticache';
+  if (/\b(rds|aurora)\b/.test(text)) return 'aws:rds';
+  if (/\b(amazon msk|aws msk|\bmsk\b|managed streaming)\b/.test(text)) return 'aws:msk';
+  if (/\b(amazon cognito|aws cognito|\bcognito\b)\b/.test(text)) return 'aws:cognito';
+  if (/\b(eventbridge|event bridge)\b/.test(text)) return 'aws:eventbridge';
+  if (/\b(kinesis)\b/.test(text)) return 'aws:kinesis';
+  if (/\b(amazon sqs|aws sqs)\b/.test(text)) return 'aws:sqs';
+  if (/\b(kafka)\b/.test(text)) return 'infra:kafka';
+  if (/\b(sqs)\b/.test(text)) return 'aws:sqs';
+  if (/\b(sns)\b/.test(text)) return 'aws:sns';
+  if (/\b(cloudfront)\b/.test(text)) return 'aws:cloudfront';
+  if (/\b(elb|alb|nlb)\b/.test(text)) return 'aws:elb';
+  if (/\b(eks)\b/.test(text)) return 'aws:eks';
+  if (/\b(ecs|fargate)\b/.test(text)) return 'aws:ecs';
+  if (/\b(route ?53)\b/.test(text)) return 'aws:route53';
+  if (/\b(cloudwatch)\b/.test(text)) return 'aws:cloudwatch';
+  if (/\b(aws iam|\biam\b)\b/.test(text)) return 'aws:iam';
+  if (/\b(aws kms|\bkms\b)\b/.test(text)) return 'aws:kms';
+  if (/\b(aws waf|\bwaf\b)\b/.test(text)) return 'aws:waf';
+  if (/\b(aws vpc)\b/.test(text)) return 'aws:vpc';
+  if (/\b(aws api gateway|amazon api gateway|apigw)\b/.test(text)) return 'aws:api-gateway';
+  // Azure
+  if (/\b(azure functions?|function app)\b/.test(text)) return 'azure:functions';
+  if (/\b(azure vm|virtual machine)\b/.test(text)) return 'azure:vm';
+  if (/\b(aks)\b/.test(text)) return 'azure:aks';
+  if (/\b(blob storage|storage account)\b/.test(text)) return 'azure:blob-storage';
+  if (/\b(cosmos ?db|cosmos)\b/.test(text)) return 'azure:cosmos-db';
+  if (/\b(service bus)\b/.test(text)) return 'azure:service-bus';
+  if (/\b(front door)\b/.test(text)) return 'azure:front-door';
+  if (/\b(entra ?id|entra|active directory|\baad\b)\b/.test(text)) return 'azure:entra-id';
+  if (/\b(key vault)\b/.test(text)) return 'azure:key-vault';
+  if (/\b(api management|\bapim\b)\b/.test(text)) return 'azure:api-management';
+  if (/\b(azure sql|managed sql)\b/.test(text)) return 'azure:sql-database';
+  if (/\b(azure firewall)\b/.test(text)) return 'azure:firewall';
+  if (/\b(azure load balancer)\b/.test(text)) return 'azure:load-balancer';
+  if (/\b(azure vnet|virtual network|\bvnet\b)\b/.test(text)) return 'azure:vnet';
+  // GCP
+  if (/\b(bigquery)\b/.test(text)) return 'gcp:bigquery';
+  if (/\b(cloud run)\b/.test(text)) return 'gcp:cloud-run';
+  if (/\b(gke)\b/.test(text)) return 'gcp:gke';
+  if (/\b(pub\/?sub|pubsub)\b/.test(text)) return 'gcp:pubsub';
+  if (/\b(cloud sql)\b/.test(text)) return 'gcp:cloud-sql';
+  if (/\b(cloud storage|\bgcs\b)\b/.test(text)) return 'gcp:cloud-storage';
+  if (/\b(cloud functions?)\b/.test(text)) return 'gcp:cloud-functions';
+  if (/\b(compute engine|\bgce\b)\b/.test(text)) return 'gcp:compute-engine';
+  if (/\b(google cloud vpc|shared vpc)\b/.test(text)) return 'gcp:vpc';
+  // Popular Infra & Data
+  if (/\b(postgres|postgresql|timescaledb)\b/.test(text)) return 'infra:postgresql';
+  if (/\b(redis)\b/.test(text)) return 'infra:redis';
+  if (/\b(kafka)\b/.test(text)) return 'infra:kafka';
+  if (/\b(kubernetes|\bk8s\b)\b/.test(text)) return 'infra:kubernetes';
+  if (/\b(docker)\b/.test(text)) return 'infra:docker';
+  if (/\b(nginx)\b/.test(text)) return 'infra:nginx';
+  if (/\b(mongodb|\bmongo\b)\b/.test(text)) return 'infra:mongodb';
+  if (/\b(rabbitmq|\bamqp\b)\b/.test(text)) return 'infra:rabbitmq';
+  if (/\b(graphql)\b/.test(text)) return 'infra:graphql';
+
+  return undefined;
+}
+
+/**
+ * Resolve the display icon for a node: keeps an explicit brand logo untouched,
+ * auto-upgrades stored generic icons when label/subtitle matches a bundled
+ * cloud/infra brand logo, otherwise keeps valid explicit icons.
+ */
+export function resolveNodeIcon(
+  explicitIcon: string | undefined,
+  kind?: string,
+  label?: string,
+  subtitle?: string,
+): string | undefined {
+  if (explicitIcon && findIcon(explicitIcon)?.svgContent) {
+    return explicitIcon;
+  }
+  const brand = inferBrandIcon(kind, label, subtitle);
+  if (brand) return brand;
+  if (explicitIcon && findIcon(explicitIcon)) {
+    return explicitIcon;
+  }
+  return undefined;
+}
 
 /** Look up an icon by id. */
 export function findIcon(id: string | undefined | null): IconDefinition | undefined {
@@ -259,13 +369,13 @@ function awsTemplate(): DiagramDocument {
   ];
   doc.nodes = [
     node('internet', 'Internet', 'external', { icon: 'network:globe' }),
-    node('cdn', 'CDN', 'service', { icon: 'network:cdn', groupId: 'aws-region' }),
-    node('alb', 'Load balancer', 'service', { icon: 'compute:load-balancer', groupId: 'subnet-public' }),
-    node('app-a', 'App server', 'service', { icon: 'compute:server', groupId: 'sg-app' }),
-    node('app-b', 'App server (AZ-b)', 'service', { icon: 'compute:server', groupId: 'subnet-private-b' }),
-    node('db-primary', 'Primary database', 'database', { icon: 'data:database', groupId: 'subnet-private-a' }),
-    node('db-replica', 'Read replica', 'database', { icon: 'data:database', groupId: 'subnet-private-b' }),
-    node('queue', 'Message queue', 'queue', { icon: 'data:queue', groupId: 'aws-region' }),
+    node('cdn', 'CDN', 'service', { icon: 'aws:cloudfront', groupId: 'aws-region' }),
+    node('alb', 'Load balancer', 'service', { icon: 'aws:elb', groupId: 'subnet-public' }),
+    node('app-a', 'App server', 'service', { icon: 'aws:ec2', groupId: 'sg-app' }),
+    node('app-b', 'App server (AZ-b)', 'service', { icon: 'aws:ec2', groupId: 'subnet-private-b' }),
+    node('db-primary', 'Primary database', 'database', { icon: 'aws:rds', groupId: 'subnet-private-a' }),
+    node('db-replica', 'Read replica', 'database', { icon: 'aws:rds', groupId: 'subnet-private-b' }),
+    node('queue', 'Message queue', 'queue', { icon: 'aws:sqs', groupId: 'aws-region' }),
   ];
   doc.edges = [
     edge('e-internet-alb', 'internet', 'alb', { label: 'HTTPS' }),
@@ -292,12 +402,12 @@ function azureTemplate(): DiagramDocument {
   ];
   doc.nodes = [
     node('onprem', 'On-premises network', 'external', { icon: 'network:globe' }),
-    node('vgw', 'VPN gateway', 'service', { icon: 'network:gateway', groupId: 'vnet-hub' }),
-    node('fw', 'Firewall', 'service', { icon: 'network:firewall', groupId: 'vnet-hub' }),
-    node('app-a', 'Workload A', 'service', { icon: 'compute:container', groupId: 'nsg-app' }),
-    node('app-b', 'Workload B', 'service', { icon: 'compute:container', groupId: 'vnet-spoke-b' }),
-    node('sql', 'Managed SQL', 'database', { icon: 'data:database', groupId: 'vnet-spoke-a' }),
-    node('kv', 'Key vault', 'storage', { icon: 'security:lock', groupId: 'vnet-spoke-a' }),
+    node('vgw', 'VPN gateway', 'service', { icon: 'azure:vnet', groupId: 'vnet-hub' }),
+    node('fw', 'Firewall', 'service', { icon: 'azure:firewall', groupId: 'vnet-hub' }),
+    node('app-a', 'Workload A', 'service', { icon: 'azure:aks', groupId: 'nsg-app' }),
+    node('app-b', 'Workload B', 'service', { icon: 'azure:vm', groupId: 'vnet-spoke-b' }),
+    node('sql', 'Managed SQL', 'database', { icon: 'azure:sql-database', groupId: 'vnet-spoke-a' }),
+    node('kv', 'Key vault', 'storage', { icon: 'azure:key-vault', groupId: 'vnet-spoke-a' }),
   ];
   doc.edges = [
     edge('e-onprem-vgw', 'onprem', 'vgw', { label: 'site-to-site VPN', style: 'dashed' }),
@@ -321,11 +431,11 @@ function gcpTemplate(): DiagramDocument {
     { id: 'svc-project', label: 'Service project', kind: 'cluster', parentId: 'host-project' },
   ];
   doc.nodes = [
-    node('lb', 'Global load balancer', 'service', { icon: 'compute:load-balancer', groupId: 'host-project' }),
-    node('gke', 'Container cluster', 'service', { icon: 'compute:container', groupId: 'subnet-app' }),
-    node('fn', 'Serverless function', 'service', { icon: 'compute:serverless', groupId: 'subnet-app' }),
-    node('bigquery', 'Warehouse', 'database', { icon: 'data:warehouse', groupId: 'subnet-data' }),
-    node('bucket', 'Object storage', 'storage', { icon: 'data:object-storage', groupId: 'subnet-data' }),
+    node('lb', 'Global load balancer', 'service', { icon: 'gcp:vpc', groupId: 'host-project' }),
+    node('gke', 'Container cluster', 'service', { icon: 'gcp:gke', groupId: 'subnet-app' }),
+    node('fn', 'Serverless function', 'service', { icon: 'gcp:cloud-functions', groupId: 'subnet-app' }),
+    node('bigquery', 'Warehouse', 'database', { icon: 'gcp:bigquery', groupId: 'subnet-data' }),
+    node('bucket', 'Object storage', 'storage', { icon: 'gcp:cloud-storage', groupId: 'subnet-data' }),
     node('clients', 'Clients', 'person', { icon: 'people:user' }),
   ];
   doc.edges = [
@@ -477,12 +587,12 @@ function layeredTemplate(): DiagramDocument {
     node('cdn', 'CDN', 'service', { subtitle: 'Static assets', icon: 'network:cdn', groupId: 'tier-presentation' }),
     node('api-gw', 'API Gateway', 'service', { subtitle: 'Rate limit & TLS', icon: 'network:gateway', groupId: 'tier-api' }),
     node('auth', 'Auth Service', 'service', { subtitle: 'OAuth 2.0 / JWT', icon: 'security:identity', groupId: 'tier-api' }),
-    node('order-svc', 'Order Service', 'service', { subtitle: 'REST / gRPC', icon: 'compute:container', groupId: 'tier-app' }),
-    node('billing-svc', 'Billing Service', 'service', { subtitle: 'Payments', icon: 'compute:container', groupId: 'tier-app' }),
+    node('order-svc', 'Order Service', 'service', { subtitle: 'REST / gRPC', icon: 'infra:docker', groupId: 'tier-app' }),
+    node('billing-svc', 'Billing Service', 'service', { subtitle: 'Payments', icon: 'infra:docker', groupId: 'tier-app' }),
     node('worker', 'Async Worker', 'service', { subtitle: 'Background jobs', icon: 'compute:serverless', groupId: 'tier-app' }),
-    node('pg-db', 'Primary DB', 'database', { subtitle: 'PostgreSQL 16', icon: 'data:database', groupId: 'tier-data' }),
-    node('redis', 'Cache', 'storage', { subtitle: 'Redis', icon: 'data:cache', groupId: 'tier-data' }),
-    node('queue', 'Event Bus', 'queue', { subtitle: 'Kafka / SQS', icon: 'data:queue', groupId: 'tier-data' }),
+    node('pg-db', 'Primary DB', 'database', { subtitle: 'PostgreSQL 16', icon: 'infra:postgresql', groupId: 'tier-data' }),
+    node('redis', 'Cache', 'storage', { subtitle: 'Redis', icon: 'infra:redis', groupId: 'tier-data' }),
+    node('queue', 'Event Bus', 'queue', { subtitle: 'Kafka / SQS', icon: 'infra:kafka', groupId: 'tier-data' }),
   ];
   doc.edges = [
     edge('l-1', 'web-app', 'api-gw', { label: 'HTTPS' }),

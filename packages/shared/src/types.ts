@@ -4,6 +4,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   description?: string;
+  contextNotes?: string;
   diagramCount: number;
   updatedAt: string;
   createdAt: string;

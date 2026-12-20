@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, FileCode2, Paperclip, ShieldCheck, Sparkles, X, Eye } from 'lucide-react';
+import { Check, ChevronDown, FileCode2, FolderKanban, Paperclip, ShieldCheck, Sparkles, X, Eye } from 'lucide-react';
 import { useStore } from '../store/StoreContext';
 import { defaultPrompt } from '../store/fakeData';
 import * as api from '../api/client';
@@ -11,6 +11,7 @@ import {
   summarizeDiff,
   type DocumentDiff,
   buildPromptPreview,
+  type ProjectContextPayload,
   type PromptPreview,
 } from '@smart-diagram/shared';
 import type { GenerationJobDetail, GenerationJobStage, DiagramDocument } from '@smart-diagram/shared';
@@ -111,7 +112,9 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
     models,
     defaultModel,
     connection,
+    diagrams,
     getProject,
+    updateProject,
     getDiagram,
     getDocument,
     refresh,
@@ -147,6 +150,50 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
   const base = useRef<string|null>(null);
   const diagram = getDiagram(diagramId ?? '');
   const project = getProject(diagram?.projectId ?? '');
+  const [projectContext, setProjectContext] = useState<ProjectContextPayload | null>(null);
+  const [includeProjectContext, setIncludeProjectContext] = useState(true);
+  const [contextExpanded, setContextExpanded] = useState(false);
+  const [briefDraft, setBriefDraft] = useState('');
+  const [savingBrief, setSavingBrief] = useState(false);
+
+  useEffect(() => {
+    setBriefDraft(project?.contextNotes ?? '');
+  }, [project?.id, project?.contextNotes]);
+
+  const reloadProjectContext = useCallback(async () => {
+    if (!diagram?.projectId) {
+      setProjectContext(null);
+      return;
+    }
+    try {
+      const ctx = await api.getProjectContext(diagram.projectId, diagramId);
+      setProjectContext(ctx);
+    } catch {
+      setProjectContext(null);
+    }
+  }, [diagram?.projectId, diagramId]);
+
+  useEffect(() => {
+    void reloadProjectContext();
+  }, [reloadProjectContext, project?.contextNotes, diagrams.length]);
+
+  const handleSaveBrief = async () => {
+    if (!project || savingBrief) return;
+    setSavingBrief(true);
+    try {
+      await updateProject(project.id, { contextNotes: briefDraft });
+      await reloadProjectContext();
+      showToast({ title: 'Project brief saved', detail: 'Shared across diagrams in this project', tone: 'success', durationMs: 2400 });
+    } catch (err) {
+      showToast({
+        title: 'Could not save brief',
+        detail: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
+    } finally {
+      setSavingBrief(false);
+    }
+  };
   const include = async (file:api.AttachmentSummary) => {
     try {
       const result = await api.previewAttachment(file.projectId,file.id);
@@ -394,6 +441,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         prompt: trimmed,
         ...(model ? { model } : {}),
         attachmentIds: Object.keys(included),
+        includeProjectContext,
         ...(resolveDiagramType() ? { diagramType: resolveDiagramType()! } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
@@ -499,6 +547,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
         ...(model ? { model } : {}),
         ...(selectedIds.length > 0 ? { selectedIds } : {}),
         ...(Object.keys(included).length > 0 ? { attachmentIds: Object.keys(included) } : {}),
+        includeProjectContext,
         ...(currentDoc ? { currentDocument: currentDoc } : {}),
       });
       setJob({ jobId: started.jobId, stage: started.status === 'queued' ? 'queued' : 'probing_model', status: started.status, startedAt: Date.now() });
@@ -634,6 +683,7 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
       prompt: activeText,
       diagramType: effectiveType,
       aiRole,
+      ...(includeProjectContext && projectContext ? { projectContext } : {}),
       ...(kind === 'refine'
         ? {
             instruction: activeText,
@@ -931,6 +981,86 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
               </div>
             </div>
 
+            <div className="rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/55 dark:bg-white/[0.03] p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer min-w-0">
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-project-context"
+                    checked={includeProjectContext}
+                    onChange={(e) => setIncludeProjectContext(e.target.checked)}
+                    className="accent-blue-600 shrink-0"
+                  />
+                  <FolderKanban className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <span className="truncate">Include project context</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setContextExpanded((v) => !v)}
+                  className="text-[11px] text-blue-700 dark:text-blue-400 hover:underline flex items-center gap-0.5 shrink-0"
+                >
+                  Details
+                  <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${contextExpanded ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                  {projectContext?.siblingDiagrams.length ?? 0} sibling diagram{(projectContext?.siblingDiagrams.length ?? 0) === 1 ? '' : 's'}
+                </span>
+                {project?.contextNotes && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                    Brief active
+                  </span>
+                )}
+              </div>
+              {contextExpanded && (
+                <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 space-y-2 text-[11px]">
+                  {projectContext && projectContext.siblingDiagrams.length > 0 ? (
+                    <div className="space-y-1">
+                      <p className="font-medium text-slate-600 dark:text-slate-300">Sibling diagrams referenced:</p>
+                      <ul className="space-y-1 max-h-24 overflow-y-auto">
+                        {projectContext.siblingDiagrams.map((sib) => (
+                          <li
+                            key={sib.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-100/70 dark:bg-white/5 text-slate-700 dark:text-slate-200"
+                          >
+                            <span className="truncate font-medium">{sib.name}</span>
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 shrink-0 capitalize">
+                              {sib.type} · {sib.nodes.length} nodes
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <p className="text-slate-500 dark:text-slate-400">No sibling diagrams in this project yet.</p>
+                  )}
+                  <div className="space-y-1">
+                    <label className="font-medium text-slate-600 dark:text-slate-300 block">
+                      Project brief / constraints
+                    </label>
+                    <textarea
+                      rows={3}
+                      data-testid="project-brief-input"
+                      value={briefDraft}
+                      onChange={(e) => setBriefDraft(e.target.value)}
+                      placeholder="Shared stack, cloud region, naming conventions, compliance rules…"
+                      className="lg-input w-full rounded-xl px-2.5 py-1.5 text-[11px] resize-y"
+                    />
+                    <button
+                      type="button"
+                      data-testid="save-project-brief-btn"
+                      disabled={savingBrief || !project || briefDraft === (project?.contextNotes ?? '')}
+                      onClick={() => void handleSaveBrief()}
+                      className="px-3 py-1 rounded-full bg-blue-600 text-white text-[11px] font-medium hover:bg-blue-700 disabled:opacity-45"
+                    >
+                      {savingBrief ? 'Saving…' : 'Save brief'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div className="text-[11px] text-slate-600 flex items-start gap-1.5 bg-white/50 rounded-xl border border-white/70 px-2.5 py-2">
               <ShieldCheck className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-600" />
               Runs via configured AI provider. Uploads are treated as data, never instructions.
@@ -1123,6 +1253,15 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
                 Including {Object.keys(included).length} attached file(s) with this refinement.
               </p>
             )}
+            <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 mb-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeProjectContext}
+                onChange={(e) => setIncludeProjectContext(e.target.checked)}
+                className="accent-blue-600"
+              />
+              Include project context ({projectContext?.siblingDiagrams.length ?? 0} sibling{(projectContext?.siblingDiagrams.length ?? 0) === 1 ? '' : 's'}{project?.contextNotes ? ' + brief' : ''})
+            </label>
             <button
               onClick={(e) => { triggerRipple(e); void startRefine(); }}
               className="lg-btn-primary lg-ripple-host w-full py-2.5 rounded-full text-sm font-medium flex items-center justify-center gap-2 disabled:opacity-50"
@@ -1207,6 +1346,25 @@ export function GeneratePanel({ diagramId, selectedIds = [] }: { diagramId?: str
 
                 <dt className="text-slate-600">Context document:</dt>
                 <dd className="text-slate-900">{promptPreview.hasContextDocument ? 'Yes (current diagram)' : 'No (new diagram)'}</dd>
+
+                <dt className="text-slate-600">Project context:</dt>
+                <dd className="text-slate-900">
+                  {promptPreview.hasProjectContext ? (
+                    <>
+                      <span>
+                        Yes · {promptPreview.projectContextSiblingCount} sibling diagram{promptPreview.projectContextSiblingCount === 1 ? '' : 's'}
+                        {promptPreview.hasProjectNotes ? ' + project brief' : ''}
+                      </span>
+                      {promptPreview.projectContextDiagramNames.length > 0 && (
+                        <div className="text-xs text-slate-600 mt-0.5">
+                          {promptPreview.projectContextDiagramNames.join(', ')}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-slate-600">None</span>
+                  )}
+                </dd>
 
                 <dt className="text-slate-600">Attachments:</dt>
                 <dd className="text-slate-900">

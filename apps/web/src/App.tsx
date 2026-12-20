@@ -4,6 +4,7 @@ import { ThemeProvider } from './components/ThemeContext';
 import { ToastProvider } from './components/ToastContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { EditorPage } from './pages/EditorPage';
+import { LandingPage } from './pages/LandingPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 export default function App() {
@@ -11,8 +12,9 @@ export default function App() {
     <ThemeProvider>
     <ToastProvider>
     <Routes>
+      <Route path="/" element={<LandingPage />} />
       <Route
-        path="/"
+        path="/dashboard"
         element={
           <ShellNav active="dashboard">
             <DashboardPage />
@@ -38,7 +40,7 @@ export default function App() {
                 The page you were looking for does not exist. It may have been deleted, or the link is wrong.
               </p>
               <Link
-                to="/"
+                to="/dashboard"
                 className="inline-block mt-4 text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
               >
                 Back to dashboard

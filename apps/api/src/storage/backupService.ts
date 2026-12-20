@@ -56,17 +56,19 @@ export async function createBackup(): Promise<BackupEnvelope> {
       id: string;
       name: string;
       description: string | null;
+      context_notes: string | null;
       created_at: Date;
       updated_at: Date;
       archived_at: Date | null;
     }>(
-      `SELECT id, name, description, created_at, updated_at, archived_at
+      `SELECT id, name, description, context_notes, created_at, updated_at, archived_at
        FROM projects ORDER BY created_at`,
     )
   ).rows.map((row) => ({
     id: row.id,
     name: row.name,
     ...(row.description !== null ? { description: row.description } : {}),
+    ...(row.context_notes ? { contextNotes: row.context_notes } : {}),
     diagramCount: 0, // computed below from diagrams, not read from projects
     updatedAt: iso(row.updated_at),
     createdAt: iso(row.created_at),
@@ -334,10 +336,17 @@ export async function restoreBackup(envelope: BackupEnvelope): Promise<RestoreRe
   await withTransaction(async (client) => {
     for (const project of envelope.projects) {
       const res = await client.query(
-        `INSERT INTO projects (id, name, description, created_at, updated_at, archived_at)
-         VALUES ($1, $2, $3, $4, $5, NULL)
+        `INSERT INTO projects (id, name, description, context_notes, created_at, updated_at, archived_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NULL)
          ON CONFLICT (id) DO NOTHING`,
-        [project.id, project.name, project.description ?? null, project.createdAt, project.updatedAt],
+        [
+          project.id,
+          project.name,
+          project.description ?? null,
+          project.contextNotes ?? "",
+          project.createdAt,
+          project.updatedAt,
+        ],
       );
       if ((res.rowCount ?? 0) > 0) report.projectsInserted += 1;
       else noteSkipped(project.id);

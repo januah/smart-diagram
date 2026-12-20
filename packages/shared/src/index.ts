@@ -11,3 +11,5 @@ export * from "./prompts.js";
 export * from "./orthogonal-router.js";
 export * from "./excalidraw.js";
 export * from "./layered3d.js";
+export * from "./brand-icons.js";
+export * from "./tech-stack.js";

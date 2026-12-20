@@ -1,6 +1,8 @@
+import { findIcon, inferBrandIcon } from '@smart-diagram/shared';
+
 /**
  * Eraser.io-inspired semantic card styles and fallback icon inference
- * shared by DiagramCanvas and StreamingCanvas.
+ * shared by DiagramCanvas, StreamingCanvas, and Layered3DCanvas.
  */
 export interface SemanticCardStyle {
   bg: string;
@@ -9,6 +11,7 @@ export interface SemanticCardStyle {
   iconBg: string;
   iconColor: string;
   defaultIcon: string;
+  isBrand?: boolean;
 }
 
 const STYLES: Record<string, SemanticCardStyle> = {
@@ -70,8 +73,10 @@ const STYLES: Record<string, SemanticCardStyle> = {
   },
 };
 
-export function inferFallbackIcon(kind?: string, label?: string): string {
-  const text = (label ?? '').toLowerCase();
+export function inferFallbackIcon(kind?: string, label?: string, subtitle?: string): string {
+  const brand = inferBrandIcon(kind, label, subtitle);
+  if (brand) return brand;
+  const text = `${label ?? ''} ${subtitle ?? ''}`.toLowerCase();
   if (kind === 'database') return 'data:database';
   if (kind === 'queue') return 'data:queue';
   if (kind === 'storage') {
@@ -99,10 +104,14 @@ export function inferFallbackIcon(kind?: string, label?: string): string {
   return STYLES[kind ?? 'other']?.defaultIcon ?? 'other:workflow';
 }
 
-export function semanticCardStyle(kind?: string, label?: string): SemanticCardStyle {
+export function semanticCardStyle(kind?: string, label?: string, subtitle?: string): SemanticCardStyle {
   const base = STYLES[kind ?? 'other'] ?? STYLES.other;
+  const defaultIcon = inferFallbackIcon(kind, label, subtitle);
+  const isBrand = Boolean(findIcon(defaultIcon)?.svgContent);
   return {
     ...base,
-    defaultIcon: inferFallbackIcon(kind, label),
+    defaultIcon,
+    isBrand,
+    ...(isBrand ? { iconBg: '#FFFFFF' } : {}),
   };
 }

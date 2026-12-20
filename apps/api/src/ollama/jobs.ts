@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { diagramDocumentSchema, type PromptAttachment } from "@smart-diagram/shared";
+import { diagramDocumentSchema, type ProjectContextPayload, type PromptAttachment } from "@smart-diagram/shared";
 import type {
   GenerationJobDetail,
   GenerationJobStage,
@@ -44,6 +44,8 @@ export interface EnqueueInput {
   attachmentIds?: string[];
   /** Resolved UTF-8 attachment contents passed as untrusted reference data. */
   attachments?: PromptAttachment[];
+  /** Shared project-wide context (project brief + sibling diagrams). */
+  projectContext?: ProjectContextPayload;
 }
 
 interface InternalJob {
@@ -251,6 +253,17 @@ const ALLOWED_NODE_KEYS = new Set(["id", "label", "subtitle", "kind", "groupId",
 const ALLOWED_EDGE_KEYS = new Set(["id", "source", "target", "label", "kind", "style", "directed", "variant"]);
 const ALLOWED_SCENE_KEYS = new Set(["id", "caption", "targetIds", "highlightEdgeIds", "linkedDiagramId", "duration"]);
 
+const VALID_GROUP_KINDS = new Set([
+  "region", "vpc", "subnet", "securityGroup", "availabilityZone", "network", "cluster", "lane", "boundary", "custom",
+]);
+const VALID_NODE_KINDS = new Set([
+  "service", "database", "queue", "external", "storage", "person", "group", "other",
+]);
+const VALID_EDGE_STYLES = new Set(["solid", "dashed", "dotted"]);
+const VALID_CARDINALITIES = new Set(["1:1", "1:N", "N:M"]);
+const VALID_SEQUENCE_KINDS = new Set(["request", "reply", "create", "delete"]);
+const NODE_VARIANT_KEYS = ["fields", "elementType", "gatewayDirection", "linkedDiagramId", "linkedDiagram"] as const;
+
 function pickKeys(obj: Record<string, unknown>, allowed: Set<string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
@@ -259,51 +272,218 @@ function pickKeys(obj: Record<string, unknown>, allowed: Set<string>): Record<st
   return out;
 }
 
+function normalizeGroupKind(raw: unknown): string {
+  if (typeof raw === "string" && VALID_GROUP_KINDS.has(raw)) return raw;
+  const k = typeof raw === "string" ? raw.toLowerCase().trim() : "";
+  if (["layer", "tier", "pool", "swimlane"].includes(k)) return "lane";
+  if (["zone", "domain", "schema", "service"].includes(k)) return "boundary";
+  return "boundary";
+}
+
+function normalizeNodeKind(raw: unknown): string {
+  if (typeof raw === "string" && VALID_NODE_KINDS.has(raw)) return raw;
+  const k = typeof raw === "string" ? raw.toLowerCase().trim() : "";
+  if (["entity", "table", "schema", "db", "datastore", "cache", "store"].includes(k)) return "database";
+  if (["actor", "user", "client", "customer", "human"].includes(k)) return "person";
+  if (["api", "gateway", "microservice", "worker", "compute", "function", "lambda", "server"].includes(k)) return "service";
+  if (["broker", "topic", "stream", "bus", "event", "messaging"].includes(k)) return "queue";
+  if (["bucket", "blob", "object", "archive"].includes(k)) return "storage";
+  return "other";
+}
+
+function normalizeCardinality(raw: unknown): "1:1" | "1:N" | "N:M" | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().toUpperCase().replace(/\s+/g, "");
+  if (VALID_CARDINALITIES.has(s)) return s as "1:1" | "1:N" | "N:M";
+  if (["1:M", "1..*", "1..N", "1..M", "N:1", "M:1", "0:N", "0..*", "ONE-TO-MANY", "ONE_TO_MANY", "MANY-TO-ONE", "MANY_TO_ONE"].includes(s)) {
+    return "1:N";
+  }
+  if (["M:N", "N:M", "*:*", "0:M", "MANY-TO-MANY", "MANY_TO_MANY"].includes(s)) {
+    return "N:M";
+  }
+  if (["1:1", "1..1", "0:1", "ONE-TO-ONE", "ONE_TO_ONE"].includes(s)) {
+    return "1:1";
+  }
+  return undefined;
+}
+
+function normalizeSequenceKind(raw: unknown): "request" | "reply" | "create" | "delete" | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().toLowerCase();
+  if (VALID_SEQUENCE_KINDS.has(s)) return s as "request" | "reply" | "create" | "delete";
+  if (["sync", "call", "async", "message", "invoke", "event"].includes(s)) return "request";
+  if (["response", "return", "callback", "ack", "result"].includes(s)) return "reply";
+  return undefined;
+}
+
+function normalizeErdFields(raw: unknown): Array<{ name: string; type?: string; key?: "primary" | "foreign" }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ name: string; type?: string; key?: "primary" | "foreign" }> = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const f = item as Record<string, unknown>;
+    if (typeof f.name !== "string" || !f.name.trim()) continue;
+    const field: { name: string; type?: string; key?: "primary" | "foreign" } = { name: f.name.trim() };
+    if (typeof f.type === "string" && f.type.trim()) field.type = f.type.trim();
+    const rawKey = typeof f.key === "string" ? f.key.trim().toLowerCase() : "";
+    if (["primary", "pk", "primary_key", "primarykey"].includes(rawKey)) field.key = "primary";
+    else if (["foreign", "fk", "foreign_key", "foreignkey"].includes(rawKey)) field.key = "foreign";
+    out.push(field);
+  }
+  return out;
+}
+
 /**
- * Strip harmless extra properties emitted by LLMs (e.g. `groupId`, `order`,
- * `notes`, or `step` on sequence edges) while moving edge metadata into
- * `edge.variant` (which explicitly allows `additionalProperties`).
+ * Normalize common harmless LLM output slips (extra keys, kind aliases,
+ * ERD cardinality/field key aliases, sequence direction/kind defaults, empty
+ * optional strings, and dangling scene refs) before strict AJV + semantic validation.
  */
 export function sanitizeModelDocument(raw: unknown): unknown {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
   const doc = { ...(raw as Record<string, unknown>) };
+  const diagramType =
+    doc.diagram && typeof doc.diagram === "object" && !Array.isArray(doc.diagram)
+      ? String((doc.diagram as Record<string, unknown>).type ?? "").toLowerCase()
+      : "";
+
+  if (!Array.isArray(doc.groups)) doc.groups = [];
+  if (!Array.isArray(doc.warnings)) doc.warnings = [];
+  if (!Array.isArray(doc.assumptions)) doc.assumptions = [];
+  else {
+    doc.assumptions = doc.assumptions
+      .map((a) => (typeof a === "string" ? { text: a } : a))
+      .filter((a) => a && typeof a === "object" && typeof (a as Record<string, unknown>).text === "string");
+  }
+
+  if (!doc.layout || typeof doc.layout !== "object" || Array.isArray(doc.layout)) {
+    doc.layout = { pins: [] };
+  } else {
+    const layout = { ...(doc.layout as Record<string, unknown>) };
+    if (!Array.isArray(layout.pins)) layout.pins = [];
+    if (diagramType === "sequence") {
+      const dir = typeof layout.direction === "string" ? layout.direction.toUpperCase() : "";
+      if (!["TB", "TD", "DOWN", "U", "UP"].includes(dir)) {
+        layout.direction = "TB";
+      }
+    }
+    doc.layout = layout;
+  }
 
   if (Array.isArray(doc.groups)) {
     doc.groups = doc.groups.map((item) => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-      return pickKeys(item as Record<string, unknown>, ALLOWED_GROUP_KEYS);
+      const src = item as Record<string, unknown>;
+      const out = pickKeys(src, ALLOWED_GROUP_KEYS);
+      out.kind = normalizeGroupKind(out.kind);
+      if (out.parentId === "" || out.parentId === out.id || (out.parentId !== null && out.parentId !== undefined && typeof out.parentId !== "string")) {
+        delete out.parentId;
+      }
+      return out;
     });
   }
+
   if (Array.isArray(doc.nodes)) {
     doc.nodes = doc.nodes.map((item) => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-      return pickKeys(item as Record<string, unknown>, ALLOWED_NODE_KEYS);
+      const src = item as Record<string, unknown>;
+      const out = pickKeys(src, ALLOWED_NODE_KEYS);
+      out.kind = normalizeNodeKind(out.kind);
+
+      for (const optKey of ["subtitle", "shape", "color", "notes", "icon"] as const) {
+        const val = out[optKey];
+        if (val === undefined) continue;
+        if (typeof val !== "string" || (optKey === "icon" && val.trim() === "")) {
+          delete out[optKey];
+        }
+      }
+      if (out.groupId === "" || (out.groupId !== null && out.groupId !== undefined && typeof out.groupId !== "string")) {
+        delete out.groupId;
+      }
+
+      const misplacedVariant: Record<string, unknown> = {};
+      for (const vk of NODE_VARIANT_KEYS) {
+        if (src[vk] !== undefined) misplacedVariant[vk] = src[vk];
+      }
+      if (out.variant && typeof out.variant === "object" && !Array.isArray(out.variant)) {
+        out.variant = { ...misplacedVariant, ...(out.variant as Record<string, unknown>) };
+      } else if (Object.keys(misplacedVariant).length > 0) {
+        out.variant = misplacedVariant;
+      }
+
+      if (out.variant && typeof out.variant === "object" && !Array.isArray(out.variant)) {
+        const v = { ...(out.variant as Record<string, unknown>) };
+        if (v.fields !== undefined) {
+          v.fields = normalizeErdFields(v.fields);
+        }
+        out.variant = v;
+      }
+      return out;
     });
   }
+
   if (Array.isArray(doc.edges)) {
     doc.edges = doc.edges.map((item) => {
       if (!item || typeof item !== "object" || Array.isArray(item)) return item;
       const src = item as Record<string, unknown>;
       const out = pickKeys(src, ALLOWED_EDGE_KEYS);
+      if (out.style !== undefined && (typeof out.style !== "string" || !VALID_EDGE_STYLES.has(out.style))) {
+        delete out.style;
+      }
       const extras: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(src)) {
         if (!ALLOWED_EDGE_KEYS.has(k)) extras[k] = v;
       }
-      if (Object.keys(extras).length > 0) {
-        const baseVariant =
-          out.variant && typeof out.variant === "object" && !Array.isArray(out.variant)
-            ? (out.variant as Record<string, unknown>)
-            : {};
-        out.variant = { ...extras, ...baseVariant };
+      const baseVariant =
+        out.variant && typeof out.variant === "object" && !Array.isArray(out.variant)
+          ? (out.variant as Record<string, unknown>)
+          : {};
+      const mergedVariant: Record<string, unknown> = { ...extras, ...baseVariant };
+
+      if (diagramType === "erd") {
+        mergedVariant.cardinality = normalizeCardinality(mergedVariant.cardinality) ?? "1:N";
+      } else if (diagramType === "sequence") {
+        mergedVariant.sequenceKind = normalizeSequenceKind(mergedVariant.sequenceKind) ?? "request";
+      }
+      if (Object.keys(mergedVariant).length > 0) {
+        out.variant = mergedVariant;
       }
       return out;
     });
   }
+
   if (Array.isArray(doc.scenes)) {
-    doc.scenes = doc.scenes.map((item) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)) return item;
-      return pickKeys(item as Record<string, unknown>, ALLOWED_SCENE_KEYS);
-    });
+    const validNodeIds = new Set(
+      Array.isArray(doc.nodes)
+        ? doc.nodes
+            .map((n) => (n && typeof n === "object" ? (n as Record<string, unknown>).id : undefined))
+            .filter((id): id is string => typeof id === "string" && id !== "")
+        : [],
+    );
+    const validEdgeIds = new Set(
+      Array.isArray(doc.edges)
+        ? doc.edges
+            .map((e) => (e && typeof e === "object" ? (e as Record<string, unknown>).id : undefined))
+            .filter((id): id is string => typeof id === "string" && id !== "")
+        : [],
+    );
+    const seenSceneIds = new Set<string>();
+    doc.scenes = doc.scenes
+      .map((item) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+        const out = pickKeys(item as Record<string, unknown>, ALLOWED_SCENE_KEYS);
+        if (typeof out.id !== "string" || !out.id.trim() || seenSceneIds.has(out.id)) return null;
+        seenSceneIds.add(out.id);
+        if (Array.isArray(out.targetIds)) {
+          out.targetIds = out.targetIds.filter((id): id is string => typeof id === "string" && validNodeIds.has(id));
+        }
+        if (Array.isArray(out.highlightEdgeIds)) {
+          out.highlightEdgeIds = out.highlightEdgeIds.filter(
+            (id): id is string => typeof id === "string" && validEdgeIds.has(id),
+          );
+        }
+        return out;
+      })
+      .filter((s): s is Record<string, unknown> => s !== null);
   }
   return doc;
 }
@@ -339,6 +519,7 @@ async function runJob(jobId: string): Promise<void> {
     selectedIds: payload.selectedIds,
     contextDocument: payload.contextDocument,
     attachments: payload.attachments,
+    projectContext: payload.projectContext,
   };
 
   setStage(internal, "probing_model", "running");

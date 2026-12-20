@@ -14,6 +14,7 @@ import { ollamaRouter } from "./routes/ollama.js";
 import { generationRouter } from "./routes/generation.js";
 import { attachmentsRouter } from "./routes/attachments.js";
 import { exportRouter } from "./routes/export.js";
+import { techStackRouter } from "./routes/techStack.js";
 import { backupRouter } from "./routes/backup.js";
 import { templatesRouter } from "./routes/templates.js";
 import { DiagramNotFoundError, runMigrations } from "./db/index.js";
@@ -85,6 +86,7 @@ for (const router of [
   generationRouter,
   attachmentsRouter,
   exportRouter,
+  techStackRouter,
   backupRouter,
   templatesRouter,
 ]) {

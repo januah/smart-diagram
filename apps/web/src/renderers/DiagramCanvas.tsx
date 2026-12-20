@@ -20,6 +20,7 @@ import {
   ConnectionMode,
   MiniMap,
   NodeResizer,
+  getNodesBounds,
   useReactFlow,
   useUpdateNodeInternals,
   MarkerType,
@@ -37,11 +38,13 @@ import {
 import '@xyflow/react/dist/style.css';
 import {
   computeSiblingPortOffsets,
+  findIcon,
   readCardinality,
   readElementType,
   readFields,
   readGatewayDirection,
   readSequenceKind,
+  resolveNodeIcon,
   routeOrthogonalConnection,
   type Box2D,
   type Cardinality,
@@ -384,8 +387,9 @@ function LinkBadge({
 
 function ServiceCardNode({ data }: NodeProps) {
   const d = data as unknown as LeafData;
-  const role = semanticCardStyle(d.kind, d.label);
-  const resolvedIcon = d.icon ?? role.defaultIcon;
+  const role = semanticCardStyle(d.kind, d.label, d.subtitle);
+  const resolvedIcon = resolveNodeIcon(d.icon, d.kind, d.label, d.subtitle) ?? role.defaultIcon;
+  const isBrandIcon = Boolean(findIcon(resolvedIcon)?.svgContent);
   const borderColor = d.selected ? TOKEN.selected : role.border;
   const style: CSSProperties = {
     width: '100%',
@@ -422,17 +426,20 @@ function ServiceCardNode({ data }: NodeProps) {
         <NodeHandles selected={d.selected} />
         <div
           style={{
-            width: 24,
-            height: 24,
+            width: isBrandIcon ? 28 : 24,
+            height: isBrandIcon ? 28 : 24,
             borderRadius: 6,
-            background: role.iconBg,
+            background: isBrandIcon ? '#FFFFFF' : role.iconBg,
+            border: isBrandIcon ? '1px solid rgba(15, 23, 42, 0.08)' : undefined,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0,
+            padding: isBrandIcon ? 2 : 0,
+            boxSizing: 'border-box',
           }}
         >
-          <IconGlyph iconId={resolvedIcon} size={14} color={role.iconColor} />
+          <IconGlyph iconId={resolvedIcon} size={isBrandIcon ? 20 : 14} color={role.iconColor} />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, gap: 1 }}>
           {d.isEditing && d.id && d.onCommitLabel && d.onCancelEdit ? (
@@ -596,8 +603,9 @@ export function GroupFrameNode({ data }: NodeProps) {
 
 function SequenceParticipantNode({ data }: NodeProps) {
   const d = data as unknown as LeafData;
-  const role = semanticCardStyle(d.kind, d.label);
-  const resolvedIcon = d.icon ?? role.defaultIcon;
+  const role = semanticCardStyle(d.kind, d.label, d.subtitle);
+  const resolvedIcon = resolveNodeIcon(d.icon, d.kind, d.label, d.subtitle) ?? role.defaultIcon;
+  const isBrandIcon = Boolean(findIcon(resolvedIcon)?.svgContent);
   const cardStyle: CSSProperties = {
     pointerEvents: 'auto',
     height: SEQ_HEADER_H,
@@ -634,7 +642,7 @@ function SequenceParticipantNode({ data }: NodeProps) {
       >
         <div style={cardStyle} title={d.label}>
           <NodeHandles selected={d.selected} />
-          <IconGlyph iconId={resolvedIcon} size={14} color={role.iconColor} />
+          <IconGlyph iconId={resolvedIcon} size={isBrandIcon ? 18 : 14} color={role.iconColor} />
           <div style={{ minWidth: 0 }}>
             {d.isEditing && d.id && d.onCommitLabel && d.onCancelEdit ? (
               <InlineLabelEditor
@@ -1182,7 +1190,8 @@ function CanvasInner({
   className,
 }: DiagramCanvasProps) {
   const { nodes, groups, edges } = layout;
-  const { fitView, zoomTo, setCenter, getNodes, getZoom } = useReactFlow();
+  const { zoomTo, setCenter, getNodes, setViewport } = useReactFlow();
+  const containerRef = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const canvasBg = isDark ? '#111318' : TOKEN.canvasBg;
@@ -1765,6 +1774,76 @@ function CanvasInner({
     [onReconnectEdge, readOnly],
   );
 
+  const fitCanvasView = useCallback(() => {
+    const el = containerRef.current;
+    const containerW = el?.clientWidth ?? 900;
+    const containerH = el?.clientHeight ?? 640;
+
+    // Prefer measured React Flow bounds; fall back to layout boxes on first frame.
+    let bx = Infinity;
+    let by = Infinity;
+    let bx2 = -Infinity;
+    let by2 = -Infinity;
+    const rfNodes = getNodes();
+    if (rfNodes.length > 0) {
+      const b = getNodesBounds(rfNodes);
+      if (b.width > 0 && b.height > 0 && Number.isFinite(b.x) && Number.isFinite(b.y)) {
+        bx = b.x;
+        by = b.y;
+        bx2 = b.x + b.width;
+        by2 = b.y + b.height;
+      }
+    }
+    if (!Number.isFinite(bx)) {
+      const groupById = new Map(groups.map((g) => [g.id, g]));
+      const absOffset = (parentId?: string) => {
+        let ox = 0;
+        let oy = 0;
+        let cursor = parentId;
+        const seen = new Set<string>();
+        while (cursor && !seen.has(cursor)) {
+          seen.add(cursor);
+          const g = groupById.get(cursor);
+          if (!g) break;
+          ox += g.x;
+          oy += g.y;
+          cursor = g.parentId;
+        }
+        return { ox, oy };
+      };
+      for (const g of groups) {
+        const { ox, oy } = absOffset(g.parentId);
+        bx = Math.min(bx, ox + g.x);
+        by = Math.min(by, oy + g.y);
+        bx2 = Math.max(bx2, ox + g.x + g.width);
+        by2 = Math.max(by2, oy + g.y + g.height);
+      }
+      for (const n of nodes) {
+        const { ox, oy } = absOffset(n.parentId);
+        bx = Math.min(bx, ox + n.x);
+        by = Math.min(by, oy + n.y);
+        bx2 = Math.max(bx2, ox + n.x + n.width);
+        by2 = Math.max(by2, oy + n.y + n.height);
+      }
+    }
+    if (!Number.isFinite(bx)) return;
+
+    const boundsW = Math.max(bx2 - bx, 1);
+    const boundsH = Math.max(by2 - by, 1);
+    const leftInset = readOnly ? 24 : 74;
+    const rightInset = 24;
+    const topInset = isLayered ? 56 : 24;
+    const bottomInset = 56;
+    const availW = Math.max(120, containerW - leftInset - rightInset);
+    const availH = Math.max(120, containerH - topInset - bottomInset);
+    const nextZoom = Math.max(0.15, Math.min(1.0, availW / boundsW, availH / boundsH));
+    const x = leftInset + (availW - boundsW * nextZoom) / 2 - bx * nextZoom;
+    const y = topInset + (availH - boundsH * nextZoom) / 2 - by * nextZoom;
+
+    void setViewport({ x, y, zoom: nextZoom }, { duration: 0 });
+    onZoomChange?.(nextZoom);
+  }, [getNodes, groups, nodes, readOnly, isLayered, setViewport, onZoomChange]);
+
   // Force React Flow to measure handle bounds whenever a diagram or node set changes
   // (prevents sequence edges from skipping render on synchronous layout mount).
   // Only auto-fit when opening a diagram for the first time (not when adding/dragging nodes).
@@ -1781,7 +1860,7 @@ function CanvasInner({
       if (shouldFit) {
         raf2 = requestAnimationFrame(() => {
           fittedDiagramRef.current = activeDiagramId;
-          void fitView({ padding: 0.24, maxZoom: 1.0 }).then(() => onZoomChange?.(getZoom()));
+          fitCanvasView();
         });
       }
     });
@@ -1789,7 +1868,7 @@ function CanvasInner({
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
     };
-  }, [activeDiagramId, nodeIdsKey, updateNodeInternals, fitView, getZoom, onZoomChange]);
+  }, [activeDiagramId, nodeIdsKey, updateNodeInternals, fitCanvasView]);
 
   useEffect(() => {
     const onZoom = (event: Event) => {
@@ -1799,7 +1878,7 @@ function CanvasInner({
       void zoomTo(clamped).then(() => onZoomChange?.(clamped));
     };
     const onFit = () => {
-      void fitView({ padding: 0.24, maxZoom: 1.0 }).then(() => onZoomChange?.(getZoom()));
+      fitCanvasView();
     };
     window.addEventListener('sd-canvas-zoom', onZoom);
     window.addEventListener('sd-canvas-fit', onFit);
@@ -1807,7 +1886,7 @@ function CanvasInner({
       window.removeEventListener('sd-canvas-zoom', onZoom);
       window.removeEventListener('sd-canvas-fit', onFit);
     };
-  }, [fitView, zoomTo, getZoom, onZoomChange]);
+  }, [fitCanvasView, zoomTo, onZoomChange]);
 
   // Parent-offset-aware playback scene framing (UX-24).
   const lastPlaybackSeq = useRef<number>(-1);
@@ -1882,6 +1961,7 @@ function CanvasInner({
 
   return (
     <div
+      ref={containerRef}
       className={`${className ?? ''}${playback?.reducedMotion ? ' sd-reduced-motion' : ''}`}
       style={{ width: '100%', height: '100%', background: canvasBg, position: 'relative' }}
     >
@@ -1924,8 +2004,6 @@ function CanvasInner({
         zoomOnPinch
         minZoom={0.15}
         maxZoom={2.5}
-        fitView
-        fitViewOptions={{ padding: 0.22, minZoom: 0.15 }}
         proOptions={{ hideAttribution: true }}
         className={readOnly || effectiveMode === 'pan' ? 'sd-mode-pan' : 'sd-mode-select'}
         style={{ background: canvasBg }}
@@ -2060,7 +2138,7 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
   const viewToggle = isLayered ? (
     <div
       data-testid="layered-view-toggle"
-      className="lg-pill lg-segmented absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-0.5 rounded-full p-0.5"
+      className="lg-pill lg-segmented absolute top-3 right-3 z-30 inline-flex items-center gap-0.5 rounded-full p-0.5"
     >
       <button
         type="button"

@@ -84,7 +84,7 @@ function ErrorRecoveryScreen({
           Retry
         </button>
         <Link
-          to="/"
+          to="/dashboard"
           className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 text-sm"
         >
           Dashboard

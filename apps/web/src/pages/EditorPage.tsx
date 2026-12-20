@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Database,
+  FileSpreadsheet,
   Globe,
   Grid3x3,
   Hand,
@@ -36,6 +37,7 @@ import { GraphTools } from '../editor/GraphTools';
 import { ExportMenu } from '../editor/ExportMenu';
 import { GeneratePanel } from '../editor/GeneratePanel';
 import { ImportMermaidDialog } from '../editor/ImportMermaidDialog';
+import { TechStackModal } from '../editor/TechStackModal';
 import { InspectorPanel, type InspectorNode } from '../editor/InspectorPanel';
 import { JsonSourcePane } from '../editor/JsonSourcePane';
 import { PlaybackBar } from '../editor/PlaybackBar';
@@ -121,6 +123,7 @@ export function EditorPage() {
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [presenting, setPresenting] = useState(false);
   const [importOpen, setImportOpen] = useState(() => location.search === '?import');
+  const [techStackOpen, setTechStackOpen] = useState(false);
   const [jsonDirty, setJsonDirty] = useState(false);
   // UX-13: resizable left/right dock widths and single-drawer responsive behavior
   const [leftWidth, setLeftWidth] = useState(300);
@@ -880,7 +883,7 @@ export function EditorPage() {
                 Diagram <span className="font-mono">{id}</span> does not exist — it may have been deleted.
               </p>
               <Link
-                to="/"
+                to="/dashboard"
                 className="inline-block mt-4 text-sm px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
               >
                 Back to dashboard
@@ -904,6 +907,13 @@ export function EditorPage() {
         onClose={() => setImportOpen(false)}
         onApply={handleMermaidImport}
         onImportAsCopy={diagram && project ? handleMermaidImportAsCopy : undefined}
+      />
+      <TechStackModal
+        open={techStackOpen}
+        onClose={() => setTechStackOpen(false)}
+        diagramId={diagram?.id}
+        diagramName={diagram?.name ?? 'diagram'}
+        document={diagramDocument}
       />
       {/* Present mode: fullscreen canvas overlay (Esc or the exit button). */}
       {presenting && diagramDocument && (
@@ -954,7 +964,7 @@ export function EditorPage() {
       {/* Floating Liquid Glass Top Header Capsule (relative z-40 so Export menu renders above canvas controls) */}
       <header className="lg-pill relative z-40 rounded-2xl h-12 flex items-center px-3 gap-2 shrink-0">
         <Link
-          to="/"
+          to="/dashboard"
           className="w-8 h-8 rounded-xl bg-blue-50/80 hover:bg-blue-100/80 flex items-center justify-center text-blue-600 transition-colors shrink-0"
           title="Dashboard"
         >
@@ -962,7 +972,7 @@ export function EditorPage() {
         </Link>
         {/* AC-07: clickable drill-down breadcrumb trail */}
         <nav className="text-sm text-slate-600 flex items-center gap-1 min-w-0" aria-label="Diagram trail">
-          <Link to="/" className="hover:text-slate-900 truncate">
+          <Link to="/dashboard" className="hover:text-slate-900 truncate">
             {project?.name ?? 'Dashboard'}
           </Link>
           <span className="text-slate-300">/</span>
@@ -1093,6 +1103,19 @@ export function EditorPage() {
           {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-300" /> : <Moon className="w-4 h-4 text-slate-700" />}
         </button>
         <div className="w-px h-5 bg-slate-300/60 dark:bg-white/15 mx-0.5" />
+        <button
+          type="button"
+          data-testid="open-tech-stack-btn"
+          disabled={!diagramDocument}
+          onClick={(e) => {
+            triggerRipple(e);
+            setTechStackOpen(true);
+          }}
+          className="lg-pill lg-ripple-host text-xs font-medium px-3 py-1.5 rounded-full text-slate-700 dark:text-slate-100 hover:bg-white/85 dark:hover:bg-slate-800/80 flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed transition-all"
+          title={diagramDocument ? 'Open Tech Stack Summary & Excel export' : 'Create a diagram first'}
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Tech Stack
+        </button>
         {diagramDocument ? <ExportMenu
           getSvg={() => canvasSvg}
           filename={diagram?.name ?? 'diagram'}
@@ -1100,6 +1123,7 @@ export function EditorPage() {
           getDocument={() => diagramDocument}
           selectedGroupId={inspectorNode?.groupId}
           defaultView3d={layered3d}
+          onOpenTechStack={() => setTechStackOpen(true)}
         /> : <button disabled title="Create a diagram before exporting" className="text-xs px-3 py-1.5 rounded-full text-slate-400">Export</button>}
         <button
           onClick={(e) => {
@@ -1420,22 +1444,24 @@ export function EditorPage() {
             )}
 
             {isStreamingHere && (liveStream.kind === 'generate' || liveStream.nodes.length > 0 || liveStream.groups.length > 0) ? (
-              <StreamingCanvas
-                streamingElements={streamingElements}
-                streamingCursorPosition={streamingCursorPosition}
-                streamingIsComplete={false}
-                groups={liveStream.groups}
-                nodes={liveStream.nodes}
-                edges={liveStream.edges}
-                diagramType={liveStream.diagramType}
-                statusHint={liveStream.statusHint}
-                stage={liveStream.stage}
-                charCount={liveStream.charCount}
-                hudLabel={liveStream.kind === 'refine' ? 'Drawing changes…' : 'Drawing…'}
-                onCancel={liveStream.onCancel}
-                showGrid={showGrid}
-                className="w-full h-full"
-              />
+              <ErrorBoundary diagramName={diagram?.name}>
+                <StreamingCanvas
+                  streamingElements={streamingElements}
+                  streamingCursorPosition={streamingCursorPosition}
+                  streamingIsComplete={false}
+                  groups={liveStream.groups}
+                  nodes={liveStream.nodes}
+                  edges={liveStream.edges}
+                  diagramType={liveStream.diagramType}
+                  statusHint={liveStream.statusHint}
+                  stage={liveStream.stage}
+                  charCount={liveStream.charCount}
+                  hudLabel={liveStream.kind === 'refine' ? 'Drawing changes…' : 'Drawing…'}
+                  onCancel={liveStream.onCancel}
+                  showGrid={showGrid}
+                  className="w-full h-full"
+                />
+              </ErrorBoundary>
             ) : useElkCanvas && canvasDocument ? (
               <>
                 <ErrorBoundary

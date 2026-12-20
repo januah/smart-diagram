@@ -15,6 +15,7 @@ import {
   LAYERED_3D_PRESETS,
   buildLayered3DScene,
   findIcon,
+  resolveNodeIcon,
   type DiagramDocument,
   type Layered3DCamera,
   type Layered3DEdge,
@@ -55,6 +56,14 @@ function truncateText(value: string, maxChars: number): string {
   return value.length > maxChars ? `${value.slice(0, maxChars - 1)}…` : value;
 }
 
+function parseViewBoxSize(viewBox?: string): { vw: number; vh: number } {
+  if (!viewBox) return { vw: 24, vh: 24 };
+  const parts = viewBox.trim().split(/[\s,]+/).map(Number);
+  const vw = parts[2] && parts[2] > 0 ? parts[2] : 24;
+  const vh = parts[3] && parts[3] > 0 ? parts[3] : 24;
+  return { vw, vh };
+}
+
 function SvgIconGlyph({
   iconId,
   x,
@@ -70,6 +79,18 @@ function SvgIconGlyph({
 }) {
   const def = findIcon(iconId);
   if (!def) return null;
+  if (def.svgContent) {
+    const { vw, vh } = parseViewBoxSize(def.viewBox);
+    const scale = Math.min(size / vw, size / vh);
+    const tx = x + (size - vw * scale) / 2;
+    const ty = y + (size - vh * scale) / 2;
+    return (
+      <g
+        transform={`translate(${tx}, ${ty}) scale(${scale})`}
+        dangerouslySetInnerHTML={{ __html: def.svgContent }}
+      />
+    );
+  }
   const scale = size / 24;
   return (
     <g
@@ -380,8 +401,9 @@ export function Layered3DCanvas({
   const renderNode = (node: Layered3DNode) => {
     const selected = selectedNodeId === node.id;
     const dimmed = focusIds.size > 0 && !focusIds.has(node.id) && !selected;
-    const role = semanticCardStyle(node.kind, node.label);
-    const resolvedIcon = node.icon ?? role.defaultIcon;
+    const role = semanticCardStyle(node.kind, node.label, node.subtitle);
+    const resolvedIcon = resolveNodeIcon(node.icon, node.kind, node.label, node.subtitle) ?? role.defaultIcon;
+    const isBrandIcon = Boolean(findIcon(resolvedIcon)?.svgContent);
     const borderStroke = selected ? '#2563EB' : node.borderColor;
     const [a, b, c, d, e, f] = node.topMatrix;
     const hasSubtitle = Boolean(node.subtitle);
@@ -438,18 +460,20 @@ export function Layered3DCanvas({
         {/* Plane-aligned icon, label & subtitle */}
         <g transform={`matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`} pointerEvents="none">
           <rect
-            x={10}
-            y={node.depthSize / 2 - 12}
-            width={24}
-            height={24}
+            x={9}
+            y={node.depthSize / 2 - 13}
+            width={26}
+            height={26}
             rx={6}
-            fill={node.iconBg}
+            fill={isBrandIcon ? '#FFFFFF' : node.iconBg}
+            stroke={isBrandIcon ? 'rgba(15, 23, 42, 0.12)' : 'none'}
+            strokeWidth={isBrandIcon ? 0.8 : 0}
           />
           <SvgIconGlyph
             iconId={resolvedIcon}
-            x={15}
-            y={node.depthSize / 2 - 7}
-            size={14}
+            x={isBrandIcon ? 12 : 15}
+            y={isBrandIcon ? node.depthSize / 2 - 10 : node.depthSize / 2 - 7}
+            size={isBrandIcon ? 20 : 14}
             color={node.iconColor}
           />
           <text
@@ -692,11 +716,11 @@ export function Layered3DCanvas({
         />
       )}
 
-      {/* Floating 3D camera & explode HUD bar tucked cleanly beneath 2D/3D toggle */}
+      {/* Floating 3D camera & explode HUD bar aligned top-right beneath 2D/3D toggle */}
       <div
         data-hud="true"
         data-testid="layered-3d-controls"
-        className="lg-pill absolute top-[50px] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full px-3 py-1 text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
+        className="lg-pill absolute top-[52px] right-3 z-20 flex items-center gap-2 rounded-full px-3 py-1 text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="lg-segmented flex items-center gap-0.5 rounded-full p-0.5">

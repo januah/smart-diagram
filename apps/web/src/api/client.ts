@@ -31,14 +31,17 @@ import type {
   GenerationJob,
   GenerationJobDetail,
   OllamaModelDetail,
+  ProjectContextPayload,
   ProjectDetail,
   ProjectSummary,
   RestoreReport,
   RevisionSummary,
+  TechStackSummary,
 } from '@smart-diagram/shared';
 
 export type {
   ProjectSummary as Project,
+  ProjectContextPayload,
   DiagramSummary,
   RevisionSummary,
   GenerationJob,
@@ -47,6 +50,8 @@ export type {
   OllamaModelDetail,
   OllamaStatus,
   AppSettings,
+  TechStackRow,
+  TechStackSummary,
 } from '@smart-diagram/shared';
 // Backup types are imported as values above (so this module can use them) and
 // re-exported here for consumers.
@@ -60,12 +65,14 @@ export const API_BASE = '/api/v1';
 export interface CreateProjectRequest {
   name: string;
   description?: string;
+  contextNotes?: string;
 }
 
 /** PATCH /projects/:id body (PRD §7.1 projects table fields). */
 export interface UpdateProjectRequest {
   name?: string;
   description?: string;
+  contextNotes?: string;
   archived?: boolean;
 }
 
@@ -97,6 +104,7 @@ export interface GenerateRequest {
   diagramType?: string;
   model?: string;
   attachmentIds?: string[];
+  includeProjectContext?: boolean;
   options?: Record<string, unknown>;
 }
 
@@ -107,6 +115,7 @@ export interface RefineRequest {
   selectedIds?: string[];
   model?: string;
   attachmentIds?: string[];
+  includeProjectContext?: boolean;
   /** UX-11: include the current document so the model understands the context. */
   currentDocument?: DiagramDocument;
 }
@@ -244,6 +253,12 @@ export const createProject = (body: CreateProjectRequest): Promise<ProjectSummar
 
 /** GET /projects/:id — read project (detail shape carries diagrams). */
 export const getProject = (id: string): Promise<ProjectDetail> => request(`/projects/${id}`);
+
+/** GET /projects/:id/context — shared project brief + sibling diagram summaries. */
+export const getProjectContext = (projectId: string, excludeDiagramId?: string): Promise<ProjectContextPayload> => {
+  const qs = excludeDiagramId ? `?excludeDiagramId=${encodeURIComponent(excludeDiagramId)}` : '';
+  return request(`/projects/${encodeURIComponent(projectId)}/context${qs}`);
+};
 
 /** PATCH /projects/:id — update project. */
 export const updateProject = (id: string, body: UpdateProjectRequest): Promise<ProjectSummary> =>
@@ -513,6 +528,52 @@ export async function downloadJsonExport(
   const a = document.createElement('a');
   a.href = url;
   a.download = filename ?? `diagram-${diagramId}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// --- Tech Stack Summary (.xlsx) ---
+
+export interface TechStackRequest {
+  mode?: 'deterministic' | 'ai';
+  revisionId?: string;
+  document?: DiagramDocument;
+  model?: string;
+}
+
+export const generateTechStack = (
+  diagramId: string,
+  body: TechStackRequest,
+): Promise<TechStackSummary & { fallbackReason?: string }> =>
+  request(`/diagrams/${encodeURIComponent(diagramId)}/tech-stack`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+
+export async function downloadTechStackExcel(
+  diagramId: string,
+  body: TechStackRequest & { summary?: TechStackSummary },
+  filename?: string,
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/diagrams/${encodeURIComponent(diagramId)}/tech-stack/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let payload: unknown;
+    try {
+      payload = await res.json();
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, `POST /diagrams/${diagramId}/tech-stack/export failed: ${res.status}`, payload);
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename ?? `diagram-${diagramId}-tech-stack.xlsx`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

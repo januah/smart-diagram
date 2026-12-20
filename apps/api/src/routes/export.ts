@@ -216,12 +216,12 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
       return;
     }
 
-    const scale = typeof body.scale === "number" && SCALES.has(body.scale) ? body.scale : 2;
+    const scale = typeof body.scale === "number" && SCALES.has(body.scale) ? body.scale : 3;
     const png = svgToPng(svg, { scale });
 
     if (format === "png") {
       res.setHeader("content-type", "image/png");
-      res.setHeader("content-disposition", `attachment; filename="${baseName}@${scale}x.png"`);
+      res.setHeader("content-disposition", `attachment; filename="${baseName}.png"`);
       res.send(png);
       return;
     }

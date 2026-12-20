@@ -25,12 +25,14 @@ import {
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type {
-  DiagramDocument,
-  DiagramType,
-  DocumentEdge,
-  DocumentGroup,
-  DocumentNode,
+import {
+  findIcon,
+  resolveNodeIcon,
+  type DiagramDocument,
+  type DiagramType,
+  type DocumentEdge,
+  type DocumentGroup,
+  type DocumentNode,
 } from '@smart-diagram/shared';
 import type { StreamingElement } from '../utils/streamingParser';
 import { IconGlyph } from '../components/IconGlyph';
@@ -103,8 +105,9 @@ interface StreamingNodeData {
 
 function StreamingCardNode({ data }: NodeProps) {
   const d = data as unknown as StreamingNodeData;
-  const role = semanticCardStyle(d.kind, d.label);
-  const resolvedIcon = d.icon ?? role.defaultIcon;
+  const role = semanticCardStyle(d.kind, d.label, d.subtitle);
+  const resolvedIcon = resolveNodeIcon(d.icon, d.kind, d.label, d.subtitle) ?? role.defaultIcon;
+  const isBrandIcon = Boolean(findIcon(resolvedIcon)?.svgContent);
   const wrapper: CSSProperties = {
     width: '100%',
     height: '100%',
@@ -131,17 +134,20 @@ function StreamingCardNode({ data }: NodeProps) {
     <div style={wrapper} data-streaming-node={d.label}>
       <div
         style={{
-          width: 24,
-          height: 24,
+          width: isBrandIcon ? 28 : 24,
+          height: isBrandIcon ? 28 : 24,
           borderRadius: 6,
-          background: role.iconBg,
+          background: isBrandIcon ? '#FFFFFF' : role.iconBg,
+          border: isBrandIcon ? '1px solid rgba(15, 23, 42, 0.08)' : undefined,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           flexShrink: 0,
+          padding: isBrandIcon ? 2 : 0,
+          boxSizing: 'border-box',
         }}
       >
-        <IconGlyph iconId={resolvedIcon} size={14} color={role.iconColor} />
+        <IconGlyph iconId={resolvedIcon} size={isBrandIcon ? 20 : 14} color={role.iconColor} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1, gap: 1 }}>
         <div
@@ -405,9 +411,23 @@ function StreamingCanvasInner({
     const groupIds = new Set(groups.map((g) => g.id));
     const nodeIds = new Set(nodes.map((n) => n.id));
     const isSeq = diagramType === 'sequence';
+    const rawParentMap = new Map(groups.map((g) => [g.id, g.parentId]));
+    const createsCycle = (id: string, candidateParent: string | undefined): boolean => {
+      let cursor = candidateParent;
+      const seen = new Set<string>([id]);
+      while (cursor) {
+        if (seen.has(cursor)) return true;
+        seen.add(cursor);
+        cursor = rawParentMap.get(cursor);
+      }
+      return false;
+    };
     const safeGroups = groups.map((g) => ({
       ...g,
-      parentId: !isSeq && g.parentId && groupIds.has(g.parentId) && g.parentId !== g.id ? g.parentId : undefined,
+      parentId:
+        !isSeq && g.parentId && groupIds.has(g.parentId) && !createsCycle(g.id, g.parentId)
+          ? g.parentId
+          : undefined,
     }));
     const safeNodes = nodes.map((n) => ({
       ...n,
@@ -448,7 +468,7 @@ function StreamingCanvasInner({
   const rfNodes = useMemo<Node[]>(() => {
     const docNodeById = new Map(nodes.map((n) => [n.id, n]));
     const docGroupById = new Map(groups.map((g) => [g.id, g]));
-    const groupNodes: Node[] = activeLayout.groups
+    const rawGroupNodes: Node[] = activeLayout.groups
       .filter((g) => docGroupById.has(g.id))
       .map((g) => {
         const docGroup = docGroupById.get(g.id)!;
@@ -472,6 +492,18 @@ function StreamingCanvasInner({
           },
         };
       });
+    // Topologically order parent group frames strictly before children for React Flow.
+    const groupDepth = (id: string, byId: Map<string, Node>, seen = new Set<string>()): number => {
+      if (seen.has(id)) return 0;
+      seen.add(id);
+      const pid = byId.get(id)?.parentId;
+      if (!pid || !byId.has(pid)) return 0;
+      return 1 + groupDepth(pid, byId, seen);
+    };
+    const groupNodeById = new Map(rawGroupNodes.map((n) => [n.id, n]));
+    const groupNodes = [...rawGroupNodes].sort(
+      (a, b) => groupDepth(a.id, groupNodeById) - groupDepth(b.id, groupNodeById),
+    );
 
     const positionedIds = new Set(activeLayout.nodes.map((n) => n.id));
     const leafNodes: Node[] = activeLayout.nodes

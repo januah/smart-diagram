@@ -13,13 +13,20 @@
  */
 
 import { Router, type Request, type Response, type RequestHandler } from "express";
-import { DIAGRAM_TYPES, detectDiagramType, type DiagramDocument, type PromptAttachment } from "@smart-diagram/shared";
+import {
+  DIAGRAM_TYPES,
+  detectDiagramType,
+  hasMeaningfulProjectContext,
+  type DiagramDocument,
+  type PromptAttachment,
+} from "@smart-diagram/shared";
 import { validateDocument } from "../validation.js";
 import { cancelJob, enqueueJob, getJob, getJobStreamedText, onJobEvent, onStreamReset, onTextChunk } from "../ollama/jobs.js";
 import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
 
 import { getDiagram } from "../db/diagramsRepo.js";
+import { loadProjectContext } from "../db/projectContext.js";
 import { getRevisionById } from "../db/revisionsRepo.js";
 import { readFile } from "node:fs/promises";
 import { getAttachment, getAttachmentStorageKey } from "../storage/attachmentsStore.js";
@@ -127,7 +134,13 @@ async function resolveAttachments(
 // --- POST /api/diagrams/:id/generate -------------------------------------
 async function handleGenerate(req: Request, res: Response): Promise<void> {
   const diagramId = req.params.id!;
-  const body = (req.body ?? {}) as { prompt?: unknown; diagramType?: unknown; model?: unknown; attachmentIds?: unknown };
+  const body = (req.body ?? {}) as {
+    prompt?: unknown;
+    diagramType?: unknown;
+    model?: unknown;
+    attachmentIds?: unknown;
+    includeProjectContext?: unknown;
+  };
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (prompt === "") {
     err(res, 400, "invalid_request", "prompt is required");
@@ -137,12 +150,16 @@ async function handleGenerate(req: Request, res: Response): Promise<void> {
   const diagramType = isDiagramType(body.diagramType) ? body.diagramType : detectDiagramType(prompt);
   const model = typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : undefined;
   const attachmentIds = normalizeAttachmentIds(body.attachmentIds);
+  const includeProjectContext = body.includeProjectContext !== false;
 
   const diagram = await getDiagram(diagramId);
   const ctx = await resolveAttachments(diagram!.projectId, attachmentIds);
   if (!ctx.ok) {
     return err(res, 422, "invalid_context", "Check file selection and reduce the combined text size.");
   }
+  const projectContext = includeProjectContext
+    ? await loadProjectContext(diagram!.projectId, diagramId)
+    : undefined;
   const job = enqueueJob({
     diagramId,
     kind: "generate",
@@ -150,6 +167,7 @@ async function handleGenerate(req: Request, res: Response): Promise<void> {
     diagramType,
     model,
     ...(attachmentIds.length > 0 ? { attachmentIds, attachments: ctx.files } : {}),
+    ...(hasMeaningfulProjectContext(projectContext) ? { projectContext } : {}),
   });
   res.status(202).json(job);
 }
@@ -164,6 +182,7 @@ async function handleRefine(req: Request, res: Response): Promise<void> {
     model?: unknown;
     prompt?: unknown;
     attachmentIds?: unknown;
+    includeProjectContext?: unknown;
   };
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   if (instruction === "") {
@@ -178,6 +197,7 @@ async function handleRefine(req: Request, res: Response): Promise<void> {
     : undefined;
   const model = typeof body.model === "string" && body.model.trim() !== "" ? body.model.trim() : undefined;
   const attachmentIds = normalizeAttachmentIds(body.attachmentIds);
+  const includeProjectContext = body.includeProjectContext !== false;
 
   const target = await getDiagram(diagramId);
   if (baseRevisionId && baseRevisionId !== target?.latestRevisionId) {
@@ -187,6 +207,9 @@ async function handleRefine(req: Request, res: Response): Promise<void> {
   if (!ctx.ok) {
     return err(res, 422, "invalid_context", "Check file selection and reduce the combined text size.");
   }
+  const projectContext = includeProjectContext
+    ? await loadProjectContext(target!.projectId, diagramId)
+    : undefined;
   const base = target?.latestRevisionId ? await getRevisionById(target.latestRevisionId) : undefined;
   const job = enqueueJob({
     diagramId,
@@ -198,6 +221,7 @@ async function handleRefine(req: Request, res: Response): Promise<void> {
     selectedIds,
     model,
     ...(attachmentIds.length > 0 ? { attachmentIds, attachments: ctx.files } : {}),
+    ...(hasMeaningfulProjectContext(projectContext) ? { projectContext } : {}),
   });
   res.status(202).json(job);
 }

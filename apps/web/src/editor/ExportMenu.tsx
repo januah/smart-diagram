@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FileImage, FileJson, FileText, Image, PenTool } from 'lucide-react';
+import { ChevronDown, FileImage, FileJson, FileSpreadsheet, FileText, Image, PenTool } from 'lucide-react';
 import {
   documentToExcalidraw,
   documentToMermaid,
@@ -23,6 +23,8 @@ interface ExportMenuProps {
   selectedGroupId?: string;
   /** Initial state for the 3D isometric export option (layered diagrams only). */
   defaultView3d?: boolean;
+  /** Optional callback to open the editable Tech Stack Summary modal. */
+  onOpenTechStack?: () => void;
 }
 
 function sanitizePart(value: string): string {
@@ -34,7 +36,7 @@ function sanitizePart(value: string): string {
  * Supports SVG, PNG (1x/2x/3x), PDF, JSON, Excalidraw (.excalidraw), and Mermaid (.mmd)
  * with scope (full diagram vs group), revision selector, and legend toggle.
  */
-export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedGroupId, defaultView3d }: ExportMenuProps) {
+export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedGroupId, defaultView3d, onOpenTechStack }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +129,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
       clientFn();
       return;
     }
-    const suffix = format === 'png' ? `@${scale}x` : '';
+    const suffix = '';
     await api.downloadExport(
       diagramId,
       { format, scale, ...exportOptions() },
@@ -190,12 +192,29 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  const exportTechStackExcel = async (): Promise<void> => {
+    if (!diagramId) {
+      if (onOpenTechStack) {
+        onOpenTechStack();
+        return;
+      }
+      throw new Error('Save the diagram first to export a Tech Stack workbook.');
+    }
+    const live = getDocument?.() ?? undefined;
+    await api.downloadTechStackExcel(
+      diagramId,
+      {
+        ...(revisionId ? { revisionId } : { document: live }),
+      },
+      buildDownloadName('xlsx', '-tech-stack'),
+    );
+  };
+
   const items: { label: string; icon: typeof FileImage; action: () => void | Promise<void> }[] = [
     { label: 'SVG (vector)', icon: FileText, action: () => exportVia('svg', 1, () => exportSvg(getSvg()!, filename)) },
-    { label: 'PNG · 1x', icon: Image, action: () => exportVia('png', 1, () => exportPng(getSvg()!, filename, 1)) },
-    { label: 'PNG · 2x', icon: Image, action: () => exportVia('png', 2, () => exportPng(getSvg()!, filename, 2)) },
-    { label: 'PNG · 3x', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
-    { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 2, () => exportPdf(getSvg()!, filename)) },
+    { label: 'PNG (high-res)', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
+    { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 3, () => exportPdf(getSvg()!, filename)) },
+    { label: 'Tech Stack (.xlsx)', icon: FileSpreadsheet, action: exportTechStackExcel },
     { label: 'JSON (.json)', icon: FileJson, action: exportJson },
     { label: 'Excalidraw (.excalidraw)', icon: PenTool, action: exportExcalidraw },
     { label: 'Mermaid (.mmd)', icon: FileText, action: exportMermaid },

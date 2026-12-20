@@ -11,6 +11,7 @@ import { diagramsRouter, projectDiagramsRouter } from "../../apps/api/src/routes
 import { revisionsRouter } from "../../apps/api/src/routes/revisions.js";
 import { attachmentsRouter } from "../../apps/api/src/routes/attachments.js";
 import { exportRouter } from "../../apps/api/src/routes/export.js";
+import { techStackRouter } from "../../apps/api/src/routes/techStack.js";
 import { backupRouter } from "../../apps/api/src/routes/backup.js";
 import { generationRouter } from "../../apps/api/src/routes/generation.js";
 import { ollamaRouter } from "../../apps/api/src/routes/ollama.js";
@@ -71,6 +72,7 @@ export function createTestApp(): express.Express {
   app.use(asyncRouter(ollamaRouter));
   app.use(asyncRouter(attachmentsRouter));
   app.use(asyncRouter(exportRouter));
+  app.use(asyncRouter(techStackRouter));
   app.use(asyncRouter(backupRouter));
   app.use(asyncRouter(templatesRouter));
 

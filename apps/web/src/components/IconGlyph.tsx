@@ -1,7 +1,9 @@
 /**
- * Renders an FR-15 library icon by id as inline SVG (original generic
- * artwork — see packages/shared templates.ts). Unknown ids render nothing so
- * a stale icon reference never breaks a canvas.
+ * Renders an FR-15 library icon by id as inline SVG:
+ * - Authentic locally bundled multi-color brand logos (`svgContent`) for AWS,
+ *   Azure, GCP / Google APIs, and popular infrastructure tools.
+ * - Original monochrome generic stroke icons (`path`) otherwise.
+ * Unknown ids render nothing so a stale icon reference never breaks a canvas.
  */
 import { findIcon } from '@smart-diagram/shared';
 
@@ -18,6 +20,21 @@ export function IconGlyph({
 }) {
   const def = findIcon(iconId);
   if (!def) return null;
+  if (def.svgContent) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox={def.viewBox ?? '0 0 24 24'}
+        preserveAspectRatio="xMidYMid meet"
+        className={className}
+        data-icon-id={def.id}
+        data-brand-icon="true"
+        aria-hidden="true"
+        dangerouslySetInnerHTML={{ __html: def.svgContent }}
+      />
+    );
+  }
   return (
     <svg
       width={size}

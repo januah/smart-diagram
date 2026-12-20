@@ -57,6 +57,7 @@ function ProjectCard({
   onRename,
   onDelete,
   onAddDiagram,
+  onEditContext,
   onDuplicate,
   onArchive,
 }: {
@@ -69,6 +70,7 @@ function ProjectCard({
   onRename: (project: Project) => void;
   onDelete: (project: Project) => void;
   onAddDiagram: (project: Project) => void;
+  onEditContext: (project: Project) => void;
   onDuplicate: (project: Project) => void;
   onArchive: (project: Project) => void;
 }) {
@@ -91,6 +93,11 @@ function ProjectCard({
               <span className="text-[11px] font-medium text-slate-600 bg-white/70 border border-slate-200/80 rounded-full px-2 py-0.5">
                 {diagrams.length} diagram{diagrams.length === 1 ? '' : 's'}
               </span>
+              {project.contextNotes && (
+                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50/90 border border-emerald-200/80 rounded-full px-2 py-0.5">
+                  Context brief
+                </span>
+              )}
             </div>
             {project.description && <p className="text-sm text-slate-600 mt-0.5 line-clamp-2">{project.description}</p>}
             <p className="text-xs text-slate-500 mt-1.5">{formatUpdated(project.updatedAt)}</p>
@@ -126,6 +133,14 @@ function ProjectCard({
           className="px-2.5 py-1 rounded-full bg-blue-50/80 text-blue-700 font-medium hover:bg-blue-100/80 transition"
         >
           Add diagram
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onEditContext(project)}
+          className="px-2.5 py-1 rounded-full lg-btn-ghost text-slate-700 disabled:opacity-50"
+        >
+          Project context
         </button>
         <button
           type="button"
@@ -174,6 +189,7 @@ export function DashboardPage() {
     models, connection, refresh,
     load,
     createProject,
+    updateProject,
     renameProject,
     deleteProject,
     createDiagram,
@@ -295,6 +311,12 @@ export function DashboardPage() {
     template?: string;
     name: string;
     diagramType: string;
+    contextNotes?: string;
+  } | null>(null);
+  const [contextEditor, setContextEditor] = useState<{
+    project: Project;
+    description: string;
+    contextNotes: string;
   } | null>(null);
   const [target, setTarget] = useState('');
   const openCreate = (mode: string, name = '', template?: string, diagramType = 'architecture') => {
@@ -395,7 +417,15 @@ export function DashboardPage() {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
           void runAction(async ()=>{
-            const projectId = target || (await createProject(String(data.get('project')).trim())).id;
+            const projectId =
+              target ||
+              (
+                await createProject(
+                  String(data.get('project')).trim(),
+                  undefined,
+                  String(data.get('contextNotes') ?? '').trim() || undefined,
+                )
+              ).id;
             setTarget(projectId);
             if(creation.mode==='Project'){setCreation(null);return;}
             const name=creation.name.trim();
@@ -410,7 +440,19 @@ export function DashboardPage() {
           {creation.mode!=='Project' && <label className="block text-xs font-medium text-slate-700">Project<select value={target} onChange={e=>setTarget(e.target.value)} className="lg-input block w-full p-2 mt-1 rounded-xl text-sm">
             {projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}<option value="">Create a project…</option>
           </select></label>}
-          {!target && <label className="block text-xs font-medium text-slate-700">Project name<input required pattern=".*\S.*" name="project" className="lg-input block w-full rounded-xl mt-1 p-2 text-sm"/></label>}
+          {!target && (
+            <>
+              <label className="block text-xs font-medium text-slate-700">Project name<input required pattern=".*\S.*" name="project" className="lg-input block w-full rounded-xl mt-1 p-2 text-sm"/></label>
+              <label className="block text-xs font-medium text-slate-700">Project context / constraints (optional)
+                <textarea
+                  name="contextNotes"
+                  rows={3}
+                  placeholder="Shared stack, cloud region, naming conventions, compliance rules…"
+                  className="lg-input block w-full rounded-xl mt-1 p-2 text-xs resize-y"
+                />
+              </label>
+            </>
+          )}
           {creation.mode!=='Project' && <>
             <label className="block text-xs font-medium text-slate-700">Diagram name<input required pattern=".*\S.*" className="lg-input block w-full rounded-xl mt-1 p-2 text-sm" value={creation.name} onChange={e=>setCreation({...creation,name:e.target.value})}/></label>
             {!creation.template && (
@@ -436,6 +478,67 @@ export function DashboardPage() {
           <div className="flex justify-end gap-2 pt-2"><button type="button" disabled={busy} onClick={()=>setCreation(null)} className="px-4 py-2 rounded-full text-xs font-medium lg-btn-ghost text-slate-600">Cancel</button><button disabled={busy} className="lg-btn-primary px-5 py-2 rounded-full text-xs">{busy?'Creating…':'Create'}</button></div>
         </form>
       </dialog>}
+      {contextEditor && (
+        <dialog
+          aria-labelledby="project-context-title"
+          ref={(d) => { if (d && !d.open) d.showModal(); }}
+          onCancel={(e) => { if (busy) e.preventDefault(); else setContextEditor(null); }}
+          className="lg-surface m-auto w-[32rem] rounded-2xl p-6 backdrop:bg-slate-900/25 backdrop:backdrop-blur-sm"
+        >
+          <form
+            className="space-y-4 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runAction(async () => {
+                await updateProject(contextEditor.project.id, {
+                  description: contextEditor.description,
+                  contextNotes: contextEditor.contextNotes,
+                });
+                setContextEditor(null);
+                showToast({ title: 'Project context updated', tone: 'success', durationMs: 2400 });
+              });
+            }}
+          >
+            <h2 id="project-context-title" className="font-semibold text-lg text-slate-900">
+              Project context — {contextEditor.project.name}
+            </h2>
+            <p className="text-xs text-slate-600">
+              This brief and summaries of sibling diagrams are automatically included when generating or refining any diagram in this project.
+            </p>
+            <label className="block text-xs font-medium text-slate-700">
+              Description
+              <input
+                value={contextEditor.description}
+                onChange={(e) => setContextEditor({ ...contextEditor, description: e.target.value })}
+                className="lg-input block w-full rounded-xl mt-1 p-2 text-sm"
+              />
+            </label>
+            <label className="block text-xs font-medium text-slate-700">
+              Shared AI brief &amp; constraints
+              <textarea
+                rows={5}
+                value={contextEditor.contextNotes}
+                onChange={(e) => setContextEditor({ ...contextEditor, contextNotes: e.target.value })}
+                placeholder="Cloud provider & region, core stack, compliance rules, naming conventions…"
+                className="lg-input block w-full rounded-xl mt-1 p-2 text-xs resize-y"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setContextEditor(null)}
+                className="px-4 py-2 rounded-full text-xs font-medium lg-btn-ghost text-slate-600"
+              >
+                Cancel
+              </button>
+              <button disabled={busy} className="lg-btn-primary px-5 py-2 rounded-full text-xs">
+                {busy ? 'Saving…' : 'Save context'}
+              </button>
+            </div>
+          </form>
+        </dialog>
+      )}
       {load.error && <button className="mb-3 px-3 py-1.5 rounded-full lg-pill text-xs font-medium" onClick={()=>void refresh()}>Retry loading projects</button>}
       {(load.error || actionError) && (
         <div className="mb-4 text-sm text-red-700 bg-red-50/90 border border-red-200 rounded-2xl px-4 py-2.5 lg-shake">
@@ -498,6 +601,13 @@ export function DashboardPage() {
                 onRename={handleRenameProject}
                 onDelete={handleDeleteProject}
                 onAddDiagram={(proj) => { openCreate('Generate'); setTarget(proj.id); }}
+                onEditContext={(proj) =>
+                  setContextEditor({
+                    project: proj,
+                    description: proj.description ?? '',
+                    contextNotes: proj.contextNotes ?? '',
+                  })
+                }
                 onDuplicate={(proj) => void runAction(async () => {
                   const copy = await api.createProject({ name: proj.name + ' copy', description: proj.description });
                   for (const d of live.filter(d => d.projectId === proj.id)) await duplicate(d, copy, d.name);

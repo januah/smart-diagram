@@ -207,13 +207,23 @@ export function parseStreamingText(rawBuffer: string): StreamingState {
     }
   }
 
+  const coerceStreamingNode = (raw: Record<string, unknown>): DocumentNode => {
+    const out: Record<string, unknown> = { ...raw };
+    for (const key of ['subtitle', 'icon', 'color', 'shape', 'kind', 'groupId', 'notes'] as const) {
+      if (out[key] !== undefined && typeof out[key] !== 'string') {
+        delete out[key];
+      }
+    }
+    return out as unknown as DocumentNode;
+  };
+
   const nodes: DocumentNode[] = [];
   const seenNodes = new Set<string>();
   const nodeElements: StreamingElement[] = [];
   for (const { obj, position } of extractRawArrayObjects(buffer, 'nodes')) {
     if (typeof obj.id === 'string' && typeof obj.label === 'string' && !seenNodes.has(obj.id)) {
       seenNodes.add(obj.id);
-      const node = obj as unknown as DocumentNode;
+      const node = coerceStreamingNode(obj);
       nodes.push(node);
       nodeElements.push({ type: 'node', content: node, position, isComplete: true });
     }

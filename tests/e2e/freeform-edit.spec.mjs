@@ -48,7 +48,7 @@ async function run() {
 
   /* ---------- 1. Dashboard screenshot ---------- */
   console.log("Dashboard Liquid Glass shell");
-  await page.goto(`${WEB}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('a[href^="/diagrams/"]', { timeout: 20_000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: "tests/e2e/screenshots/dashboard.png" });

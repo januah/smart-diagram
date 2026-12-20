@@ -51,7 +51,7 @@ try {
   const btn=name=>p.getByRole('button',{name,exact:true});
   const source=p.getByLabel('Diagram JSON source');
   const doc=async()=>JSON.parse(await source.inputValue());
-  await p.goto(web.resolvedUrls.local[0]);
+  await p.goto(new URL('/dashboard', web.resolvedUrls.local[0]).toString());
   await btn('New diagram').click();
   await p.getByLabel('Project name').fill('Checkout');
   await p.getByLabel('Diagram name').fill('Orders');
