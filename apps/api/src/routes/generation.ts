@@ -13,7 +13,7 @@
  */
 
 import { Router, type Request, type Response, type RequestHandler } from "express";
-import { detectDiagramType, type DiagramDocument, type PromptAttachment } from "@smart-diagram/shared";
+import { DIAGRAM_TYPES, detectDiagramType, type DiagramDocument, type PromptAttachment } from "@smart-diagram/shared";
 import { validateDocument } from "../validation.js";
 import { cancelJob, enqueueJob, getJob, getJobStreamedText, onJobEvent, onStreamReset, onTextChunk } from "../ollama/jobs.js";
 import { DiagramNotFoundError, StaleRevisionError } from "../db/index.js";
@@ -75,7 +75,7 @@ function err(res: Response, status: number, code: string, message: string, detai
 }
 
 function isDiagramType(v: unknown): v is DiagramDocument["diagram"]["type"] {
-  return typeof v === "string" && ["architecture", "flowchart", "erd", "sequence", "bpmn", "custom"].includes(v);
+  return typeof v === "string" && (DIAGRAM_TYPES as readonly string[]).includes(v);
 }
 
 /** Normalize a request's attachmentIds field to a bounded list of unique ids.

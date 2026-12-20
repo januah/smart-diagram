@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FileImage, FileJson, FileText, Image } from 'lucide-react';
+import { ChevronDown, FileImage, FileJson, FileText, Image, PenTool } from 'lucide-react';
 import {
+  documentToExcalidraw,
   documentToMermaid,
   type DiagramDocument,
   type RevisionSummary,
@@ -20,6 +21,8 @@ interface ExportMenuProps {
   getDocument?: () => DiagramDocument | null;
   /** Currently selected node's groupId (pre-populates scope selector if desired). */
   selectedGroupId?: string;
+  /** Initial state for the 3D isometric export option (layered diagrams only). */
+  defaultView3d?: boolean;
 }
 
 function sanitizePart(value: string): string {
@@ -28,15 +31,16 @@ function sanitizePart(value: string): string {
 
 /**
  * Export dropdown for the editor top bar (PRD FR-08 / UX-15).
- * Supports SVG, PNG (1x/2x/3x), PDF, JSON, and Mermaid (.mmd) with scope
- * (full diagram vs group), revision selector, and legend toggle.
+ * Supports SVG, PNG (1x/2x/3x), PDF, JSON, Excalidraw (.excalidraw), and Mermaid (.mmd)
+ * with scope (full diagram vs group), revision selector, and legend toggle.
  */
-export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedGroupId }: ExportMenuProps) {
+export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedGroupId, defaultView3d }: ExportMenuProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scopeGroupId, setScopeGroupId] = useState<string>('');
   const [includeLegend, setIncludeLegend] = useState(true);
+  const [view3d, setView3d] = useState(Boolean(defaultView3d));
   const [revisionId, setRevisionId] = useState<string>('');
   const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -44,6 +48,11 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
 
   const doc = getDocument?.() ?? null;
   const groups = doc?.groups ?? [];
+  const isLayered = doc?.diagram?.type === 'layered';
+
+  useEffect(() => {
+    setView3d(Boolean(defaultView3d));
+  }, [defaultView3d]);
 
   useEffect(() => {
     if (!open) return;
@@ -80,7 +89,8 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     const groupPart = group ? `-${sanitizePart(group.label)}` : '';
     const rev = revisions.find((r) => r.id === revisionId);
     const revPart = rev ? `-v${rev.revisionNo ?? rev.id.slice(0, 6)}` : '';
-    return `${base}${groupPart}${revPart}${suffix}.${ext}`;
+    const viewPart = isLayered && view3d && (ext === 'svg' || ext === 'png' || ext === 'pdf') ? '-3d' : '';
+    return `${base}${groupPart}${revPart}${viewPart}${suffix}.${ext}`;
   };
 
   const run = async (label: string, fn: () => Promise<void> | void) => {
@@ -103,6 +113,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     ...(revisionId ? { revisionId } : {}),
     ...(scopeGroupId ? { groupId: scopeGroupId } : {}),
     includeLegend,
+    ...(isLayered && view3d ? { view3d: true } : {}),
   });
 
   const exportVia = async (
@@ -156,6 +167,29 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     }
   };
 
+  const exportExcalidraw = async (): Promise<void> => {
+    if (diagramId) {
+      await api.downloadExport(
+        diagramId,
+        { format: 'excalidraw', ...exportOptions() },
+        buildDownloadName('excalidraw'),
+      );
+      return;
+    }
+    const live = getDocument?.();
+    if (!live) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+    const scene = documentToExcalidraw(live);
+    const blob = new Blob([JSON.stringify(scene, null, 2)], {
+      type: 'application/vnd.excalidraw+json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = buildDownloadName('excalidraw');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const items: { label: string; icon: typeof FileImage; action: () => void | Promise<void> }[] = [
     { label: 'SVG (vector)', icon: FileText, action: () => exportVia('svg', 1, () => exportSvg(getSvg()!, filename)) },
     { label: 'PNG · 1x', icon: Image, action: () => exportVia('png', 1, () => exportPng(getSvg()!, filename, 1)) },
@@ -163,6 +197,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     { label: 'PNG · 3x', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
     { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 2, () => exportPdf(getSvg()!, filename)) },
     { label: 'JSON (.json)', icon: FileJson, action: exportJson },
+    { label: 'Excalidraw (.excalidraw)', icon: PenTool, action: exportExcalidraw },
     { label: 'Mermaid (.mmd)', icon: FileText, action: exportMermaid },
   ];
 
@@ -246,6 +281,17 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
               />
               Include legend
             </label>
+            {isLayered && (
+              <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={view3d}
+                  onChange={(e) => setView3d(e.target.checked)}
+                  className="accent-blue-600"
+                />
+                3D isometric view
+              </label>
+            )}
           </div>
           {items.map((item) => (
             <button

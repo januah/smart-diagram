@@ -9,3 +9,5 @@ export * from "./templates.js";
 export * from "./document-diff.js";
 export * from "./prompts.js";
 export * from "./orthogonal-router.js";
+export * from "./excalidraw.js";
+export * from "./layered3d.js";

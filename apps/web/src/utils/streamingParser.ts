@@ -43,6 +43,7 @@ const VALID_DIAGRAM_TYPES = new Set<string>([
   'erd',
   'sequence',
   'bpmn',
+  'layered',
   'custom',
 ]);
 

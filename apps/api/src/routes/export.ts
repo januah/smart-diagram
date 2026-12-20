@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import type { DiagramDocument } from "@smart-diagram/shared";
 import * as diagramsRepo from "../db/diagramsRepo.js";
 import { RenderError, renderDocumentToSvg } from "../exports/renderSvg.js";
+import { EXCALIDRAW_CONTENT_TYPE, renderDocumentToExcalidraw } from "../exports/excalidraw.js";
 import { svgToPng } from "../exports/rasterize.js";
 import { buildImagePdf } from "../exports/pdf.js";
 import { API_PREFIX, LEGACY_PREFIX } from "../paths.js";
@@ -32,7 +33,7 @@ function both(method: "get" | "post" | "patch" | "delete", suffix: string, handl
   exportRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
 }
 
-const FORMATS = new Set(["svg", "png", "pdf", "json"]);
+const FORMATS = new Set(["svg", "png", "pdf", "json", "excalidraw"]);
 const SCALES = new Set([1, 2, 3]);
 
 interface ExportRequest {
@@ -45,6 +46,8 @@ interface ExportRequest {
   groupId?: string;
   /** Include the semantic legend bar in SVG/PNG/PDF exports (default true). */
   includeLegend?: boolean;
+  /** Render `layered` diagrams in 3D isometric stacked-slab view (default false). */
+  view3d?: boolean;
 }
 
 /** Narrow a canonical document to a single group subtree (for scoped exports). */
@@ -192,8 +195,19 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
       return;
     }
 
+    if (format === "excalidraw") {
+      const excalidraw = await renderDocumentToExcalidraw(exportDoc);
+      res.setHeader("content-type", `${EXCALIDRAW_CONTENT_TYPE}; charset=utf-8`);
+      res.setHeader("content-disposition", `attachment; filename="${baseName}.excalidraw"`);
+      res.send(excalidraw);
+      return;
+    }
+
     const includeLegend = body.includeLegend !== false;
-    const svg = await renderDocumentToSvg(exportDoc, { includeLegend });
+    const svg = await renderDocumentToSvg(exportDoc, {
+      includeLegend,
+      view3d: body.view3d === true,
+    });
 
     if (format === "svg") {
       res.setHeader("content-type", "image/svg+xml");

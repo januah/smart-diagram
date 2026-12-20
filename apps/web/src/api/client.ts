@@ -128,7 +128,7 @@ export interface RestoreRequest {
  *  scale for raster formats). */
 export interface ExportRequest {
   revisionId?: string;
-  format: 'svg' | 'png' | 'pdf' | 'json';
+  format: 'svg' | 'png' | 'pdf' | 'json' | 'excalidraw';
   theme?: string;
   bounds?: { x?: number; y?: number; width?: number; height?: number };
   /** PNG raster scale; the server accepts 1, 2 or 3 (defaults to 2). */
@@ -137,6 +137,8 @@ export interface ExportRequest {
   groupId?: string;
   /** Include the semantic legend bar in SVG/PNG/PDF exports (default true). */
   includeLegend?: boolean;
+  /** Render `layered` diagrams in 3D isometric stacked-slab view (default false). */
+  view3d?: boolean;
 }
 
 /** JSON export response (format: 'json'). */
@@ -482,11 +484,11 @@ export async function exportDiagramJson(
   return (await res.json()) as ExportJsonResponse;
 }
 
-/** Triggers a browser download of a binary export (svg/png/pdf) served by the
- *  server endpoint (PRD §8 POST /diagrams/:id/export). */
+/** Triggers a browser download of a binary or scene export (svg/png/pdf/excalidraw)
+ *  served by the server endpoint (PRD §8 POST /diagrams/:id/export). */
 export async function downloadExport(
   diagramId: string,
-  body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' },
+  body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' | 'excalidraw' },
   filename?: string,
 ): Promise<void> {
   const res = await exportDiagram(diagramId, body);

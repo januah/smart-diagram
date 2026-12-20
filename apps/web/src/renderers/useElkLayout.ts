@@ -64,6 +64,191 @@ export const SEQ_ROW_H = 50;
 export const SEQ_MIN_LIFELINE_LEN = 220;
 const SEQ_PAD = 32;
 
+/** Layered diagram geometry mirroring apps/api/src/exports/renderSvg.ts. */
+const LAYER_MARGIN_X = 32;
+const LAYER_MARGIN_Y = 32;
+const LAYER_PAD_X = 28;
+const LAYER_HEADER_H = 40;
+const LAYER_PAD_BOTTOM = 22;
+const LAYER_GAP = 36;
+const LAYER_NODE_W = 168;
+const LAYER_NODE_H = 60;
+const LAYER_NODE_GAP_X = 64;
+const LAYER_NODE_GAP_Y = 24;
+const LAYER_MAX_PER_ROW = 5;
+const LAYER_MIN_BAND_W = 560;
+
+/**
+ * Deterministic top-to-bottom layered architecture layout:
+ * stacks every group as a uniform-width horizontal tier band with centered
+ * rows of child nodes, places ungrouped nodes cleanly below the last tier,
+ * honors user pins, and routes edges orthogonally between absolute boxes.
+ */
+export function buildLayeredLayout(document: DiagramDocument): LayoutResult {
+  const groups = document.groups ?? [];
+  const docNodes = document.nodes ?? [];
+  const validGroupIds = new Set(groups.map((g) => g.id));
+
+  const nodePinById = new Map<string, LayoutPin>();
+  const groupPinById = new Map<string, LayoutPin>();
+  for (const p of document.layout?.pins ?? []) {
+    if (p.nodeId) nodePinById.set(p.nodeId, p);
+    if (p.groupId) groupPinById.set(p.groupId, p);
+  }
+
+  const sizeForNode = (nodeId: string): { width: number; height: number } => {
+    const pin = nodePinById.get(nodeId);
+    const w = typeof pin?.width === 'number' && Number.isFinite(pin.width) && pin.width > 0 ? pin.width : LAYER_NODE_W;
+    const h = typeof pin?.height === 'number' && Number.isFinite(pin.height) && pin.height > 0 ? pin.height : LAYER_NODE_H;
+    return { width: w, height: h };
+  };
+
+  // Partition nodes by group; orphan groupIds fall through to ungrouped.
+  const nodesByGroup = new Map<string, DiagramDocument['nodes']>();
+  const ungrouped: DiagramDocument['nodes'] = [];
+  for (const node of docNodes) {
+    if (node.groupId && validGroupIds.has(node.groupId)) {
+      const list = nodesByGroup.get(node.groupId) ?? [];
+      list.push(node);
+      nodesByGroup.set(node.groupId, list);
+    } else {
+      ungrouped.push(node);
+    }
+  }
+
+  const splitRows = (list: DiagramDocument['nodes']): DiagramDocument['nodes'][] => {
+    if (list.length === 0) return [];
+    const rows: DiagramDocument['nodes'][] = [];
+    for (let i = 0; i < list.length; i += LAYER_MAX_PER_ROW) {
+      rows.push(list.slice(i, i + LAYER_MAX_PER_ROW));
+    }
+    return rows;
+  };
+
+  const rowWidth = (row: DiagramDocument['nodes']): number => {
+    if (row.length === 0) return 0;
+    const sum = row.reduce((acc, n) => acc + sizeForNode(n.id).width, 0);
+    return sum + (row.length - 1) * LAYER_NODE_GAP_X;
+  };
+
+  // Pass 1: find uniform band width across all tiers and ungrouped nodes.
+  let maxInnerW = 0;
+  for (const g of groups) {
+    for (const row of splitRows(nodesByGroup.get(g.id) ?? [])) {
+      maxInnerW = Math.max(maxInnerW, rowWidth(row));
+    }
+  }
+  for (const row of splitRows(ungrouped)) {
+    maxInnerW = Math.max(maxInnerW, rowWidth(row));
+  }
+  const bandWidth = Math.max(LAYER_MIN_BAND_W, maxInnerW + LAYER_PAD_X * 2);
+
+  // Pass 2: stack tiers top-to-bottom.
+  const positionedGroups: PositionedGroup[] = [];
+  const positionedNodes: PositionedNode[] = [];
+  const absBoxes = new Map<string, Box2D>();
+  let cursorY = LAYER_MARGIN_Y;
+
+  for (const g of groups) {
+    const children = nodesByGroup.get(g.id) ?? [];
+    const rows = splitRows(children);
+    const rowHeights = rows.map((row) => Math.max(...row.map((n) => sizeForNode(n.id).height)));
+    const contentH =
+      rows.length === 0
+        ? LAYER_NODE_H * 0.75
+        : rowHeights.reduce((a, b) => a + b, 0) + (rows.length - 1) * LAYER_NODE_GAP_Y;
+    const baseBandH = LAYER_HEADER_H + contentH + LAYER_PAD_BOTTOM;
+
+    const gPin = groupPinById.get(g.id);
+    const gx = typeof gPin?.x === 'number' && Number.isFinite(gPin.x) ? gPin.x : LAYER_MARGIN_X;
+    const gy = typeof gPin?.y === 'number' && Number.isFinite(gPin.y) ? gPin.y : cursorY;
+    const gw = typeof gPin?.width === 'number' && Number.isFinite(gPin.width) && gPin.width > 0 ? gPin.width : bandWidth;
+    const gh = typeof gPin?.height === 'number' && Number.isFinite(gPin.height) && gPin.height > 0 ? gPin.height : baseBandH;
+
+    positionedGroups.push({ id: g.id, x: gx, y: gy, width: gw, height: gh });
+
+    let rowY = LAYER_HEADER_H;
+    rows.forEach((row, rIdx) => {
+      const rw = rowWidth(row);
+      const rh = rowHeights[rIdx]!;
+      let rowX = Math.max(LAYER_PAD_X, (gw - rw) / 2);
+      for (const n of row) {
+        const size = sizeForNode(n.id);
+        const nPin = nodePinById.get(n.id);
+        const rx = typeof nPin?.x === 'number' && Number.isFinite(nPin.x) ? nPin.x : rowX;
+        const ry = typeof nPin?.y === 'number' && Number.isFinite(nPin.y) ? nPin.y : rowY + (rh - size.height) / 2;
+        positionedNodes.push({
+          id: n.id,
+          parentId: g.id,
+          x: rx,
+          y: ry,
+          width: size.width,
+          height: size.height,
+        });
+        absBoxes.set(n.id, { x: gx + rx, y: gy + ry, width: size.width, height: size.height });
+        rowX += size.width + LAYER_NODE_GAP_X;
+      }
+      rowY += rh + LAYER_NODE_GAP_Y;
+    });
+
+    cursorY = Math.max(cursorY + baseBandH, gy + gh) + LAYER_GAP;
+  }
+
+  // Place ungrouped nodes cleanly below the last tier.
+  if (ungrouped.length > 0) {
+    const rows = splitRows(ungrouped);
+    for (const row of rows) {
+      const rw = rowWidth(row);
+      const rh = Math.max(...row.map((n) => sizeForNode(n.id).height));
+      let rowX = LAYER_MARGIN_X + Math.max(LAYER_PAD_X, (bandWidth - rw) / 2);
+      for (const n of row) {
+        const size = sizeForNode(n.id);
+        const nPin = nodePinById.get(n.id);
+        const ax = typeof nPin?.x === 'number' && Number.isFinite(nPin.x) ? nPin.x : rowX;
+        const ay = typeof nPin?.y === 'number' && Number.isFinite(nPin.y) ? nPin.y : cursorY + (rh - size.height) / 2;
+        positionedNodes.push({ id: n.id, x: ax, y: ay, width: size.width, height: size.height });
+        absBoxes.set(n.id, { x: ax, y: ay, width: size.width, height: size.height });
+        rowX += size.width + LAYER_NODE_GAP_X;
+      }
+      cursorY += rh + LAYER_NODE_GAP_Y;
+    }
+  }
+
+  // Route edges orthogonally between absolute boxes.
+  const portOffsets = computeSiblingPortOffsets(document.edges);
+  const positionedEdges: PositionedEdgeRoute[] = [];
+  for (const edge of document.edges) {
+    const srcBox = absBoxes.get(edge.source);
+    const tgtBox = absBoxes.get(edge.target);
+    if (!srcBox || !tgtBox) continue;
+    positionedEdges.push({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      points: routeOrthogonalConnection(srcBox, tgtBox, portOffsets.get(edge.id) ?? 0),
+    });
+  }
+
+  const maxX = Math.max(
+    bandWidth + LAYER_MARGIN_X * 2,
+    ...positionedGroups.map((g) => g.x + g.width + LAYER_MARGIN_X),
+    ...Array.from(absBoxes.values()).map((b) => b.x + b.width + LAYER_MARGIN_X),
+  );
+  const maxY = Math.max(
+    cursorY + LAYER_MARGIN_Y,
+    ...positionedGroups.map((g) => g.y + g.height + LAYER_MARGIN_Y),
+    ...Array.from(absBoxes.values()).map((b) => b.y + b.height + LAYER_MARGIN_Y),
+  );
+
+  return {
+    nodes: positionedNodes,
+    groups: positionedGroups,
+    edges: positionedEdges,
+    width: maxX,
+    height: maxY,
+  };
+}
+
 /**
  * Deterministic sequence-diagram column layout (FR-11 / UX-16).
  * Participants sit on a horizontal band; messages descend in document order
@@ -359,6 +544,12 @@ export function useElkLayout(document: DiagramDocument | null): LayoutResult {
     // FR-11 / UX-16: sequence diagrams use deterministic lifeline column layout.
     if (document.diagram?.type === 'sequence') {
       setResult(buildSequenceLayout(document));
+      return;
+    }
+
+    // Layered architecture diagrams use deterministic top-to-bottom tier bands.
+    if (document.diagram?.type === 'layered') {
+      setResult(buildLayeredLayout(document));
       return;
     }
 

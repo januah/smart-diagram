@@ -13,6 +13,9 @@
 import { createRequire } from "node:module";
 import type { ElkNode } from "elkjs";
 import {
+  DIAGRAM_TYPES,
+  LAYERED_3D_PALETTE,
+  buildLayered3DScene,
   computeSiblingPortOffsets,
   findIcon,
   iconPathPoints,
@@ -82,6 +85,8 @@ const BPMN_EVENT_R = 22;
 export interface RenderSvgOptions {
   /** Include the semantic legend derived from actually-used styles (default true). */
   includeLegend?: boolean;
+  /** Render `layered` diagrams as 3D isometric stacked slabs (default false / 2D). */
+  view3d?: boolean;
 }
 
 interface LegendItem {
@@ -141,6 +146,13 @@ function buildLegendItems(document: DiagramDocument): LegendItem[] {
   if (type === "erd") {
     push("erd-entity", { label: "Entity (PK/FK)", kind: "group", fill: TOKENS.vpcFill, stroke: TOKENS.vpcBorder, dashed: false });
     push("erd-rel", { label: "Relationship", kind: "edge", stroke: TOKENS.connector });
+    return items;
+  }
+
+  if (type === "layered") {
+    push("layered-tier", { label: "Layer tier", kind: "group", fill: "#EFF6FF", stroke: "#3B82F6", dashed: false });
+    push("layered-node", { label: "Component", kind: "node", fill: TOKENS.nodeFill, stroke: TOKENS.nodeBorder });
+    push("layered-flow", { label: "Cross-layer flow", kind: "edge", stroke: TOKENS.connector });
     return items;
   }
 
@@ -399,7 +411,7 @@ function buildElkGraph(
   };
 }
 
-interface Positioned {
+export interface Positioned {
   id: string;
   x: number;
   y: number;
@@ -408,11 +420,18 @@ interface Positioned {
   parentId?: string;
 }
 
-interface PositionedEdge {
+export interface PositionedEdge {
   id: string;
   source?: string;
   target?: string;
   points: { x: number; y: number }[];
+}
+
+export interface ComputedDocumentLayout {
+  nodes: Positioned[];
+  edges: PositionedEdge[];
+  offsetX: number;
+  offsetY: number;
 }
 
 /**
@@ -802,6 +821,25 @@ function normalizeDocument(document: DiagramDocument): DiagramDocument {
 }
 
 /**
+ * Compute normalized ELK layout geometry (with user pins applied) for reuse
+ * across exporters such as Excalidraw.
+ */
+export async function computeDocumentLayout(document: DiagramDocument): Promise<ComputedDocumentLayout> {
+  normalizeDocument(document);
+  const type = document.diagram?.type;
+  if (type === "layered") {
+    return computeLayeredLayout(document);
+  }
+  const sizeNode = type === "erd" ? erdNodeSize : type === "bpmn" ? bpmnNodeSize : undefined;
+  const graph = buildElkGraph(document, sizeNode);
+  const laidOut = await runElkLayout(graph);
+  const { nodes, edges } = collect(laidOut);
+  applyServerPins(document, nodes, edges);
+  const bounds = computeBounds(laidOut, nodes, edges);
+  return { nodes, edges, offsetX: bounds.offsetX, offsetY: bounds.offsetY };
+}
+
+/**
  * Render the document to a standalone SVG string.
  */
 export async function renderDocumentToSvg(
@@ -817,6 +855,10 @@ export async function renderDocumentToSvg(
       return renderSequenceDocument(document, includeLegend);
     case "bpmn":
       return renderBpmnDocument(document, includeLegend);
+    case "layered":
+      return options.view3d === true
+        ? renderLayered3DSvg(document, includeLegend)
+        : renderLayeredDocument(document, includeLegend);
     default:
       return renderGenericDocument(document, includeLegend);
   }
@@ -1264,6 +1306,398 @@ async function renderBpmnDocument(document: DiagramDocument, includeLegend: bool
   return parts.join("\n");
 }
 
+/* ------------------------------------------------------------------ */
+/* Layered diagram renderer (horizontal stacked tiers)                */
+/* ------------------------------------------------------------------ */
+
+const LAYERED_PALETTE = [
+  { fill: "#EFF6FF", border: "#3B82F6" },
+  { fill: "#F5F3FF", border: "#8B5CF6" },
+  { fill: "#F0FDFA", border: "#14B8A6" },
+  { fill: "#FFFBEB", border: "#F59E0B" },
+  { fill: "#FFF1F2", border: "#F43F5E" },
+  { fill: "#F8FAFC", border: "#64748B" },
+] as const;
+
+const LAYER_MARGIN_X = 32;
+const LAYER_MARGIN_Y = 32;
+const LAYER_PAD_X = 28;
+const LAYER_HEADER_H = 40;
+const LAYER_PAD_BOTTOM = 22;
+const LAYER_GAP = 36;
+const LAYER_NODE_W = 168;
+const LAYER_NODE_H = 60;
+const LAYER_NODE_GAP_X = 64;
+const LAYER_NODE_GAP_Y = 24;
+const LAYER_MAX_PER_ROW = 5;
+const LAYER_MIN_BAND_W = 560;
+
+function computeLayeredLayout(document: DiagramDocument): ComputedDocumentLayout {
+  const groups = document.groups ?? [];
+  const docNodes = document.nodes ?? [];
+  const validGroupIds = new Set(groups.map((g) => g.id));
+
+  const sizeForNode = (nodeId: string): { width: number; height: number } =>
+    applyPinnedSize(document, nodeId, { width: LAYER_NODE_W, height: LAYER_NODE_H });
+
+  const nodesByGroup = new Map<string, DiagramDocument["nodes"]>();
+  const ungrouped: DiagramDocument["nodes"] = [];
+  for (const node of docNodes) {
+    if (node.groupId && validGroupIds.has(node.groupId)) {
+      const list = nodesByGroup.get(node.groupId) ?? [];
+      list.push(node);
+      nodesByGroup.set(node.groupId, list);
+    } else {
+      ungrouped.push(node);
+    }
+  }
+
+  const splitRows = (list: DiagramDocument["nodes"]): DiagramDocument["nodes"][] => {
+    if (list.length === 0) return [];
+    const rows: DiagramDocument["nodes"][] = [];
+    for (let i = 0; i < list.length; i += LAYER_MAX_PER_ROW) {
+      rows.push(list.slice(i, i + LAYER_MAX_PER_ROW));
+    }
+    return rows;
+  };
+
+  const rowWidth = (row: DiagramDocument["nodes"]): number => {
+    if (row.length === 0) return 0;
+    const sum = row.reduce((acc, n) => acc + sizeForNode(n.id).width, 0);
+    return sum + (row.length - 1) * LAYER_NODE_GAP_X;
+  };
+
+  let maxInnerW = 0;
+  for (const g of groups) {
+    for (const row of splitRows(nodesByGroup.get(g.id) ?? [])) {
+      maxInnerW = Math.max(maxInnerW, rowWidth(row));
+    }
+  }
+  for (const row of splitRows(ungrouped)) {
+    maxInnerW = Math.max(maxInnerW, rowWidth(row));
+  }
+  const bandWidth = Math.max(LAYER_MIN_BAND_W, maxInnerW + LAYER_PAD_X * 2);
+
+  const nodes: Positioned[] = [];
+  let cursorY = LAYER_MARGIN_Y;
+
+  for (const g of groups) {
+    const children = nodesByGroup.get(g.id) ?? [];
+    const rows = splitRows(children);
+    const rowHeights = rows.map((row) => Math.max(...row.map((n) => sizeForNode(n.id).height)));
+    const contentH =
+      rows.length === 0
+        ? LAYER_NODE_H * 0.75
+        : rowHeights.reduce((a, b) => a + b, 0) + (rows.length - 1) * LAYER_NODE_GAP_Y;
+    const bandH = LAYER_HEADER_H + contentH + LAYER_PAD_BOTTOM;
+
+    nodes.push({ id: g.id, x: LAYER_MARGIN_X, y: cursorY, width: bandWidth, height: bandH });
+
+    let rowY = cursorY + LAYER_HEADER_H;
+    rows.forEach((row, rIdx) => {
+      const rw = rowWidth(row);
+      const rh = rowHeights[rIdx]!;
+      let rowX = LAYER_MARGIN_X + Math.max(LAYER_PAD_X, (bandWidth - rw) / 2);
+      for (const n of row) {
+        const size = sizeForNode(n.id);
+        nodes.push({
+          id: n.id,
+          parentId: g.id,
+          x: rowX,
+          y: rowY + (rh - size.height) / 2,
+          width: size.width,
+          height: size.height,
+        });
+        rowX += size.width + LAYER_NODE_GAP_X;
+      }
+      rowY += rh + LAYER_NODE_GAP_Y;
+    });
+
+    cursorY += bandH + LAYER_GAP;
+  }
+
+  if (ungrouped.length > 0) {
+    for (const row of splitRows(ungrouped)) {
+      const rw = rowWidth(row);
+      const rh = Math.max(...row.map((n) => sizeForNode(n.id).height));
+      let rowX = LAYER_MARGIN_X + Math.max(LAYER_PAD_X, (bandWidth - rw) / 2);
+      for (const n of row) {
+        const size = sizeForNode(n.id);
+        nodes.push({
+          id: n.id,
+          x: rowX,
+          y: cursorY + (rh - size.height) / 2,
+          width: size.width,
+          height: size.height,
+        });
+        rowX += size.width + LAYER_NODE_GAP_X;
+      }
+      cursorY += rh + LAYER_NODE_GAP_Y;
+    }
+  }
+
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const portOffsets = computeSiblingPortOffsets(document.edges);
+  const edges: PositionedEdge[] = [];
+  for (const edge of document.edges) {
+    const src = byId.get(edge.source);
+    const tgt = byId.get(edge.target);
+    if (!src || !tgt) continue;
+    edges.push({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      points: routeOrthogonalConnection(
+        { x: src.x, y: src.y, width: src.width, height: src.height },
+        { x: tgt.x, y: tgt.y, width: tgt.width, height: tgt.height },
+        portOffsets.get(edge.id) ?? 0,
+      ),
+    });
+  }
+
+  applyServerPins(document, nodes, edges);
+
+  const minX = Math.min(...nodes.map((n) => n.x), ...edges.flatMap((e) => e.points.map((p) => p.x)));
+  const minY = Math.min(...nodes.map((n) => n.y), ...edges.flatMap((e) => e.points.map((p) => p.y)));
+  return {
+    nodes,
+    edges,
+    offsetX: Number.isFinite(minX) ? LAYER_MARGIN_X - minX : 0,
+    offsetY: Number.isFinite(minY) ? LAYER_MARGIN_Y - minY : 0,
+  };
+}
+
+function renderLayeredDocument(document: DiagramDocument, includeLegend: boolean): string {
+  const { nodes, edges, offsetX, offsetY } = computeLayeredLayout(document);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+
+  const maxX = Math.max(
+    ...nodes.map((n) => n.x + n.width + offsetX),
+    ...edges.flatMap((e) => e.points.map((p) => p.x + offsetX)),
+    LAYER_MIN_BAND_W,
+  );
+  const maxY = Math.max(
+    ...nodes.map((n) => n.y + n.height + offsetY),
+    ...edges.flatMap((e) => e.points.map((p) => p.y + offsetY)),
+    120,
+  );
+
+  const legendItems = includeLegend ? buildLegendItems(document) : [];
+  const legendHeight = legendItems.length > 0 ? 48 : 0;
+  const width = maxX + LAYER_MARGIN_X;
+  const bodyHeight = maxY + LAYER_MARGIN_Y;
+  const height = bodyHeight + legendHeight;
+
+  const parts: string[] = [];
+  parts.push(...svgOpen(width, height));
+  parts.push(
+    `<defs><marker id="sd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
+      `<path d="M0,0 L10,5 L0,10 z" fill="${TOKENS.connector}"/></marker></defs>`,
+  );
+
+  // Stacked horizontal tier frames.
+  document.groups.forEach((group, idx) => {
+    const pos = nodeById.get(group.id);
+    if (!pos) return;
+    const pal = LAYERED_PALETTE[idx % LAYERED_PALETTE.length]!;
+    const x = pos.x + offsetX;
+    const y = pos.y + offsetY;
+    parts.push(
+      `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="10" fill="${pal.fill}" stroke="${pal.border}" stroke-width="1.5"/>`,
+      `<text x="${x + 14}" y="${y + 23}" font-size="12" font-weight="700" fill="${TOKENS.textPrimary}">${escapeXml(group.label)}</text>`,
+    );
+  });
+
+  // Cross-layer and intra-layer edges.
+  for (const edge of document.edges) {
+    const pts = edges.find((e) => e.id === edge.id)?.points;
+    if (!pts || pts.length === 0) continue;
+    const shifted = pts.map((p) => ({ x: p.x + offsetX, y: p.y + offsetY }));
+    const path = orthogonalPath(shifted);
+    const dash = edge.style === "dashed" ? ' stroke-dasharray="5 3"' : edge.style === "dotted" ? ' stroke-dasharray="2 3"' : "";
+    const markerAttr = edge.directed === false ? "" : ' marker-end="url(#sd-arrow)"';
+    parts.push(`<path d="${path}" fill="none" stroke="${TOKENS.connector}" stroke-width="1.5"${dash}${markerAttr}/>`);
+    if (edge.label) {
+      const mid = polylineMidpoint(shifted);
+      renderEdgeLabel(parts, edge.label, mid.x, mid.y);
+    }
+  }
+
+  // Component cards inside each tier (and any ungrouped nodes).
+  for (const node of document.nodes) {
+    const pos = nodeById.get(node.id);
+    if (!pos) continue;
+    const x = pos.x + offsetX;
+    const y = pos.y + offsetY;
+    const role = nodeCardStyle(node.kind, node.label);
+    const fill = node.color || role.fill;
+    const dash = role.dashed ? ' stroke-dasharray="5 3"' : "";
+    parts.push(
+      `<rect x="${x}" y="${y}" width="${pos.width}" height="${pos.height}" rx="8" fill="${fill}" stroke="${role.border}" stroke-width="1.25"${dash}/>`,
+    );
+    const iconId = node.icon ?? role.defaultIcon;
+    const hasIcon = Boolean(iconId && findIcon(iconId));
+    if (hasIcon && iconId) {
+      parts.push(iconPaths(iconId, x + 12, y + pos.height / 2 - 9, 18, role.iconColor));
+    }
+    const textX = hasIcon ? x + 38 : x + pos.width / 2;
+    const anchor = hasIcon ? "start" : "middle";
+    const lines = wrapLabel(node.label, hasIcon ? pos.width - 50 : pos.width - 20, 12);
+    const labelY = node.subtitle ? y + pos.height / 2 - 4 : y + pos.height / 2 + 4;
+    parts.push(
+      `<text x="${textX}" y="${labelY}" font-size="12" font-weight="600" fill="${TOKENS.textPrimary}" text-anchor="${anchor}">${escapeXml(lines[0] ?? node.label)}</text>`,
+    );
+    if (node.subtitle) {
+      parts.push(
+        `<text x="${textX}" y="${labelY + 15}" font-size="10" fill="${TOKENS.textSecondary}" text-anchor="${anchor}">${escapeXml(node.subtitle)}</text>`,
+      );
+    }
+  }
+
+  if (legendItems.length > 0) {
+    renderLegendBar(parts, legendItems, width, bodyHeight);
+  }
+
+  parts.push("</svg>");
+  return parts.join("\n");
+}
+
+function renderLayered3DSvg(document: DiagramDocument, includeLegend: boolean): string {
+  const scene = buildLayered3DScene(document);
+  const { minX, minY, width: bodyW, height: bodyH } = scene.bounds;
+  const legendItems = includeLegend ? buildLegendItems(document) : [];
+  const legendHeight = legendItems.length > 0 ? 48 : 0;
+  const width = Math.max(bodyW, legendItems.length > 0 ? 380 : 1);
+  const height = bodyH + legendHeight;
+  const offsetX = -minX;
+  const offsetY = -minY;
+
+  const shiftPts = (pts: { x: number; y: number }[]) =>
+    pts.map((p) => `${(p.x + offsetX).toFixed(2)},${(p.y + offsetY).toFixed(2)}`).join(" ");
+
+  const shiftPath = (pts: { x: number; y: number }[]) =>
+    pts
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${(p.x + offsetX).toFixed(2)} ${(p.y + offsetY).toFixed(2)}`)
+      .join(" ");
+
+  const parts: string[] = [];
+  parts.push(...svgOpen(width, height));
+
+  const defs: string[] = [];
+  LAYERED_3D_PALETTE.forEach((pal, idx) => {
+    defs.push(
+      `<linearGradient id="sd-3d-slab-${idx}" x1="0%" y1="0%" x2="100%" y2="100%">` +
+        `<stop offset="0%" stop-color="${pal.top}" stop-opacity="0.94"/>` +
+        `<stop offset="100%" stop-color="${pal.topEnd}" stop-opacity="0.92"/></linearGradient>`,
+    );
+  });
+  parts.push(`<defs>${defs.join("")}</defs>`);
+
+  const intraEdges = scene.edges.filter((e) => !e.isCrossLayer);
+  const crossEdges = scene.edges.filter((e) => e.isCrossLayer);
+
+  const pushEdge = (edge: (typeof scene.edges)[number]): void => {
+    const dash =
+      edge.style === "dashed"
+        ? ' stroke-dasharray="6 4"'
+        : edge.style === "dotted"
+          ? ' stroke-dasharray="2 3"'
+          : "";
+    const d = shiftPath(edge.points);
+    parts.push(
+      `<path d="${d}" fill="none" stroke="${TOKENS.canvasBg}" stroke-opacity="0.72" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round"/>`,
+      `<path d="${d}" fill="none" stroke="${TOKENS.connector}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"${dash}/>`,
+    );
+    if (edge.startAnchor) {
+      parts.push(
+        `<circle cx="${(edge.startAnchor.x + offsetX).toFixed(2)}" cy="${(edge.startAnchor.y + offsetY).toFixed(2)}" r="3" fill="${TOKENS.canvasBg}" stroke="${TOKENS.connector}" stroke-width="1.5"/>`,
+      );
+    }
+    if (edge.directed && edge.points.length > 0) {
+      const last = edge.points[edge.points.length - 1]!;
+      parts.push(
+        `<g transform="translate(${(last.x + offsetX).toFixed(2)}, ${(last.y + offsetY).toFixed(2)}) rotate(${edge.endAngleDeg})">` +
+          `<path d="M -9 -4 L 0 0 L -9 4 z" fill="${TOKENS.connector}"/></g>`,
+      );
+    }
+    if (edge.label) {
+      renderEdgeLabel(parts, edge.label, edge.midPoint.x + offsetX, edge.midPoint.y + offsetY);
+    }
+  };
+
+  for (const tier of scene.tiers) {
+    const pal = LAYERED_3D_PALETTE[tier.paletteIndex % LAYERED_3D_PALETTE.length]!;
+    const badgeLabel = `${String(tier.displayNumber).padStart(2, "0")} · ${tier.label}`;
+    const badgeW = Math.max(96, badgeLabel.length * 6.9 + 20);
+    const tierNodeIds = new Set(tier.nodes.map((n) => n.id));
+    const tierIntra = intraEdges.filter((e) => tierNodeIds.has(e.source) && tierNodeIds.has(e.target));
+
+    parts.push(`<polygon points="${shiftPts(tier.shadowPoints)}" fill="#0F172A" fill-opacity="0.08"/>`);
+    for (const w of tier.walls) {
+      parts.push(
+        `<polygon points="${shiftPts(w.points)}" fill="${w.kind === "front" ? pal.front : pal.side}" stroke="${pal.border}" stroke-opacity="0.72" stroke-width="1.1" stroke-linejoin="round"/>`,
+      );
+    }
+    parts.push(
+      `<polygon points="${shiftPts(tier.topPoints)}" fill="url(#sd-3d-slab-${tier.paletteIndex % LAYERED_3D_PALETTE.length})" stroke="${pal.border}" stroke-width="1.5" stroke-linejoin="round"/>`,
+    );
+
+    const ax = tier.calloutAnchor.x + offsetX;
+    const ay = tier.calloutAnchor.y + offsetY;
+    const ex = tier.calloutEdge.x + offsetX;
+    const ey = tier.calloutEdge.y + offsetY;
+    parts.push(
+      `<line x1="${ax.toFixed(2)}" y1="${ay.toFixed(2)}" x2="${ex.toFixed(2)}" y2="${ey.toFixed(2)}" stroke="${pal.border}" stroke-width="1.2" stroke-dasharray="3 3"/>`,
+      `<circle cx="${ex.toFixed(2)}" cy="${ey.toFixed(2)}" r="3" fill="${pal.border}"/>`,
+      `<rect x="${(ax - badgeW).toFixed(2)}" y="${(ay - 13).toFixed(2)}" width="${badgeW.toFixed(2)}" height="26" rx="13" fill="${pal.badgeBg}" stroke="${pal.border}" stroke-width="1.2"/>`,
+      `<text x="${(ax - badgeW / 2).toFixed(2)}" y="${(ay + 4).toFixed(2)}" font-size="11" font-weight="700" text-anchor="middle" fill="${pal.badgeText}">${escapeXml(badgeLabel)}</text>`,
+    );
+
+    for (const node of tier.nodes) {
+      const role = nodeCardStyle(node.kind, node.label);
+      const iconId = node.icon ?? role.defaultIcon;
+      const [a, b, c, d, e, f] = node.topMatrix;
+      const dash = node.dashed ? ' stroke-dasharray="5 3"' : "";
+      parts.push(`<polygon points="${shiftPts(node.shadowPoints)}" fill="#0F172A" fill-opacity="0.11"/>`);
+      for (const w of node.walls) {
+        parts.push(
+          `<polygon points="${shiftPts(w.points)}" fill="${w.kind === "front" ? node.frontFill : node.sideFill}" stroke="${node.borderColor}" stroke-width="1" stroke-linejoin="round"/>`,
+        );
+      }
+      parts.push(
+        `<polygon points="${shiftPts(node.topPoints)}" fill="${node.topFill}" stroke="${node.borderColor}" stroke-width="1.3" stroke-linejoin="round"${dash}/>`,
+      );
+      const tx = (e + offsetX).toFixed(2);
+      const ty = (f + offsetY).toFixed(2);
+      const hasSub = Boolean(node.subtitle);
+      const labelShort = node.label.length > 18 ? `${node.label.slice(0, 17)}…` : node.label;
+      parts.push(
+        `<g transform="matrix(${a}, ${b}, ${c}, ${d}, ${tx}, ${ty})">` +
+          `<rect x="10" y="${node.depthSize / 2 - 12}" width="24" height="24" rx="6" fill="${node.iconBg}"/>` +
+          (iconId && findIcon(iconId) ? iconPaths(iconId, 15, node.depthSize / 2 - 7, 14, node.iconColor) : "") +
+          `<text x="42" y="${hasSub ? node.depthSize / 2 - 2 : node.depthSize / 2 + 4}" font-size="11.5" font-weight="700" fill="#0F172A">${escapeXml(labelShort)}</text>` +
+          (hasSub
+            ? `<text x="42" y="${node.depthSize / 2 + 13}" font-size="9.6" font-weight="500" fill="#64748B">${escapeXml(
+                node.subtitle!.length > 21 ? `${node.subtitle!.slice(0, 20)}…` : node.subtitle!,
+              )}</text>`
+            : "") +
+          `</g>`,
+      );
+    }
+
+    for (const edge of tierIntra) pushEdge(edge);
+  }
+
+  for (const edge of crossEdges) pushEdge(edge);
+
+  if (legendItems.length > 0) {
+    renderLegendBar(parts, legendItems, width, bodyH);
+  }
+
+  parts.push("</svg>");
+  return parts.join("\n");
+}
+
 async function runElkLayout(graph: ElkNode): Promise<ElkNode> {
   const elk = new Elk();
   const layoutPromise = elk.layout(graph, { layoutOptions: graph.layoutOptions });
@@ -1291,5 +1725,5 @@ function collect(laidOut: ElkNode): { nodes: Positioned[]; edges: PositionedEdge
 export const SVG_CONTENT_TYPE = "image/svg+xml";
 
 export function isDiagramTypeValue(value: unknown): value is DiagramType {
-  return typeof value === "string" && ["architecture", "flowchart", "erd", "sequence", "bpmn", "custom"].includes(value);
+  return typeof value === "string" && (DIAGRAM_TYPES as readonly string[]).includes(value);
 }

@@ -53,6 +53,7 @@ import { SEQ_HEADER_H } from './useElkLayout';
 import { IconGlyph } from '../components/IconGlyph';
 import type { StreamingElement } from '../utils/streamingParser';
 import { semanticCardStyle } from './nodeStyles';
+import { Layered3DCanvas } from './Layered3DCanvas';
 
 const TOKEN = {
   canvasBg: '#FFFFFF',
@@ -104,6 +105,9 @@ export interface DiagramCanvasProps {
   interactionMode?: 'select' | 'pan';
   /** Disable direct editing (used in Present mode). */
   readOnly?: boolean;
+  /** Opt-in 3D isometric stacked-slab mode for `layered` diagrams (defaults to false / 2D). */
+  layered3d?: boolean;
+  onLayered3dChange?: (enabled: boolean) => void;
   onZoomChange?: (zoom: number) => void;
   className?: string;
   streamingElements?: StreamingElement[];
@@ -123,6 +127,15 @@ interface GroupStyle {
   border: string;
   dashed: boolean;
 }
+
+const LAYERED_PALETTE: readonly GroupStyle[] = [
+  { fill: '#EFF6FF', border: '#3B82F6', dashed: false },
+  { fill: '#F5F3FF', border: '#8B5CF6', dashed: false },
+  { fill: '#F0FDFA', border: '#14B8A6', dashed: false },
+  { fill: '#FFFBEB', border: '#F59E0B', dashed: false },
+  { fill: '#FFF1F2', border: '#F43F5E', dashed: false },
+  { fill: '#F8FAFC', border: '#64748B', dashed: false },
+];
 
 function groupStyle(kind: string): GroupStyle {
   switch (kind) {
@@ -198,6 +211,13 @@ function deriveLegend(document: DiagramDocument | null): LegendItem[] {
   if (type === 'erd') {
     add('erd-entity', { label: 'Entity (PK/FK)', kind: 'box', fill: TOKEN.vpcFill, stroke: TOKEN.vpcBorder });
     add('erd-rel', { label: 'Relationship (1:1 / 1:N / N:M)', kind: 'line', stroke: TOKEN.connector });
+    return items;
+  }
+
+  if (type === 'layered') {
+    add('layered-tier', { label: 'Layer tier', kind: 'box', fill: '#EFF6FF', stroke: '#3B82F6' });
+    add('layered-node', { label: 'Component', kind: 'box', fill: TOKEN.nodeFill, stroke: TOKEN.nodeBorder });
+    add('layered-flow', { label: 'Cross-layer flow', kind: 'line', stroke: TOKEN.connector });
     return items;
   }
 
@@ -1181,6 +1201,7 @@ function CanvasInner({
 
   const isSequence = document?.diagram?.type === 'sequence';
   const isErd = document?.diagram?.type === 'erd';
+  const isLayered = document?.diagram?.type === 'layered';
   const effectiveMode = spacePan ? 'pan' : interactionMode;
   const canEditElements = !readOnly && effectiveMode === 'select';
 
@@ -1292,9 +1313,11 @@ function CanvasInner({
     };
     const handleCancelEdit = () => setEditingId(null);
 
-    const groupNodes: Node[] = (document?.groups ?? []).map((docGroup) => {
+    const groupNodes: Node[] = (document?.groups ?? []).map((docGroup, groupIdx) => {
       const laid = groups.find((g: PositionedGroup) => g.id === docGroup.id);
-      const style = groupStyle(docGroup.kind);
+      const style = isLayered
+        ? LAYERED_PALETTE[groupIdx % LAYERED_PALETTE.length]!
+        : groupStyle(docGroup.kind);
       const isCollapsed = collapsedSet.has(docGroup.id);
       const isGroupSelected = selectedGroupId === docGroup.id;
       const width = laid?.width ?? (isCollapsed ? 220 : 148);
@@ -1306,7 +1329,7 @@ function CanvasInner({
         position,
         width,
         height,
-        parentId: isSequence ? undefined : docGroup.parentId,
+        parentId: isSequence || isLayered ? undefined : docGroup.parentId,
         expandParent: false,
         selectable: !readOnly && !isSequence,
         draggable: !readOnly && !isSequence,
@@ -1395,6 +1418,7 @@ function CanvasInner({
     resolveLink,
     onDrillDown,
     focusIds,
+    isLayered,
     onNodeResized,
     onNodeTransform,
     onGroupTransform,
@@ -2013,15 +2037,94 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
     streamingElements: _streamingElements,
     streamingCursorPosition: _streamingCursorPosition,
     streamingIsComplete: _streamingIsComplete,
+    layered3d: layered3dProp,
+    onLayered3dChange,
     ...rest
   } = props;
   void _streamingElements;
   void _streamingCursorPosition;
   void _streamingIsComplete;
 
+  const [internal3d, setInternal3d] = useState(false);
+  const [selected3dNodeId, setSelected3dNodeId] = useState<string | null>(null);
+  const [selected3dGroupId, setSelected3dGroupId] = useState<string | null>(null);
+  const [selected3dEdgeId, setSelected3dEdgeId] = useState<string | null>(null);
+
+  const isLayered = rest.document?.diagram?.type === 'layered';
+  const isLayered3d = isLayered && (layered3dProp ?? internal3d);
+  const setLayered3d = (next: boolean) => {
+    if (onLayered3dChange) onLayered3dChange(next);
+    else setInternal3d(next);
+  };
+
+  const viewToggle = isLayered ? (
+    <div
+      data-testid="layered-view-toggle"
+      className="lg-pill lg-segmented absolute top-3 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-0.5 rounded-full p-0.5"
+    >
+      <button
+        type="button"
+        aria-pressed={!isLayered3d}
+        onClick={() => setLayered3d(false)}
+        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+          !isLayered3d ? 'lg-seg-active' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+        }`}
+      >
+        2D
+      </button>
+      <button
+        type="button"
+        aria-pressed={isLayered3d}
+        onClick={() => setLayered3d(true)}
+        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+          isLayered3d ? 'lg-seg-active' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+        }`}
+      >
+        3D
+      </button>
+    </div>
+  ) : null;
+
+  if (isLayered3d && rest.document) {
+    return (
+      <div className="relative w-full h-full">
+        <Layered3DCanvas
+          document={rest.document}
+          readOnly={rest.readOnly}
+          showGrid={rest.showGrid}
+          showLegend={rest.showLegend !== false}
+          selectedNodeId={selected3dNodeId}
+          selectedGroupId={selected3dGroupId}
+          selectedEdgeId={selected3dEdgeId}
+          onSelectNode={(nid) => {
+            setSelected3dNodeId(nid);
+            rest.onSelectNode?.(nid);
+          }}
+          onSelectGroup={(gid) => {
+            setSelected3dGroupId(gid);
+            rest.onSelectGroup?.(gid);
+          }}
+          onSelectEdge={(eid) => {
+            setSelected3dEdgeId(eid);
+            rest.onSelectEdge?.(eid);
+          }}
+          onSelectionChange={rest.onSelectionChange}
+          onRenameElement={rest.onRenameElement}
+          onZoomChange={rest.onZoomChange}
+          playback={rest.playback}
+          className={rest.className}
+        />
+        {viewToggle}
+      </div>
+    );
+  }
+
   return (
-    <ReactFlowProvider>
-      <CanvasInner {...rest} />
-    </ReactFlowProvider>
+    <div className="relative w-full h-full">
+      <ReactFlowProvider>
+        <CanvasInner {...rest} />
+      </ReactFlowProvider>
+      {viewToggle}
+    </div>
   );
 }

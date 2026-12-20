@@ -222,7 +222,7 @@ function frame(category: TemplateCategory, diagramType: DiagramType, name: strin
     groups: [],
     nodes: [],
     edges: [],
-    layout: { pins: [], direction: diagramType === 'flowchart' || diagramType === 'bpmn' ? 'TB' : 'LR' },
+    layout: { pins: [], direction: diagramType === 'flowchart' || diagramType === 'bpmn' || diagramType === 'layered' ? 'TB' : 'LR' },
     warnings: [],
     assumptions: [],
   };
@@ -463,6 +463,43 @@ function databaseTemplate(): DiagramDocument {
   return doc;
 }
 
+function layeredTemplate(): DiagramDocument {
+  const doc = frame('generic', 'layered', 'Layered N-Tier Architecture');
+  doc.groups = [
+    { id: 'tier-presentation', label: 'Presentation Layer', kind: 'boundary' },
+    { id: 'tier-api', label: 'API & Edge Layer', kind: 'boundary' },
+    { id: 'tier-app', label: 'Application Layer', kind: 'boundary' },
+    { id: 'tier-data', label: 'Data & Infrastructure Layer', kind: 'boundary' },
+  ];
+  doc.nodes = [
+    node('web-app', 'Web App', 'external', { subtitle: 'React SPA', icon: 'network:globe', groupId: 'tier-presentation' }),
+    node('mobile-app', 'Mobile App', 'external', { subtitle: 'iOS / Android', icon: 'other:mobile', groupId: 'tier-presentation' }),
+    node('cdn', 'CDN', 'service', { subtitle: 'Static assets', icon: 'network:cdn', groupId: 'tier-presentation' }),
+    node('api-gw', 'API Gateway', 'service', { subtitle: 'Rate limit & TLS', icon: 'network:gateway', groupId: 'tier-api' }),
+    node('auth', 'Auth Service', 'service', { subtitle: 'OAuth 2.0 / JWT', icon: 'security:identity', groupId: 'tier-api' }),
+    node('order-svc', 'Order Service', 'service', { subtitle: 'REST / gRPC', icon: 'compute:container', groupId: 'tier-app' }),
+    node('billing-svc', 'Billing Service', 'service', { subtitle: 'Payments', icon: 'compute:container', groupId: 'tier-app' }),
+    node('worker', 'Async Worker', 'service', { subtitle: 'Background jobs', icon: 'compute:serverless', groupId: 'tier-app' }),
+    node('pg-db', 'Primary DB', 'database', { subtitle: 'PostgreSQL 16', icon: 'data:database', groupId: 'tier-data' }),
+    node('redis', 'Cache', 'storage', { subtitle: 'Redis', icon: 'data:cache', groupId: 'tier-data' }),
+    node('queue', 'Event Bus', 'queue', { subtitle: 'Kafka / SQS', icon: 'data:queue', groupId: 'tier-data' }),
+  ];
+  doc.edges = [
+    edge('l-1', 'web-app', 'api-gw', { label: 'HTTPS' }),
+    edge('l-2', 'mobile-app', 'api-gw', { label: 'HTTPS' }),
+    edge('l-3', 'web-app', 'cdn', { label: 'Assets', style: 'dashed' }),
+    edge('l-4', 'api-gw', 'auth', { label: 'Verify JWT' }),
+    edge('l-5', 'api-gw', 'order-svc', { label: 'Orders' }),
+    edge('l-6', 'api-gw', 'billing-svc', { label: 'Billing' }),
+    edge('l-7', 'order-svc', 'pg-db', { label: 'SQL' }),
+    edge('l-8', 'order-svc', 'redis', { label: 'Cache' }),
+    edge('l-9', 'order-svc', 'queue', { label: 'Publish', style: 'dashed' }),
+    edge('l-10', 'queue', 'worker', { label: 'Consume', style: 'dashed' }),
+    edge('l-11', 'billing-svc', 'pg-db', { label: 'Ledger' }),
+  ];
+  return doc;
+}
+
 const TEMPLATE_SPECS: TemplateSpec[] = [
   { id: 'aws-multi-az', name: 'AWS — multi-AZ web architecture', category: 'aws', diagramType: 'architecture',
     description: 'Region with public/private subnets across two availability zones, load balancing, primary + replica database.',
@@ -492,6 +529,10 @@ const TEMPLATE_SPECS: TemplateSpec[] = [
     description: 'Three-entity ERD skeleton (users, orders, order_items) with primary/foreign keys and 1:N edges.',
     keywords: ['erd', 'database', 'schema', 'tables', 'relations', 'foreign key', 'entity'],
     build: databaseTemplate },
+  { id: 'layered-n-tier', name: 'Layered N-Tier Architecture', category: 'generic', diagramType: 'layered',
+    description: 'Stacked horizontal layers from presentation and API down to application services and data infrastructure.',
+    keywords: ['layered', 'n-tier', 'multi-tier', 'layers', 'presentation', 'application', 'data', 'tiers'],
+    build: layeredTemplate },
 ];
 
 /** Catalog summaries for gallery UIs (no document payload). */

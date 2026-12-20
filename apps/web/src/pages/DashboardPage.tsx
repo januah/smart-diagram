@@ -426,6 +426,7 @@ export function DashboardPage() {
                   <option value="erd">ERD</option>
                   <option value="sequence">Sequence</option>
                   <option value="bpmn">BPMN</option>
+                  <option value="layered">Layered diagram</option>
                 </select>
               </label>
             )}

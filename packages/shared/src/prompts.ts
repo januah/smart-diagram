@@ -33,6 +33,13 @@ export function detectDiagramType(prompt: string): DiagramType {
   if (/\b(flow ?chart|workflow|process flow|decision|steps?)\b/i.test(prompt) || /->|→/.test(prompt)) {
     return "flowchart";
   }
+  if (
+    /\b(layered(?: architecture| diagram)?|n[- ]tier|multi[- ]tier|presentation layer|application layer|data layer|osi model|tier(?:ed)? architecture)\b/i.test(
+      prompt,
+    )
+  ) {
+    return "layered";
+  }
   if (/\b(architecture|vpc|subnet|microservice|cloud|kubernetes|k8s)\b/i.test(prompt)) {
     return "architecture";
   }
@@ -63,6 +70,7 @@ const CONTRACT = [
   "   - bpmn: every node carries \"variant\": {\"elementType\": \"startEvent\" | \"endEvent\" | \"task\" | \"gateway\" | \"lane\"};",
   "     include at least one startEvent and one endEvent; pools/lanes are groups with kind \"lane\".",
   "     gateway nodes may add \"variant\": {\"gatewayDirection\": \"xor\" | \"and\" | \"or\" | \"eventBased\" | \"complex\"} to mark the branching semantics.",
+  "   - layered: horizontal stacked tiers from top to bottom; each tier is a group (ordered top-to-bottom in groups[], e.g. Presentation, API, Domain, Data, Infrastructure) with kind \"boundary\" or \"lane\"; assign every component node to its tier via node.groupId; set layout.direction to \"TB\".",
   "   Unknown diagram.type values fall back to architecture semantics; do not invent new variant fields.",
   "9. Optional guided playback (FR-14): you MAY include a \"scenes\" array of ordered walk-through steps.",
   "   Each scene is {\"id\": string, \"caption\": string, \"targetIds\": [node ids], \"highlightEdgeIds\": [edge ids], \"duration\": integer ms}.",

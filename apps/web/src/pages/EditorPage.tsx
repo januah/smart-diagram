@@ -111,6 +111,10 @@ export function EditorPage() {
   const [showGrid, setShowGrid] = useState(()=>localStorage.getItem('sd-grid')!=='off');
   const [showMiniMap, setShowMiniMap] = useState(true);
   const [interactionMode, setInteractionMode] = useState<'select' | 'pan'>('select');
+  const [layered3d, setLayered3d] = useState(false);
+  useEffect(() => {
+    setLayered3d(false);
+  }, [id]);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -445,7 +449,11 @@ export function EditorPage() {
       ...base,
       groups: [
         ...base.groups,
-        { id: newId, label: 'New group', kind: base.diagram.type === 'bpmn' ? 'lane' : 'boundary' },
+        {
+          id: newId,
+          label: base.diagram.type === 'layered' ? 'New layer' : 'New group',
+          kind: base.diagram.type === 'bpmn' ? 'lane' : 'boundary',
+        },
       ],
       nodes:
         selSet.size > 0
@@ -933,6 +941,8 @@ export function EditorPage() {
                 showGrid={false}
                 showMiniMap={false}
                 readOnly
+                layered3d={layered3d}
+                onLayered3dChange={setLayered3d}
                 className="w-full h-full"
                 onSelectNode={() => undefined}
               />
@@ -1089,6 +1099,7 @@ export function EditorPage() {
           diagramId={id}
           getDocument={() => diagramDocument}
           selectedGroupId={inspectorNode?.groupId}
+          defaultView3d={layered3d}
         /> : <button disabled title="Create a diagram before exporting" className="text-xs px-3 py-1.5 rounded-full text-slate-400">Export</button>}
         <button
           onClick={(e) => {
@@ -1437,6 +1448,8 @@ export function EditorPage() {
                     showGrid={showGrid}
                     showMiniMap={showMiniMap && !playbackFocus.focus.length && !activeProposal && !isStreamingHere}
                     interactionMode={interactionMode}
+                    layered3d={layered3d}
+                    onLayered3dChange={setLayered3d}
                     onHideMiniMap={() => setShowMiniMap(false)}
                     readOnly={Boolean(activeProposal)}
                     className="w-full h-full"
