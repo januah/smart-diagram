@@ -36,6 +36,7 @@ import type {
   ProjectSummary,
   RestoreReport,
   RevisionSummary,
+  SqlDialect,
   TechStackSummary,
 } from '@smart-diagram/shared';
 
@@ -50,6 +51,7 @@ export type {
   OllamaModelDetail,
   OllamaStatus,
   AppSettings,
+  SqlDialect,
   TechStackRow,
   TechStackSummary,
 } from '@smart-diagram/shared';
@@ -137,7 +139,7 @@ export interface RestoreRequest {
  *  scale for raster formats). */
 export interface ExportRequest {
   revisionId?: string;
-  format: 'svg' | 'png' | 'pdf' | 'json' | 'excalidraw';
+  format: 'svg' | 'png' | 'pdf' | 'json' | 'excalidraw' | 'sql';
   theme?: string;
   bounds?: { x?: number; y?: number; width?: number; height?: number };
   /** PNG raster scale; the server accepts 1, 2 or 3 (defaults to 2). */
@@ -148,6 +150,8 @@ export interface ExportRequest {
   includeLegend?: boolean;
   /** Render `layered` diagrams in 3D isometric stacked-slab view (default false). */
   view3d?: boolean;
+  /** SQL dialect when exporting an ERD diagram as a .sql DDL script. */
+  sqlDialect?: SqlDialect;
 }
 
 /** JSON export response (format: 'json'). */
@@ -499,11 +503,11 @@ export async function exportDiagramJson(
   return (await res.json()) as ExportJsonResponse;
 }
 
-/** Triggers a browser download of a binary or scene export (svg/png/pdf/excalidraw)
+/** Triggers a browser download of a binary or scene export (svg/png/pdf/excalidraw/sql)
  *  served by the server endpoint (PRD §8 POST /diagrams/:id/export). */
 export async function downloadExport(
   diagramId: string,
-  body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' | 'excalidraw' },
+  body: Omit<ExportRequest, 'format'> & { format: 'svg' | 'png' | 'pdf' | 'excalidraw' | 'sql' },
   filename?: string,
 ): Promise<void> {
   const res = await exportDiagram(diagramId, body);

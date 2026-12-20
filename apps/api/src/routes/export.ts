@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from "express";
-import type { DiagramDocument } from "@smart-diagram/shared";
+import { documentToSql, type DiagramDocument, type SqlDialect } from "@smart-diagram/shared";
 import * as diagramsRepo from "../db/diagramsRepo.js";
 import { RenderError, renderDocumentToSvg } from "../exports/renderSvg.js";
 import { EXCALIDRAW_CONTENT_TYPE, renderDocumentToExcalidraw } from "../exports/excalidraw.js";
@@ -33,7 +33,8 @@ function both(method: "get" | "post" | "patch" | "delete", suffix: string, handl
   exportRouter[method](`${LEGACY_PREFIX}${suffix}`, handler);
 }
 
-const FORMATS = new Set(["svg", "png", "pdf", "json", "excalidraw"]);
+const FORMATS = new Set(["svg", "png", "pdf", "json", "excalidraw", "sql"]);
+const SQL_DIALECTS = new Set<SqlDialect>(["postgresql", "mysql", "sqlite"]);
 const SCALES = new Set([1, 2, 3]);
 
 interface ExportRequest {
@@ -48,6 +49,8 @@ interface ExportRequest {
   includeLegend?: boolean;
   /** Render `layered` diagrams in 3D isometric stacked-slab view (default false). */
   view3d?: boolean;
+  /** SQL dialect for ERD SQL script export (default "postgresql"). */
+  sqlDialect?: string;
 }
 
 /** Narrow a canonical document to a single group subtree (for scoped exports). */
@@ -200,6 +203,27 @@ both("post", "/diagrams/:id/export", async (req, res, next) => {
       res.setHeader("content-type", `${EXCALIDRAW_CONTENT_TYPE}; charset=utf-8`);
       res.setHeader("content-disposition", `attachment; filename="${baseName}.excalidraw"`);
       res.send(excalidraw);
+      return;
+    }
+
+    if (format === "sql") {
+      if (exportDoc.diagram.type !== "erd") {
+        res.status(400).json({
+          error: {
+            code: "invalid_request",
+            message: "SQL script export is only supported for ERD diagrams",
+          },
+        });
+        return;
+      }
+      const rawDialect = typeof body.sqlDialect === "string" ? body.sqlDialect.toLowerCase() : "postgresql";
+      const dialect: SqlDialect = SQL_DIALECTS.has(rawDialect as SqlDialect)
+        ? (rawDialect as SqlDialect)
+        : "postgresql";
+      const { sql } = documentToSql(exportDoc, { dialect });
+      res.setHeader("content-type", "application/sql; charset=utf-8");
+      res.setHeader("content-disposition", `attachment; filename="${baseName}.sql"`);
+      res.send(sql);
       return;
     }
 

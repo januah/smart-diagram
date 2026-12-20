@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, FileImage, FileJson, FileSpreadsheet, FileText, Image, PenTool } from 'lucide-react';
+import { ChevronDown, Database, FileImage, FileJson, FileSpreadsheet, FileText, Image, PenTool } from 'lucide-react';
 import {
   documentToExcalidraw,
   documentToMermaid,
+  documentToSql,
   type DiagramDocument,
   type RevisionSummary,
+  type SqlDialect,
 } from '@smart-diagram/shared';
 import { exportPdf, exportPng, exportSvg } from './exportDiagram';
 import * as api from '../api/client';
@@ -43,6 +45,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
   const [scopeGroupId, setScopeGroupId] = useState<string>('');
   const [includeLegend, setIncludeLegend] = useState(true);
   const [view3d, setView3d] = useState(Boolean(defaultView3d));
+  const [sqlDialect, setSqlDialect] = useState<SqlDialect>('postgresql');
   const [revisionId, setRevisionId] = useState<string>('');
   const [revisions, setRevisions] = useState<RevisionSummary[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -51,6 +54,7 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
   const doc = getDocument?.() ?? null;
   const groups = doc?.groups ?? [];
   const isLayered = doc?.diagram?.type === 'layered';
+  const isErd = doc?.diagram?.type === 'erd';
 
   useEffect(() => {
     setView3d(Boolean(defaultView3d));
@@ -210,10 +214,35 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
     );
   };
 
+  const exportSql = async (): Promise<void> => {
+    if (diagramId) {
+      await api.downloadExport(
+        diagramId,
+        { format: 'sql', sqlDialect, ...exportOptions() },
+        buildDownloadName('sql'),
+      );
+      return;
+    }
+    const live = getDocument?.();
+    if (!live) throw new Error('Nothing to export yet — open a diagram with a saved document.');
+    const { sql, warnings } = documentToSql(live, { dialect: sqlDialect });
+    const blob = new Blob([sql], { type: 'application/sql;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = buildDownloadName('sql');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (warnings.length > 0) {
+      setError(`SQL export noted ${warnings.length} schema warning(s).`);
+    }
+  };
+
   const items: { label: string; icon: typeof FileImage; action: () => void | Promise<void> }[] = [
     { label: 'SVG (vector)', icon: FileText, action: () => exportVia('svg', 1, () => exportSvg(getSvg()!, filename)) },
     { label: 'PNG (high-res)', icon: Image, action: () => exportVia('png', 3, () => exportPng(getSvg()!, filename, 3)) },
     { label: 'PDF (print)', icon: FileText, action: () => exportVia('pdf', 3, () => exportPdf(getSvg()!, filename)) },
+    ...(isErd ? [{ label: 'SQL Script (.sql)', icon: Database, action: exportSql }] : []),
     { label: 'Tech Stack (.xlsx)', icon: FileSpreadsheet, action: exportTechStackExcel },
     { label: 'JSON (.json)', icon: FileJson, action: exportJson },
     { label: 'Excalidraw (.excalidraw)', icon: PenTool, action: exportExcalidraw },
@@ -309,6 +338,21 @@ export function ExportMenu({ getSvg, filename, diagramId, getDocument, selectedG
                   className="accent-blue-600"
                 />
                 3D isometric view
+              </label>
+            )}
+            {isErd && (
+              <label className="block text-slate-600">
+                <span className="font-medium block mb-0.5">SQL dialect</span>
+                <select
+                  aria-label="SQL dialect"
+                  value={sqlDialect}
+                  onChange={(e) => setSqlDialect(e.target.value as SqlDialect)}
+                  className="w-full rounded border border-slate-200 px-2 py-1 bg-white text-slate-800"
+                >
+                  <option value="postgresql">PostgreSQL</option>
+                  <option value="mysql">MySQL</option>
+                  <option value="sqlite">SQLite</option>
+                </select>
               </label>
             )}
           </div>
