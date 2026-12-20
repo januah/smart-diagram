@@ -1530,15 +1530,15 @@ function CanvasInner({
         height,
         parentId: isSequence || isLayered ? undefined : docGroup.parentId,
         expandParent: false,
-        selectable: !readOnly && !isSequence,
-        draggable: !readOnly && !isSequence,
+        selectable: canEditElements && !isSequence,
+        draggable: canEditElements && !isSequence,
         selected: isGroupSelected,
         zIndex: 0,
         data: {
           label: docGroup.label,
           groupId: docGroup.id,
           selected: isGroupSelected,
-          onResizeCommit: readOnly || isSequence || !onGroupTransform ? undefined : handleGroupResizeCommit,
+          onResizeCommit: !canEditElements || isSequence || !onGroupTransform ? undefined : handleGroupResizeCommit,
           isEditing: editingId === docGroup.id,
           onCommitLabel: handleCommitGroupLabel,
           onCancelEdit: handleCancelEdit,
@@ -1577,7 +1577,7 @@ function CanvasInner({
         height: n.height,
         parentId: n.parentId,
         expandParent: false,
-        draggable: !readOnly,
+        draggable: canEditElements,
         zIndex: 2,
         data: {
           id: n.id,
@@ -1586,8 +1586,8 @@ function CanvasInner({
           color: docNode?.color,
           shape: docNode?.shape,
           kind: docNode?.kind,
-          resize: readOnly ? undefined : onNodeResized,
-          onResizeCommit: readOnly ? undefined : handleNodeResizeCommit,
+          resize: canEditElements ? onNodeResized : undefined,
+          onResizeCommit: canEditElements ? handleNodeResizeCommit : undefined,
           isEditing: editingId === n.id,
           onCommitLabel: handleCommitNodeLabel,
           onCancelEdit: handleCancelEdit,
@@ -1624,6 +1624,7 @@ function CanvasInner({
     onGroupTransform,
     onRenameElement,
     readOnly,
+    canEditElements,
     isSequence,
     isErd,
     isUseCase,
@@ -1938,13 +1939,14 @@ function CanvasInner({
   }, [onSelectNode, onSelectGroup, onSelectEdge]);
 
   const handleNodeDragStart = useCallback(() => {
+    if (!canEditElements) return;
     interactingRef.current = true;
-  }, []);
+  }, [canEditElements]);
 
   const handleNodeDragStop = useCallback(
     (_: unknown, node: Node) => {
       interactingRef.current = false;
-      if (node.id.startsWith('__collapsed__')) return;
+      if (!canEditElements || node.id.startsWith('__collapsed__')) return;
       const rx = Math.round(node.position.x);
       const ry = Math.round(node.position.y);
       pendingOverridesRef.current.set(node.id, {
@@ -1963,7 +1965,7 @@ function CanvasInner({
         onNodeMoved?.(node.id, rx, ry);
       }
     },
-    [onNodeMoved, onGroupMoved],
+    [canEditElements, onNodeMoved, onGroupMoved],
   );
 
   const handleNodeDoubleClick = useCallback(

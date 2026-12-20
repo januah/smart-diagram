@@ -162,6 +162,13 @@ export function inferBrandIcon(_kind?: string, label?: string, subtitle?: string
   }
   // AWS
   if (/\b(ec2|auto scaling)\b/.test(text)) return 'aws:ec2';
+  if (/\b(amazon bedrock|aws bedrock|\bbedrock\b)\b/.test(text)) return 'aws:bedrock';
+  if (/\b(cloudformation|cloud formation)\b/.test(text)) return 'aws:cloudformation';
+  if (/\b(step functions?|stepfunctions)\b/.test(text)) return 'aws:step-functions';
+  if (/\b(amazon ecr|aws ecr|\becr\b|elastic container registry)\b/.test(text)) return 'aws:elastic-container-registry';
+  if (/\b(amazon efs|aws efs|\befs\b|elastic file system)\b/.test(text)) return 'aws:efs';
+  if (/\b(opensearch|open search)\b/.test(text)) return 'aws:opensearch-service';
+  if (/\b(redshift)\b/.test(text)) return 'aws:redshift';
   if (/\b(aws lambda|\blambda\b)\b/.test(text)) return 'aws:lambda';
   if (/\b(amazon s3|\bs3\b)\b/.test(text)) return 'aws:s3';
   if (/\b(dynamodb)\b/.test(text)) return 'aws:dynamodb';
@@ -187,7 +194,13 @@ export function inferBrandIcon(_kind?: string, label?: string, subtitle?: string
   if (/\b(aws vpc)\b/.test(text)) return 'aws:vpc';
   if (/\b(aws api gateway|amazon api gateway|apigw)\b/.test(text)) return 'aws:api-gateway';
   // Azure
+  if (/\b(azure app service|azure web app|app services?)\b/.test(text)) return 'azure:app-services';
+  if (/\b(azure application gateway|application gateways?)\b/.test(text)) return 'azure:application-gateways';
+  if (/\b(azure container apps?|container apps?)\b/.test(text)) return 'azure:container-apps-environments';
   if (/\b(azure functions?|function app)\b/.test(text)) return 'azure:functions';
+  if (/\b(event grid)\b/.test(text)) return 'azure:event-grid-topics';
+  if (/\b(logic apps?)\b/.test(text)) return 'azure:logic-apps';
+  if (/\b(azure monitor)\b/.test(text)) return 'azure:monitor';
   if (/\b(azure vm|virtual machine)\b/.test(text)) return 'azure:vm';
   if (/\b(aks)\b/.test(text)) return 'azure:aks';
   if (/\b(blob storage|storage account)\b/.test(text)) return 'azure:blob-storage';

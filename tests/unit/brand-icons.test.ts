@@ -36,6 +36,13 @@ describe("authentic cloud & infra brand icons", () => {
   it("auto-matches AWS, Azure, GCP, Google Maps, and infra logos from label and subtitle", () => {
     expect(inferBrandIcon("service", "Compute", "EC2 instance")).toBe("aws:ec2");
     expect(inferBrandIcon("service", "Worker", "AWS Lambda")).toBe("aws:lambda");
+    expect(inferBrandIcon("service", "Prompt API", "Amazon Bedrock")).toBe("aws:bedrock");
+    expect(inferBrandIcon("service", "Deployment", "AWS CloudFormation")).toBe("aws:cloudformation");
+    expect(inferBrandIcon("service", "Orchestrator", "Step Functions workflow")).toBe("aws:step-functions");
+    expect(inferBrandIcon("service", "Images", "Amazon ECR")).toBe("aws:elastic-container-registry");
+    expect(inferBrandIcon("storage", "Shared files", "Amazon EFS")).toBe("aws:efs");
+    expect(inferBrandIcon("service", "Search", "OpenSearch cluster")).toBe("aws:opensearch-service");
+    expect(inferBrandIcon("database", "Warehouse", "Amazon Redshift")).toBe("aws:redshift");
     expect(inferBrandIcon("storage", "Bucket", "Amazon S3")).toBe("aws:s3");
     expect(inferBrandIcon("database", "DB", "Aurora RDS")).toBe("aws:rds");
     expect(inferBrandIcon("queue", "Kafka Settlement Bus", "Amazon MSK")).toBe("aws:msk");
@@ -43,6 +50,12 @@ describe("authentic cloud & infra brand icons", () => {
     expect(inferBrandIcon("queue", "Domain Bus", "AWS EventBridge")).toBe("aws:eventbridge");
     expect(inferBrandIcon("queue", "Telemetry", "AWS Kinesis")).toBe("aws:kinesis");
     expect(inferBrandIcon("service", "App", "Azure Functions")).toBe("azure:functions");
+    expect(inferBrandIcon("service", "Web", "Azure App Service")).toBe("azure:app-services");
+    expect(inferBrandIcon("service", "Ingress", "Azure Application Gateway")).toBe("azure:application-gateways");
+    expect(inferBrandIcon("service", "Jobs", "Azure Container Apps")).toBe("azure:container-apps-environments");
+    expect(inferBrandIcon("service", "Events", "Azure Event Grid")).toBe("azure:event-grid-topics");
+    expect(inferBrandIcon("service", "Workflow", "Azure Logic Apps")).toBe("azure:logic-apps");
+    expect(inferBrandIcon("service", "Telemetry", "Azure Monitor")).toBe("azure:monitor");
     expect(inferBrandIcon("database", "Store", "Cosmos DB")).toBe("azure:cosmos-db");
     expect(inferBrandIcon("service", "Edge", "Azure Front Door")).toBe("azure:front-door");
     expect(inferBrandIcon("service", "Cluster", "GKE Autopilot")).toBe("gcp:gke");

@@ -3,7 +3,8 @@
  * - Authentic locally bundled multi-color brand logos (`svgContent`) for AWS,
  *   Azure, GCP / Google APIs, and popular infrastructure tools.
  * - Original monochrome generic stroke icons (`path`) otherwise.
- * Unknown ids render nothing so a stale icon reference never breaks a canvas.
+ * Unknown ids render a neutral service glyph so every diagram node retains a
+ * visible icon affordance even when a stale or unsupported icon is requested.
  */
 import { findIcon } from '@smart-diagram/shared';
 
@@ -19,7 +20,26 @@ export function IconGlyph({
   className?: string;
 }) {
   const def = findIcon(iconId);
-  if (!def) return null;
+  if (!def) {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke={color ?? 'currentColor'}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        data-icon-id="generic:service"
+        aria-hidden="true"
+      >
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8 9h8M8 13h8M8 17h5" />
+      </svg>
+    );
+  }
   if (def.svgContent) {
     return (
       <svg

@@ -78,7 +78,23 @@ function SvgIconGlyph({
   color: string;
 }) {
   const def = findIcon(iconId);
-  if (!def) return null;
+  if (!def) {
+    const scale = size / 24;
+    return (
+      <g
+        transform={`translate(${x}, ${y}) scale(${scale})`}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        data-icon-id="generic:service"
+      >
+        <rect x="4" y="4" width="16" height="16" rx="3" />
+        <path d="M8 9h8M8 13h8M8 17h5" />
+      </g>
+    );
+  }
   if (def.svgContent) {
     const { vw, vh } = parseViewBoxSize(def.viewBox);
     const scale = Math.min(size / vw, size / vh);
