@@ -9,10 +9,9 @@ export type NavKey = 'dashboard' | 'editor' | 'settings';
 
 /** Shared app-shell top bar for chrome pages (dashboard, settings) with sticky collapsing Liquid Glass motion. */
 export function ShellNav({ active, children }: { active: NavKey; children: ReactNode }) {
-  const { connection, models, diagrams, projects } = useStore();
+  const { diagrams, projects } = useStore();
   const { theme, toggleTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
-  const ollamaUp = models.length > 0;
   // "Editor" points at the first real diagram; the dashboard handles the
   // empty case. A fake /diagrams/demo route would render an empty editor.
   const recent = diagrams.find(d=>d.status!=='archived' && projects.some(p=>p.id===d.projectId));
@@ -81,15 +80,6 @@ export function ShellNav({ active, children }: { active: NavKey; children: React
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
-        <div
-          className="lg-pill flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 px-3 py-1 rounded-full"
-          title={ollamaUp ? 'AI provider reachable' : 'AI provider not reachable — check Settings'}
-        >
-          <span
-            className={`w-2 h-2 rounded-full inline-block ${ollamaUp ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]' : 'bg-red-400'}`}
-          />
-          <span className="truncate max-w-[14rem]">{connection}</span>
-        </div>
       </div>
     </header>
       {children}

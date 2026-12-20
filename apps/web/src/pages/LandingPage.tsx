@@ -17,8 +17,7 @@ import { useStore } from '../store/StoreContext';
 export function LandingPage() {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { connection, models, diagrams, projects } = useStore();
-  const ollamaUp = models.length > 0;
+  const { diagrams, projects } = useStore();
   const recent = diagrams.find((d) => d.status !== 'archived' && projects.some((p) => p.id === d.projectId));
 
   return (
@@ -53,16 +52,6 @@ export function LandingPage() {
           >
             {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
-
-          <div
-            className="hidden sm:flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 bg-white/60 dark:bg-white/10 border border-white/80 dark:border-white/15 px-3 py-1 rounded-full"
-            title={ollamaUp ? 'AI provider reachable' : 'AI provider not reachable — check Settings'}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${ollamaUp ? 'bg-emerald-500 shadow-[0_0_0_3px_rgba(16,185,129,0.18)]' : 'bg-red-400'}`}
-            />
-            <span className="truncate max-w-[12rem]">{connection}</span>
-          </div>
 
           <Link
             to="/dashboard"
